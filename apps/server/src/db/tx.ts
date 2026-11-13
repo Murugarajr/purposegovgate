@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { sql, type Transaction } from 'kysely';
+import { recordIfAuditModification } from '../audit/rejection';
 import type { Db } from './pool';
 import type { Database } from './types';
 
@@ -47,21 +48,27 @@ async function runGoverned<T>(
   fn: (trx: Trx) => Promise<T>,
 ): Promise<T> {
   if (storage.getStore()) throw new NestedGovernedTransactionError();
-  return storage.run({ mode, kind }, () =>
-    db
-      .transaction()
-      .setIsolationLevel('read committed') // required: every governance read must run after the lock grant (design 3.2.2)
-      .execute(async (trx) => {
-        const t = TIMEOUTS[profile];
-        await sql`select set_config('lock_timeout', ${t.lock}, true), set_config('statement_timeout', ${t.statement}, true)`.execute(trx);
-        // L1 is always the first locking statement, and its mode never changes inside the transaction (no upgrades).
-        if (mode === 'shared') await sql`select pg_advisory_xact_lock_shared(${GOV_LOCK_KEY})`.execute(trx);
-        else await sql`select pg_advisory_xact_lock(${GOV_LOCK_KEY})`.execute(trx);
-        return fn(trx);
-      }),
-  );
+  try {
+    return await storage.run({ mode, kind }, () =>
+      db
+        .transaction()
+        .setIsolationLevel('read committed') // required: every governance read must run after the lock grant (design 3.2.2)
+        .execute(async (trx) => {
+          const t = TIMEOUTS[profile];
+          await sql`select set_config('lock_timeout', ${t.lock}, true), set_config('statement_timeout', ${t.statement}, true)`.execute(trx);
+          // L1 is always the first locking statement, and its mode never changes inside the transaction (no upgrades).
+          if (mode === 'shared') await sql`select pg_advisory_xact_lock_shared(${GOV_LOCK_KEY})`.execute(trx);
+          else await sql`select pg_advisory_xact_lock(${GOV_LOCK_KEY})`.execute(trx);
+          return fn(trx);
+        }),
+    );
+  } catch (err) {
+    // The transaction has fully rolled back here. If it failed because it tried to modify an Audit Event, append a sanitized
+    // rejection event in a fresh transaction (R16.2). This never throws, and the original error is always rethrown unchanged.
+    await recordIfAuditModification(db, err, kind);
+    throw err;
+  }
 }
-
 /** Execution path: takes L1 in SHARED mode. Used by intake, commit points, reservations, releases and approval decisions. */
 export const withExecutionTx = <T>(db: Db, kind: ExecutionKind, fn: (trx: Trx) => Promise<T>): Promise<T> =>
   runGoverned(db, 'shared', kind, 'execution', fn);

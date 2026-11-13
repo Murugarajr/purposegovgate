@@ -43,10 +43,11 @@ describe('A-04 audit rows are append-only', () => {
     expect(await codeOf(owner.query('truncate decisions'))).toBe('PGG01');
   });
 
-  // R16.2 (reject AND record an attempt) is NOT claimed. R16.1 means the System has no operation that could attempt a
-  // modification, and design 7.1 does not say how a rejection raised inside a failing database statement is recorded.
-  // See "Open gap: R16.2" in docs/implementation-notes.md. This is reported as not implemented, never as passing.
-  it.todo('R16.2: a rejected audit-modification attempt is recorded as a new Audit Event - GAP, no mechanism in the design');
+  // R16.2 for attempts observed by the application's database layer is implemented and tested in R16.2.audit-rejection.test.ts.
+  // A-04 as worded in tasks.md ("as the app role ... the attempt is recorded") also reads as direct SQL from a bare connection
+  // (like the one in this file). The application cannot see those, so this stays a todo and is NOT counted as passing.
+  // See docs/implementation-notes.md, "R16.2".
+  it.todo('R16.2: a direct-SQL attempt by a bare database connection is recorded as a new Audit Event - NOT IMPLEMENTED, needs a design decision');
 });
 
 describe('R16.1 the System exposes no operation that updates or deletes an Audit Event', () => {
