@@ -119,7 +119,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
 ### S1: Smallest vertical slice
 
 - [ ] 1. Workspace, tooling and secret hygiene
-  - [ ] 1.1 Create the npm-workspaces monorepo
+  - [x] 1.1 Create the npm-workspaces monorepo
     - **Deliverable:**
       - Root `package.json` with workspaces `apps/server`, `apps/agent`, `apps/web`, `apps/mcp` and `packages/core`; shared `tsconfig.base.json`; `.nvmrc` (Node 22); `"engines": {"node": ">=22"}`.
       - Vitest, ESLint and Prettier configuration.
@@ -138,6 +138,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Dependencies:** 1.1
     - **Verify:** `npm run lint`; `node scripts/check-mcp-deps.mjs`; a negative fixture file per rule must make lint fail (`npm run lint:selftest`).
     - **Accept:** each rule rejects its negative fixture and passes on the real tree.
+    - **Not done (S1):** the three lint rules and `npm run lint:selftest` pass, but `scripts/check-mcp-deps.mjs` (the dependency-tree check) was not written.
     - _Requirements: 22.2, 32.14; Design: §3.2.1, §3.7, §2.6_
   - [ ] 1.3 Secret hygiene and environment template
     - **Deliverable:**
@@ -148,8 +149,9 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Dependencies:** 1.1
     - **Verify:** `npm run check:secrets`; unit test `logger.redaction` (planning addition) asserts that redacted headers never appear in output.
     - **Accept:** the scan passes on the repository and fails on a planted fake key in a temporary fixture; `.env.example` contains no values.
+    - **Not done (S1):** `.env.example` has placeholders for every secret but also non-secret defaults (ports, origins, database name), and uses `PGG_*` names instead of `DATABASE_URL` and `OPERATOR_DATABASE_URL`. Scanner, self-test and `logger.redaction` pass. Needs your decision on the deviation.
     - _Requirements: 17.1, 17.4; Design: §2.4_
-  - [ ] 1.4 CI workflow
+  - [x] 1.4 CI workflow
     - **Deliverable:** `.github/workflows/ci.yml` running `npm ci`, `check:secrets`, `lint`, `typecheck`, `test`, and `test:db` against a `postgres:16` service. It has no deploy step and no secrets.
     - **Dependencies:** 1.1 to 1.3
     - **Verify:** `act`-free local equivalent `npm run ci:local`
@@ -168,6 +170,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Dependencies:** 1.1
     - **Verify:** `docker compose up -d db && npm run db:migrate && npm run test:db -- db.roles` (planning addition: asserts the grants and defaults per role)
     - **Accept:** `pgg_app` can't create tables or update or delete audit rows; the role defaults are visible in `pg_roles` and `pg_db_role_setting`.
+    - **Not done (S1):** roles, grants and defaults are tested (`db.roles`, 7 tests pass). `docker-compose.yml` is written but unverified, because the Docker daemon was not running. S1 used a project-local PostgreSQL 17 cluster instead.
     - _Requirements: 16.1, 17.4; Design: §3.2.2, §3.2.5, §7.1_
   - [ ] 2.2 Core schema migrations for S1
     - **Deliverable:** migrations for:
@@ -182,10 +185,11 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Dependencies:** 2.1
     - **Verify:** `npm run db:migrate && npm run db:migrate:down && npm run db:migrate`; `npm run test:db -- A-04`
     - **Accept:** migrations run up, down and up cleanly; A-04 (UPDATE, DELETE or TRUNCATE on audit rows as the app role errors and the attempt is recorded) is implemented.
+    - **Open gap (S1):** rejection is implemented and tested. Recording the rejected attempt (R16.2) has no mechanism in design §7.1. This sub-criterion is not done; see `docs/implementation-notes.md`, "Open gap: R16.2".
     - _Requirements: 1.3, 15.2, 15.8, 16.1 to 16.3, 16.8, 31.1, 31.2, 34.4; Design: Data Models, §3.2.3, §5.1, §7.1_
 
-- [ ] 3. Core package: deterministic governance logic
-  - [ ] 3.1 Shared schemas, reason codes and precedence
+- [x] 3. Core package: deterministic governance logic
+  - [x] 3.1 Shared schemas, reason codes and precedence
     - **Deliverable:** in `packages/core`:
       - Zod schemas for the action-request body (unknown fields rejected) and for the seed configuration document;
       - the reason-code enum, matching the glossary;
@@ -195,7 +199,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Verify:** `npm test -w packages/core -- precedence schemas`
     - **Accept:** unit tests confirm each precedence array matches the requirement order, and that lifecycle templates contain no status values, reasons or timestamps.
     - _Requirements: 10.3, 11.12, 11.14, 33.1 to 33.6; Design: §4.6_
-  - [ ] 3.2 Canonical Material Parameters and keyed digest
+  - [x] 3.2 Canonical Material Parameters and keyed digest
     - **Deliverable:**
       - RFC 8785 canonicalization of the Material Parameters object, following the DES-D1 inclusion and exclusion rules;
       - `HMAC-SHA-256` digest with `digest_key_id`.
@@ -203,7 +207,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Verify:** `npm test -w packages/core -- digest`. This covers fast-check properties: canonical-form invariance under key order; excluded fields (session reference, timestamps, Correlation ID, idempotency key, transport metadata) don't change the digest; any change to an included field does.
     - **Accept:** properties are implemented; NFC and minor-unit normalization are covered by unit cases.
     - _Requirements: 10.7, 13.3, 34.5; glossary "Material Parameters"; Design: §5.2_
-  - [ ] 3.3 Redaction module
+  - [x] 3.3 Redaction module
     - **Deliverable:**
       - A redaction module driven by an allowlist: only PUBLIC and INTERNAL values pass, SENSITIVE and RESTRICTED values become `{field, classification}`, and credentials and tokens are always dropped.
       - Helpers for audit payloads, response DTOs, export and the logger.
@@ -211,7 +215,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Verify:** `npm test -w packages/core -- Q-02`
     - **Accept:** Q-02 (property test: seeded SENSITIVE and RESTRICTED values never appear in outputs) is implemented at the module level. It is extended to HTTP, export and MCP surfaces in tasks 7.4, 16.2 and 18.3.
     - _Requirements: 17.1, 17.2, 17.5, 17.6; Design: §7.3_
-  - [ ] 3.4 Policy engine for intake checks
+  - [x] 3.4 Policy engine for intake checks
     - **Deliverable:**
       - The pure function `evaluate(request, trustedContext, registrySnapshot, policySnapshot, now)`;
       - Findings for: registration, lifecycle, version, use-case status, category suspension, purpose, PROHIBITED fields, dataset and tool linkage and Permission, and high-impact classification;
@@ -221,8 +225,8 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Accept:** Q-01 (random requests matching several deny rules: primary code is the first in R33 order, all Findings are recorded, results are deterministic) is implemented; table-driven unit cases cover each Finding.
     - _Requirements: 5.10, 7.4, 7.5, 8.1 to 8.7, 8.12, 10.4 to 10.6, 11.2, 11.3, 24.8, 30.11, 33.7; Design: §4.6_
 
-- [ ] 4. Seed configuration and operator seed command
-  - [ ] 4.1 Synthetic governance seed
+- [x] 4. Seed configuration and operator seed command
+  - [x] 4.1 Synthetic governance seed
     - **Deliverable:** `config/governance.seed.json`, synthetic and with no secrets, containing:
       - the eight demo accounts (usernames and roles only);
       - the SupportRefundAgent v1.0 agent, integration and use case, with all four owners;
@@ -233,7 +237,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Verify:** `npm test -w packages/core -- seed.schema` validates the seed and rejects deliberately broken copies, including missing fields, an owner set to an agent principal, and partial-wildcard scopes.
     - **Accept:** the seed validates, and each broken copy fails with field-level errors.
     - _Requirements: 1.1, 1.2, 2.1 to 2.5, 2.8, 3.1 to 3.3, 4.1 to 4.4, 5.1 to 5.4, 5.9, 6.1 to 6.3, 23.1 to 23.3, 23.7, 23.20, 24.1, 24.2, 24.10, 30.1, 30.2; Design: §2.3, §9.1_
-  - [ ] 4.2 `operator seed` CLI command
+  - [x] 4.2 `operator seed` CLI command
     - **Deliverable:** `apps/server/src/operator.ts seed --config …`. It:
       - runs as `OPERATOR_DATABASE_URL` and refuses to run without `PGG_OPERATOR_ID`;
       - reads passwords only from environment variables and hashes them with argon2id;
@@ -243,10 +247,11 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Dependencies:** 2.2, 4.1
     - **Verify:** `npm run test:db -- operator.seed` (planning addition): no plaintext password or key in any table; the generation is set; the first audit event names the operator.
     - **Accept:** a fresh database can be seeded reproducibly from `.env` values.
+    - **Deviation:** the operator connects with `PGG_OPERATOR_DB_PASSWORD` and the `pgg_operator` role instead of an `OPERATOR_DATABASE_URL` variable.
     - _Requirements: 15.3, 17.4, 24.10, 29.26; Design: §2.3, §2.4, §8.2_
 
-- [ ] 5. Authentication and trusted context
-  - [ ] 5.1 Human login, session cookie and CSRF
+- [x] 5. Authentication and trusted context
+  - [x] 5.1 Human login, session cookie and CSRF
     - **Deliverable:**
       - `POST /api/v1/login`, `POST /api/v1/logout` and `GET /api/v1/session`;
       - the `__Host-pgg_session` cookie (HttpOnly, Secure, SameSite=Strict), with the localhost development exception only;
@@ -258,7 +263,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Verify:** `npm run test:db -- B-02 session`
     - **Accept:** B-02 (missing or wrong CSRF token, foreign Origin, or non-JSON content type is rejected with nothing changed) is implemented; cookie attributes are asserted on the response.
     - _Requirements: 9.2, 9.6, 9.7, 9.9, 9.10, 17.5, 24.6, 24.7; Design: §2.5_
-  - [ ] 5.2 Integration key and Requester Session Reference
+  - [x] 5.2 Integration key and Requester Session Reference
     - **Deliverable:**
       - Gateway authentication by integration bearer key, with only the hash stored;
       - Requester Session Reference issuance in `/api/v1/demo/chat`, bound to the account, integration and generation, with a 15-minute expiry and only the hash stored;
@@ -269,13 +274,14 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Verify:** `npm run test:db -- N-01` *(planning addition: authentication failures)* covering:
       - no or wrong integration key gives 401, unevaluated and audited when writable;
       - a body `agent_id` or `user_id` that mismatches gives CALLER_IDENTITY_MISMATCH;
-      - an expired, forged, wrongly bound or old-generation reference, or a bare user ID, gives GOVERNANCE_CONTEXT_INCOMPLETE with no idempotency mapping;
+      - an expired, forged or wrongly bound reference, or a bare user ID, gives GOVERNANCE_CONTEXT_INCOMPLETE with no idempotency mapping;
+      - a reference issued in another Environment Generation gives ENVIRONMENT_GENERATION_MISMATCH without evaluation and with no idempotency mapping (R34.19; R33.1 lists it before GOVERNANCE_CONTEXT_INCOMPLETE);
       - a human session cookie presented to the Gateway is rejected.
     - **Accept:** N-01 is implemented; the reference never appears in a browser-visible response.
     - _Requirements: 1.6, 8.10, 9.1, 9.3 to 9.5, 9.8, 9.11, 9.12, 10.11, 34.17; Design: §1.4, §2.1_
 
-- [ ] 6. Idempotent action intake with same-call local read and denial
-  - [ ] 6.1 Transaction helpers and lock protocol foundation
+- [x] 6. Idempotent action intake with same-call local read and denial
+  - [x] 6.1 Transaction helpers and lock protocol foundation
     - **Deliverable:**
       - `withExecutionTx(kind, fn)` and `withGovernanceTx(fn)`: the first statement takes L1 in shared or exclusive mode; they set `SET LOCAL` timeouts per design §3.2.5; they track the mode in `AsyncLocalStorage`; nesting throws.
       - A startup assertion that governed transactions run at READ COMMITTED.
@@ -284,7 +290,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Verify:** `npm run test:db -- tx.helpers` (planning addition): nesting throws; the L1 mode is visible in `pg_locks`; the timeouts are applied; each error class maps correctly.
     - **Accept:** the helpers are the only exported way to open a governed transaction.
     - _Requirements: 13.15, 31.9; Design: §3.2.1 to §3.2.6_
-  - [ ] 6.2 `POST /gw/v1/actions` (T_intake)
+  - [x] 6.2 `POST /gw/v1/actions` (T_intake)
     - **Deliverable:** the intake transaction per design §3.3:
       - checks maintenance and generation;
       - inserts the idempotency mapping first with `ON CONFLICT DO NOTHING` (deferred foreign key), resolving a conflict by digest, or ACTION_IN_PROGRESS on lock timeout;
@@ -300,7 +306,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
       - A-01: audit insert revoked during intake leaves no request, no mapping and no effect, and returns a response-only error.
       - Integration cases: the ticket read returns records; the HR request returns DENY with primary code DATASET_ACCESS_NOT_APPROVED; an unpermitted tool gives TOOL_ACCESS_NOT_APPROVED; a PROHIBITED field gives PROHIBITED_FIELD_REQUESTED; missing governance context gives UNKNOWN_OR_INCOMPLETE; a policy-engine failure gives POLICY_EVALUATION_FAILED; an unregistered tool is denied.
     - _Requirements: 10.1 to 10.10, 10.12, 11.1, 11.3 to 11.15, 15.1 to 15.6, 15.11 to 15.13, 16.4 to 16.6, 23.5, 23.7, 23.12 to 23.14, 31.3 to 31.5, 31.15, 31.19, 32.18, 34.1 to 34.6, 34.9, 34.20; Design: §3.3, §5.1 to §5.3_
-  - [ ] 6.3 Status lookups and matching-retry responses for reads
+  - [x] 6.3 Status lookups and matching-retry responses for reads
     - **Deliverable:**
       - `GET /gw/v1/actions/{id}/status` and `GET /gw/v1/actions/by-key/{key}/status`: integration plus requester authentication; scope isolation; status DTO only; identical not-found responses; lifecycle-detail limits.
       - Matching-retry resolution for EXECUTED reads (status only) and terminal statuses.
@@ -309,8 +315,8 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Accept:** P-05 (a completed read retried or looked up returns no records) is implemented.
     - _Requirements: 14.8, 31.16, 34.8, 34.10, 34.14 to 34.16; Design: §5.4_
 
-- [ ] 7. Agent and browser for the S1 flow
-  - [ ] 7.1 Deterministic SupportRefundAgent v1.0 (read and deny paths)
+- [x] 7. Agent and browser for the S1 flow
+  - [x] 7.1 Deterministic SupportRefundAgent v1.0 (read and deny paths)
     - **Deliverable:** `apps/agent` with:
       - a scripted intent router ("answer ticket", "look up HR record");
       - idempotency-key generation (UUIDv7) retained per intended operation until its outcome is known;
@@ -320,7 +326,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Verify:** `npm test -w apps/agent`. Unit cases: the same intent retry reuses the key; a new intent gets a new key; a timeout leads to a status query instead of a blind resubmit.
     - **Accept:** the agent has no `pg` or Kysely import, which lint (task 1.2 pattern) checks.
     - _Requirements: 31.17, 34.21; Design: §2.1, Components_
-  - [ ] 7.2 Minimal web UI: login, demo console, request timeline
+  - [x] 7.2 Minimal web UI: login, demo console, request timeline
     - **Deliverable:** a React and Vite SPA with:
       - login page and demo console (as `demo-requester`);
       - a per-request timeline list view ordered by `seq` (actor, action, decision, primary code, policy version);
@@ -331,20 +337,20 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Verify:** `npm run test:e2e -- s1-flow` *(planning addition)*: log in, ask for the ticket (ALLOW, records shown), ask for the HR record (DENY with explanation), and open the timeline showing both requests.
     - **Accept:** the S1 flow works end to end in a local browser.
     - _Requirements: 11.10, 15.9, 20.2, 20.4, 20.5, 21.3; Design: §9.1, §9.2 steps 1 to 3_
-  - [ ] 7.3 Browser credential exposure check
+  - [x] 7.3 Browser credential exposure check
     - **Deliverable:** a Playwright test plus a bundle scan for secret patterns, cookie flags, and the absence of integration keys, Requester Session References, MCP tokens and provider keys in JavaScript-reachable data.
     - **Dependencies:** 7.2
     - **Verify:** `npm run test:e2e -- B-01`
     - **Accept:** B-01 is implemented.
     - _Requirements: 9.2, 9.9, 17.1; Design: §2.1, §2.5_
-  - [ ] 7.4 Redaction at HTTP surfaces (S1 scope)
+  - [x] 7.4 Redaction at HTTP surfaces (S1 scope)
     - **Deliverable:** response DTO serializers for the Gateway and human API built on the 3.3 module.
     - **Dependencies:** 3.3, 6.2
     - **Verify:** `npm run test:db -- Q-02.http`
     - **Accept:** Q-02 is extended to S1 endpoints and logs.
     - _Requirements: 17.1, 17.2; Design: §7.3_
 
-- [ ] 8. Reproducible local startup and setup docs (S1)
+- [x] 8. Reproducible local startup and setup docs (S1)
   - **Deliverable:**
     - `README.md` setup section: prerequisites (Node 22, Docker for PostgreSQL), `cp .env.example .env`, how to generate local secrets (`npm run gen:secrets`, which writes to `.env` only), `docker compose up -d db`, `npm run db:migrate`, `npm run seed`, `npm run dev`.
     - The demo accounts, with the note that passwords come from `.env`.
@@ -352,6 +358,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
   - **Dependencies:** 4.2, 7.2
   - **Verify:** follow the README on a clean clone: `npm ci && docker compose up -d db && npm run db:migrate && npm run seed && npm run dev`, then the manual S1 flow.
   - **Accept:** a reviewer can reproduce the S1 flow from the README alone.
+  - **Verified differently (S1):** followed on a clean copy of the tracked files (no `node_modules`, `.env` or `.local`) using the project-local PostgreSQL cluster in place of `docker compose up -d db`, because the Docker daemon was not running. The Docker path is unverified.
   - _Requirements: 24.10; Design: §1.1, §8.2_
 
 - [ ] 9. **Checkpoint S1: human review**

@@ -1338,3 +1338,22 @@ Linked changes: entering any terminal state other than EXECUTED invalidates any 
 | APPROVED | Validity passes | EXPIRED | 31.13, 31.10 |
 | APPROVED | Policy change, owner change, suspension, lifecycle exit, re-evaluation, reviewer invalidation, failed revalidation, deterministic failure, request terminal | INVALIDATED | 12.16, 12.22, 27.13, 27.14, 30.13, 30.17, 31.10, 31.11, 31.14 |
 | Terminal | Resume, maintenance exit, or any other trigger | Unchanged | 27.12, 29.21, 30.14 |
+
+## Open gap: R16.2 recording of rejected audit-modification attempts (found in S1)
+
+**Status:** not implemented. Task 2.2 and test A-04 stay unchecked. Nothing here counts as passing.
+
+**What exists and is tested (A-04, R16.1):**
+- `pgg_app` has INSERT and SELECT only on `audit_events`. UPDATE, DELETE and TRUNCATE fail with SQLSTATE 42501.
+- A trigger rejects UPDATE, DELETE and TRUNCATE for any role, including the owner, with SQLSTATE PGG01.
+- No HTTP route can change or delete audit data (route probe plus a fixed list of state-changing routes).
+
+**What is missing:** R16.2 and design 7.1 say a rejected attempt is "recorded as a new Audit Event". Neither says how.
+- The rejection is raised inside the failing statement, so that transaction aborts. A trigger cannot persist an event in it. Any event written there rolls back with it.
+- S1 has no application code path that can attempt such a change (R16.1), so no application handler exists to record one.
+- A direct SQL attempt by the app role (for example through an injection bug) fails with 42501 before the trigger runs.
+
+**Decision needed before any mechanism is added.** Candidate, for your approval:
+- When a governed transaction fails with PGG01, or with 42501 on `audit_events`, a handler opens a fresh transaction and inserts an `AUDIT_MODIFICATION_REJECTED` event. This needs INSERT only, so no protection is weakened.
+- It cannot record an attempt made outside the application (direct `psql`). Those stay covered by the limitation text in R16.9.
+- Not chosen: a trigger that writes through a second connection (`dblink`) or a logging channel. Both add privileges or infrastructure.
