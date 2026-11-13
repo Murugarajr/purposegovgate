@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "label": "SYNTHETIC DEMONSTRATION DATA (slice S1 subset: no tool permissions yet). Contains no real personal data, credentials or customer information.",
+  "label": "SYNTHETIC DEMONSTRATION DATA (slice S2 subset: the refund tool has one Permission and always needs human approval; the other tools have none yet). Contains no real personal data, credentials or customer information.",
   "policy_version": "1.0.0",
   "accounts": [
     { "id": "00000000-0000-4000-8000-0000000000a1", "username": "demo-admin", "display_name": "Demo Administrator (synthetic)", "roles": ["Administrator"] },
@@ -230,6 +230,21 @@
       "operation": "READ",
       "environment": "DEV",
       "allowed_fields": ["article_id", "title", "body"],
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_until": "2030-01-01T00:00:00.000Z",
+      "created_by": "00000000-0000-4000-8000-0000000000a1",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000203",
+      "agent_id": "00000000-0000-4000-8000-0000000000d1",
+      "resource_type": "TOOL",
+      "resource_id": "00000000-0000-4000-8000-000000000101",
+      "resource_versions": ["1.0"],
+      "purpose": "Answer customer support questions using approved support knowledge and draft customer responses. It may request a refund only after human approval.",
+      "operation": "FINANCIAL",
+      "environment": "DEV",
+      "allowed_fields": null,
       "valid_from": "2026-01-01T00:00:00.000Z",
       "valid_until": "2030-01-01T00:00:00.000Z",
       "created_by": "00000000-0000-4000-8000-0000000000a1",

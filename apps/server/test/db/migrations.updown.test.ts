@@ -52,21 +52,21 @@ afterAll(async () => {
 describe('migrations.updown', () => {
   it('has a down file for every up file, in order', () => {
     const m = readMigrations(MIGRATIONS_DIR);
-    expect(m.map((x) => x.version)).toEqual(['0001_roles', '0002_core_schema']);
+    expect(m.map((x) => x.version)).toEqual(['0001_roles', '0002_core_schema', '0003_approvals_execution']);
     expect(m.every((x) => x.down.trim().length > 0)).toBe(true);
   });
 
   it('runs up, down and up again cleanly', async () => {
-    expect(await migrateUp(opts())).toEqual(['0001_roles', '0002_core_schema']);
+    expect(await migrateUp(opts())).toEqual(['0001_roles', '0002_core_schema', '0003_approvals_execution']);
     const afterUp = await tableCount();
     expect(afterUp).toBeGreaterThan(20);
     expect((await migrationStatus(opts())).pending).toEqual([]);
 
-    expect(await migrateDown(opts(), { all: true })).toEqual(['0002_core_schema', '0001_roles']);
+    expect(await migrateDown(opts(), { all: true })).toEqual(['0003_approvals_execution', '0002_core_schema', '0001_roles']);
     expect(await tableCount()).toBe(0);
     expect((await migrationStatus(opts())).applied).toEqual([]);
 
-    expect(await migrateUp(opts())).toEqual(['0001_roles', '0002_core_schema']);
+    expect(await migrateUp(opts())).toEqual(['0001_roles', '0002_core_schema', '0003_approvals_execution']);
     expect(await tableCount()).toBe(afterUp);
   });
 
@@ -75,8 +75,8 @@ describe('migrations.updown', () => {
   });
 
   it('reverts one migration at a time', async () => {
-    expect(await migrateDown(opts(), { all: false })).toEqual(['0002_core_schema']);
-    expect((await migrationStatus(opts())).pending).toEqual(['0002_core_schema']);
+    expect(await migrateDown(opts(), { all: false })).toEqual(['0003_approvals_execution']);
+    expect((await migrationStatus(opts())).pending).toEqual(['0003_approvals_execution']);
     await migrateUp(opts());
   });
 });

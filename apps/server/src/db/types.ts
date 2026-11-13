@@ -193,6 +193,45 @@ export interface Database {
     payload_summary: Jsonb;
     environment_generation: string | null;
   };
+  approval_tasks: {
+    id: string;
+    request_id: string;
+    use_case_id: string;
+    required_role: 'BUSINESS_OWNER' | 'DATA_OWNER' | 'SECURITY_OWNER' | 'LEGAL_OWNER';
+    request_digest: Bytes;
+    status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'INVALIDATED';
+    invalidation_reason: string | null;
+    expires_at: Ts;
+    decided_by: string | null;
+    decided_at: Ts | null;
+    created_at: GenTs;
+  };
+  approvals: {
+    id: string;
+    task_id: string;
+    request_id: string;
+    request_digest: Bytes;
+    approver_account_id: string;
+    approver_role: 'BUSINESS_OWNER' | 'DATA_OWNER' | 'SECURITY_OWNER' | 'LEGAL_OWNER';
+    policy_version: string;
+    applicable_rule_set: Jsonb;
+    has_comment: boolean;
+    status: 'APPROVED' | 'CONSUMED' | 'EXPIRED' | 'INVALIDATED';
+    invalidation_reason: string | null;
+    expires_at: Ts;
+    consumed_at: Ts | null;
+    created_at: GenTs;
+  };
+  execution_attempts: { attempt_id: string; request_id: string; kind: 'LOCAL' | 'HOSTED'; outcome: string; created_at: GenTs };
+  operation_receipts: {
+    request_id: string;
+    outcome_reference: string;
+    operation_type: string;
+    completed_at: Ts;
+    completion_status: string;
+    target_ref: string | null;
+  };
+  refund_requests_demo: { refund_id: Generated<string>; request_id: string; amount_minor: string; currency: string; target_id: string; created_at: GenTs };
   support_tickets_demo: { ticket_id: string; subject: string; status: string; summary: string; customer_email: string };
   product_kb_demo: { article_id: string; title: string; body: string };
   hr_records_demo: { employee_id: string; department: string; salary_band: string; performance_notes: string };

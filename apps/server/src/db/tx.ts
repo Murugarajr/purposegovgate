@@ -9,7 +9,7 @@ export const GOV_LOCK_KEY = 5201;
 
 export type Trx = Transaction<Database>;
 export type LockMode = 'shared' | 'exclusive';
-export type ExecutionKind = 'intake' | 'commit' | 'close' | 'reserve' | 'result' | 'release' | 'decide' | 'sweep';
+export type ExecutionKind = 'intake' | 'commit' | 'close' | 'reserve' | 'result' | 'release' | 'decide' | 'sweep' | 'export';
 export type TimeoutProfile = 'execution' | 'governance' | 'maintenance';
 
 /** Bounded waits per design 3.2.5. */
@@ -19,6 +19,12 @@ export const TIMEOUTS: Record<TimeoutProfile, { lock: string; statement: string 
   maintenance: { lock: '30s', statement: '60s' },
 };
 
+/**
+ * Marks an error that was thrown after the transaction body finished, that is, while COMMIT was in flight. Such an error is
+ * ambiguous when it is a connection failure: the transaction may or may not have committed (R31.8, design 3.6).
+ */
+export const COMMIT_PHASE = Symbol('pggCommitPhase');
+export const isCommitPhaseError = (err: unknown): boolean => !!err && typeof err === 'object' && (err as Record<symbol, unknown>)[COMMIT_PHASE] === true;
 interface GovernedContext {
   mode: LockMode;
   kind: string;
@@ -48,6 +54,7 @@ async function runGoverned<T>(
   fn: (trx: Trx) => Promise<T>,
 ): Promise<T> {
   if (storage.getStore()) throw new NestedGovernedTransactionError();
+  let bodyDone = false;
   try {
     return await storage.run({ mode, kind }, () =>
       db
@@ -59,10 +66,13 @@ async function runGoverned<T>(
           // L1 is always the first locking statement, and its mode never changes inside the transaction (no upgrades).
           if (mode === 'shared') await sql`select pg_advisory_xact_lock_shared(${GOV_LOCK_KEY})`.execute(trx);
           else await sql`select pg_advisory_xact_lock(${GOV_LOCK_KEY})`.execute(trx);
-          return fn(trx);
+          const result = await fn(trx);
+          bodyDone = true;
+          return result;
         }),
     );
   } catch (err) {
+    if (bodyDone && err && typeof err === 'object') (err as Record<symbol, unknown>)[COMMIT_PHASE] = true;
     // The transaction has fully rolled back here. If it failed because it tried to modify an Audit Event, append a sanitized
     // rejection event in a fresh transaction (R16.2). This never throws, and the original error is always rethrown unchanged.
     await recordIfAuditModification(db, err, kind);
