@@ -4,17 +4,27 @@
 
 An AI agent never touches data directly. Every action goes through a gateway that checks it against registered purposes, permissions and policy, records the decision in an append-only audit trail, and only then lets it run.
 
-> **Status: slice S1 (smallest vertical slice), awaiting review.** It covers an allowed read, a denied read, idempotent intake and a minimal audit timeline. Approvals, writes, hosted models, MCP and reset are later slices. See `.kiro/specs/purposegovgate-mvp/tasks.md`.
+> **Status: slice S2 (refund approval, atomic local effect and receipts), awaiting review.** S1 (allowed read, denied read, idempotent intake, audit timeline) was accepted with the documented limits below. Hosted drafting, governance changes, monitoring, MCP and reset are later slices. See `.kiro/specs/purposegovgate-mvp/tasks.md`.
 
 All data is synthetic. Nothing here calls a hosted AI model, a cloud service or a paid resource. License: not chosen yet.
 
-## What S1 does
+## What it does
 
+**S1**
 - Sign in as a demo account, then talk to a scripted, local agent (`SupportRefundAgent v1.0`).
-- "Answer ticket TCK-1042" is allowed. The gateway reads the synthetic ticket and returns only the permitted fields.
+- "Answer ticket TCK-1042" is allowed: the gateway reads the synthetic ticket and returns only the permitted fields.
 - "Look up the HR record for EMP-001" is denied (`DATASET_ACCESS_NOT_APPROVED`). Nothing from that dataset is returned or stored in the audit trail.
-- Every request has an audit timeline with ordered events, the policy version and plain-language text.
-- Retrying a request with the same idempotency key resolves to the original. The same key with different parameters is rejected.
+- Every request has an audit timeline. Retrying with the same idempotency key resolves to the original; the same key with different parameters is rejected.
+
+**S2: the refund flow, with separate people**
+1. `demo-requester` says "Refund £12.50 for TCK-1042". The gateway returns REQUIRE_APPROVAL and creates one approval task for the Business Owner. Nothing runs.
+2. `demo-requester` cannot approve it (`REQUESTER_CANNOT_APPROVE`), in the UI or through the API.
+3. `demo-business-owner` opens **Approvals**, sees the redacted parameters and the request digest, and approves.
+4. `demo-requester` says "Check my refund". The agent sees the request is approved and calls `execute`. The commit point re-checks everything against current state, consumes the approval, writes **one** row to `refund_requests_demo`, and records the evidence, all in one transaction.
+5. The agent shows the minimal receipt (request ID, outcome reference, operation type, completion time and status, target ticket: no amount). Retrying the same request returns the same receipt after a fresh authorization check, and never applies the refund again. A status lookup never returns a receipt.
+6. `demo-auditor` opens the timeline and exports the evidence bundle (`evidence-bundle/1`, redacted, labeled as an internal governance record).
+
+If a requester has several refunds waiting, "Check my refund" asks which one ("check refund 2", or "check my refund for TCK-1042"). Pending refunds are remembered by the agent in memory only (see the limits below).
 
 ## Prerequisites
 
@@ -53,6 +63,7 @@ Open **http://localhost:4000** (use `localhost`, not `127.0.0.1`: the Origin che
 | `INTEGRATION_KEY` | agent, seed | the agent runtime's gateway credential (stored only as a hash) |
 | `AGENT_INBOUND_KEY` | server, agent | authenticates the server's calls to the agent |
 | `DIGEST_KEY`, `SESSION_SECRET` | server | request digests and session identifiers (HMAC) |
+| `REQUESTER_HANDLE_SECRET` | server only | keys the requester handle sent to the agent. Correlation only, never an authorization token. The agent receives handles, not this key |
 | `SEED_PASSWORD_DEMO_*` | seed | one password per demo account |
 | `PUBLIC_ORIGINS`, `SERVER_PORT`, `AGENT_PORT`, `AGENT_URL` | server, agent | non-secret addresses |
 | `DATABASE_URL` | server (optional) | overrides the application connection only |
@@ -75,7 +86,7 @@ Usernames only. Passwords are generated into `.env`.
 ```sh
 npm run lint && npm run typecheck
 npm test                  # unit tests (no database)
-npm run test:db           # server integration tests against a separate database, pgg_test
+npm run test:db           # server integration tests against a separate database, pgg_test (includes child-process crash and real lock-contention tests)
 npx playwright install chromium   # once
 npm run test:e2e          # browser tests against a separate stack and database, pgg_e2e
 npm run check:secrets
@@ -97,6 +108,10 @@ Databases are kept apart: `pgg_dev` is yours, `pgg_test` is recreated by `test:d
 | `config/governance.seed.json` | Synthetic governance configuration and fixtures |
 | `e2e` | Playwright tests |
 
+## Resetting the development database
+
+`npm run db:reset:dev` recreates `pgg_dev` empty; then `npm run db:migrate` and `npm run seed`. It is deliberately hard to point at the wrong thing: it only ever resets `pgg_dev`, refuses unless the configuration resolves to `127.0.0.1:55432`, refuses an inherited `DATABASE_URL` that points anywhere else, checks that the server on that port is the project-local cluster, and refuses while the server or agent is running. All of those checks run before any connection is opened. Stop `npm run dev` first. Tests recreate their own databases (`pgg_test`, `pgg_e2e`) and cannot touch `pgg_dev`.
+
 ## Security notes
 
 - Passwords and keys are stored only as hashes (argon2id, SHA-256, HMAC). `.env` is git-ignored; `.env.example` holds placeholders only.
@@ -104,10 +119,11 @@ Databases are kept apart: `pgg_dev` is yours, `pgg_test` is recreated by `test:d
 - In local development the cookie is named `pgg_session` and is not `Secure`, because plain `http://localhost` cannot carry Secure cookies in every browser. This is the only relaxation. Set `PGG_SECURE_COOKIES=true` for the production cookie shape, and `NODE_ENV=production` forces it and requires HTTPS origins. The e2e stack runs with the production cookie shape.
 - The audit trail is append-only under application and database controls. It is **not** tamper-proof against a privileged database operator.
 
-## Known gaps and verification limits in S1
+## Known gaps and verification limits
 
-- **NOT RUN, Docker Compose (V-01):** `docker-compose.yml` is written and parses as YAML, but Docker was never started. S1 was verified on the project-local cluster. Do not treat Docker-based startup as supported or verified until V-01 is run. Task 2.1 stays open for this reason.
-- **NOT RUN, remote GitHub Actions (V-02):** the workflow was never pushed or run. `npm run ci:local` runs the same steps locally and passes.
-- Details and what is needed: `.kiro/specs/purposegovgate-mvp/tasks.md`, "Verification exceptions at the S1 checkpoint".
-- **Audit scope (R16.2):** an attempt to modify or delete an audit row *through the application* is rejected, rolled back and recorded as a new event. Direct SQL outside the application is rejected by PostgreSQL but is not itself recorded as an application Audit Event. Internal attempts are attributed to `application`; a future user-originated path must pass the trusted authenticated actor. See `docs/implementation-notes.md`, "R16.2".
-- Refunds, approvals, writes, hosted models and MCP arrive in S2 to S5.
+- **NOT RUN, Docker Compose (V-01):** `docker-compose.yml` is written and parses as YAML, but Docker was never started. Everything was verified on the project-local cluster. Do not treat Docker-based startup as supported or verified until V-01 is run. Task 2.1 stays open for this reason.
+- **NOT RUN, remote GitHub Actions (V-02):** the workflow was never pushed or run. `npm run ci:local` runs the same steps locally.
+- Details of both: `.kiro/specs/purposegovgate-mvp/tasks.md`, "Verification exceptions at the S1 checkpoint".
+- **Audit scope (R16.2):** an attempt to modify or delete an audit row *through the application* is rejected, rolled back and recorded as a new event. Direct SQL outside the application is rejected by PostgreSQL but is not itself recorded as an application Audit Event. See `docs/implementation-notes.md`, "R16.2".
+- **S2 limits.** The agent keeps pending refunds in memory, so they are lost if the agent restarts (the agent has no database by design); the refund is still safely recorded or not at the gateway, and the user can ask again. Expired approval tasks are persisted as EXPIRED when someone next touches them; the background sweeper, governance mutation endpoints (suspension, owner changes, permission revoke) and the invalidation fan-out are slice S3. Tests that need those effects use test helpers that follow the lock protocol. Approval validity (60 minutes) and task expiry (24 hours) are defaults, not yet configurable. There is one write operation (the refund fixture); the outbox and hosted drafting are S4.
+- Hosted models, monitoring, MCP and reset arrive in S3 to S6.

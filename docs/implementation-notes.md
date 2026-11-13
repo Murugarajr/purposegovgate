@@ -1390,3 +1390,27 @@ These are narrow clarifications recorded before any S2 code. They change no requ
 7. **Agent principal on the decision endpoint.** A request that carries a valid integration key instead of a session is rejected with APPROVER_NOT_ELIGIBLE and audited (R12.5).
 8. **Fault injection.** Test-only, under `apps/server/test/`. Production code may not import it (lint rule).
 
+## S2 implementation notes (tasks 10 to 13)
+
+**What was built.** Migration `0003` (approval tasks, approvals, execution attempts, operation receipts, with least-privilege grants and transition guards); T_decide and the approval queue; the commit point `/execute` with T_close; uncertain-commit reconciliation for both the commit point and intake; receipts on matching retries and execute retries after a fresh recheck; the agent's refund flow with requester-handle correlation; the per-request evidence export; the approval queue and receipt display in the web app.
+
+**Decisions taken inside the approved amendments.**
+- *Decision order.* T_decide follows the order in the text of R33.2, not the table in `@pgg/core`. A mutation test confirms the requester check really ranks above the role check.
+- *Receipt retries are recorded, and fail closed for the receipt.* Each retry writes a Re-evaluation Record (`REEVAL_RELEASE`) and an Audit Event (`RECEIPT_RETURNED` or `RECEIPT_WITHHELD`) inside a savepoint. If that record cannot be written, the response still says ACTION_ALREADY_EXECUTED (the commit is real) but carries no receipt. This reads R14.5 ("record an Audit Event when the audit store is writable") together with R11.15 and R34.22; it is a judgment, flagged for review.
+- *Which attempts leave a row.* A successful commit point writes `execution_attempts` COMMITTED. T_close writes ROLLED_BACK. A transient rollback writes nothing. The attempt id is therefore the proof of commit that reconciliation looks up.
+- *`/execute` status codes.* Results that carry a request status (including a denial found by revalidation) are HTTP 200 with the status in the body. ACTION_IN_PROGRESS, APPROVAL_ALREADY_USED, APPROVAL_REQUEST_MISMATCH and generation mismatches are 409. Transient failures are 503, and an unresolved commit is 504 `outcome_unconfirmed`.
+- *Approval validity.* 24 hours for a task, 60 minutes for an approval after APPROVE. Fixed defaults.
+- *R12.15 (no eligible approver).* Computed when the queue is built (the only holder of the role is the requester) rather than stored as a column.
+- *Comments.* The approver's free-text comment is not stored; only `has_comment` is. This keeps free text out of evidence and exports.
+
+**A mistake worth recording.** While adding the dev-reset guard, a first version checked the database name from the environment instead of the name given on the command line. Running `reset-dev pgg_test` as a negative test therefore went through and reset `pgg_test`. It is disposable (`test:db` recreates it on every run), so nothing was lost, but it is exactly what the rule forbids. The guard now accepts only `pgg_dev` and runs every target check before any connection is opened (a second flaw was that a wrong port was contacted before the guard ran). Unit tests for the guard are in `dev-target.test.ts`.
+
+**Test infrastructure.** `apps/server/test/db/faults.ts` wraps the Kysely driver to inject: a dropped response after a real COMMIT, a COMMIT that is delayed while the connection error is reported, a COMMIT that is never forwarded, and a statement failure. K-01 runs the real commit point in a child process and `SIGKILL`s it. Nothing under `src/` may import test code (a lint rule, with negative fixtures in `lint-selftest`).
+
+**Verified, with the limits stated.** Deadlock and lock-timeout behavior is verified against real PostgreSQL contention. The serialization-failure case (R-02) uses an injected error, because read-committed transactions cannot produce one naturally. Causes of revalidation failure that S3 will create (suspension, owner change, permission revoke) are produced by direct state changes under the exclusive governance lock, not by S3 endpoints, because those endpoints do not exist yet.
+
+**Known gaps found during S2.**
+- Pending refunds are held in the agent's memory only. After an agent restart the user must ask again; the gateway is unaffected.
+- The `outcome_unconfirmed` answer for an in-flight commit relies on the open transaction's row lock to stop a second attempt; this was shown for execute (ACTION_IN_PROGRESS) and for intake (the idempotency mapping wait).
+- `design.md` §3.4 step 3 lists `approval_id` only as "a supplied approval ID"; the optional body field is the minimal reading and is documented in the interface table.
+
