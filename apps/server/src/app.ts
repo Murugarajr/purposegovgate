@@ -1,0 +1,78 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import cookie from '@fastify/cookie';
+import fastifyStatic from '@fastify/static';
+import Fastify, { type FastifyInstance } from 'fastify';
+import type { AppConfig } from './config/env';
+import type { Db } from './db/pool';
+import type { IntakeDeps } from './intake/intake';
+import { createLogger } from './logger';
+import { gatewayRoutes } from './routes/gateway';
+import { humanRoutes } from './routes/human';
+
+export interface AppDeps extends Pick<IntakeDeps, 'evaluate' | 'readFixture'> {
+  config: AppConfig;
+  db: Db;
+  /** Tests capture operational logs here to prove nothing sensitive is logged. */
+  logStream?: NodeJS.WritableStream;
+  logLevel?: string;
+  fetchImpl?: typeof fetch;
+}
+
+export async function buildServer(deps: AppDeps): Promise<FastifyInstance> {
+  const { config, db } = deps;
+  const app = Fastify({
+    loggerInstance: createLogger(deps.logLevel ?? 'info', deps.logStream),
+    bodyLimit: 64 * 1024, // oversized bodies are rejected before evaluation (R10.3)
+    trustProxy: false,
+  }) as unknown as FastifyInstance;
+
+  await app.register(cookie);
+
+  app.addHook('onSend', async (req, reply, payload) => {
+    reply
+      .header('Content-Security-Policy', "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+      .header('X-Content-Type-Options', 'nosniff')
+      .header('Referrer-Policy', 'no-referrer');
+    if (config.secureCookies) reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    return payload;
+  });
+
+  // Structured errors only: no stack traces, no echoed input.
+  app.setErrorHandler((err: Error & { statusCode?: number; code?: string }, req, reply) => {
+    const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
+    if (status >= 500) req.log.error({ err }, 'unhandled error');
+    const error =
+      err.code === 'FST_ERR_CTP_BODY_TOO_LARGE'
+        ? 'payload_too_large'
+        : status === 415
+          ? 'unsupported_media_type'
+          : status === 400
+            ? 'malformed_request'
+            : status >= 500
+              ? 'internal_error'
+              : 'request_error';
+    return reply.code(status).send({ error, requestId: req.id });
+  });
+
+  app.get('/healthz', async () => ({ ok: true }));
+
+  const intake: IntakeDeps = { db, config, evaluate: deps.evaluate, readFixture: deps.readFixture };
+  await app.register(gatewayRoutes, { prefix: '/gw/v1', db, config, intake });
+  await app.register(humanRoutes, { prefix: '/api/v1', db, config, fetchImpl: deps.fetchImpl ?? fetch });
+
+  // The built single-page app, when present. It contains no secrets (R17.1).
+  const webRoot = config.webRoot ? path.resolve(config.webRoot) : null;
+  if (webRoot && existsSync(path.join(webRoot, 'index.html'))) {
+    await app.register(fastifyStatic, { root: webRoot, wildcard: false });
+    app.setNotFoundHandler((req, reply) => {
+      if (req.method === 'GET' && !req.url.startsWith('/api/') && !req.url.startsWith('/gw/')) {
+        return reply.header('Cache-Control', 'no-store').sendFile('index.html');
+      }
+      return reply.code(404).send({ error: 'not_found' });
+    });
+  } else {
+    app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'not_found' }));
+  }
+  return app;
+}

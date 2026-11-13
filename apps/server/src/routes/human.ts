@@ -1,0 +1,300 @@
+import { DemoChatBodySchema, LoginBodySchema, fieldErrors, redactSecrets } from '@pgg/core';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { sql } from 'kysely';
+import {
+  SESSION_ABSOLUTE_HOURS,
+  createSession,
+  deleteSession,
+  deleteSessionByCookie,
+  issueRequesterRef,
+  loadSession,
+  type SessionInfo,
+} from '../auth/auth';
+import type { AppConfig } from '../config/env';
+import type { Db } from '../db/pool';
+import { safeEqual } from '../security/hash';
+import { verifyPassword } from '../security/passwords';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    session?: SessionInfo;
+  }
+}
+
+/** Roles that may open any request's audit trail. The Requester may always open their own. (R11.13, R15.9) */
+const PRIVILEGED_ROLES = new Set([
+  'Administrator',
+  'Auditor',
+  'Reviewer',
+  'Business Owner',
+  'Data Owner',
+  'Security Owner',
+  'Legal Owner',
+]);
+const VIEW_FINDINGS_ROLES = new Set(['Administrator', 'Auditor', 'Reviewer']);
+
+const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const LOGIN_WINDOW_MS = 5 * 60_000;
+const LOGIN_MAX_FAILURES = 10;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface HumanRouteDeps {
+  db: Db;
+  config: AppConfig;
+  fetchImpl: typeof fetch;
+}
+
+/**
+ * Human API (/api/v1). Authentication is the HttpOnly session cookie. State-changing requests also need the CSRF token, an
+ * allowed Origin, and a JSON content type (R9.2, R9.10). Nothing here ever returns an integration key, requester reference,
+ * MCP token or provider key to the browser (R17.1).
+ */
+export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
+  const { db, config } = deps;
+  const failures = new Map<string, { count: number; resetAt: number }>(); // in memory only: addresses are never stored (R17.5)
+
+  app.addHook('onRequest', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    if (!MUTATING.has(req.method)) return;
+    const origin = req.headers.origin;
+    if (!origin || !config.publicOrigins.includes(origin)) {
+      return reply.code(403).send({ error: 'origin_not_allowed' });
+    }
+    if (!/^application\/json(\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
+      return reply.code(415).send({ error: 'json_required' });
+    }
+  });
+
+  const requireSession = async (req: FastifyRequest, reply: FastifyReply, opts: { csrf: boolean }): Promise<SessionInfo | null> => {
+    const session = await loadSession(db, config.sessionSecret, req.cookies[config.cookieName]);
+    if (!session) {
+      void reply.code(401).send({ error: 'unauthenticated' });
+      return null;
+    }
+    if (opts.csrf) {
+      const token = req.headers['x-csrf-token'];
+      if (typeof token !== 'string' || !safeEqual(token, session.csrfSecret)) {
+        void reply.code(403).send({ error: 'csrf_token_invalid' });
+        return null;
+      }
+    }
+    req.session = session;
+    return session;
+  };
+
+  const cookieOptions = {
+    httpOnly: true,
+    secure: config.secureCookies,
+    sameSite: 'strict' as const,
+    path: '/',
+    maxAge: SESSION_ABSOLUTE_HOURS * 3600,
+  };
+
+  const sessionBody = async (s: SessionInfo) => {
+    const sys = await db.selectFrom('system_state').select('environment_generation').executeTakeFirst();
+    return {
+      account: { id: s.account.id, username: s.account.username, displayName: s.account.displayName, roles: s.account.roles },
+      csrfToken: s.csrfSecret,
+      environmentGeneration: sys?.environment_generation ?? null,
+    };
+  };
+
+  // --- login, logout, session ---------------------------------------------------------------------------------------
+  app.post('/login', async (req, reply) => {
+    const parsed = LoginBodySchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'validation_error', details: fieldErrors(parsed.error) });
+    const { username, password } = parsed.data;
+    const key = `${username}|${req.ip}`;
+    const now = Date.now();
+    const f = failures.get(key);
+    if (f && f.resetAt > now && f.count >= LOGIN_MAX_FAILURES) {
+      return reply.code(429).header('Retry-After', String(Math.ceil((f.resetAt - now) / 1000))).send({ error: 'too_many_attempts' });
+    }
+    const account = await db.selectFrom('accounts').selectAll().where('username', '=', username).where('active', '=', true).executeTakeFirst();
+    const ok = await verifyPassword(account?.password_hash ?? null, password);
+    if (!account || !ok) {
+      const cur = f && f.resetAt > now ? f : { count: 0, resetAt: now + LOGIN_WINDOW_MS };
+      cur.count += 1;
+      failures.set(key, cur);
+      return reply.code(401).send({ error: 'invalid_credentials' });
+    }
+    failures.delete(key);
+    await deleteSessionByCookie(db, config.sessionSecret, req.cookies[config.cookieName]); // rotate: never reuse a pre-login id
+    const created = await createSession(db, config.sessionSecret, account.id);
+    reply.setCookie(config.cookieName, created.id, cookieOptions);
+    const s: SessionInfo = {
+      idHash: '',
+      csrfSecret: created.csrfSecret,
+      account: { id: account.id, username: account.username, displayName: account.display_name, roles: account.roles },
+    };
+    return reply.code(200).send(await sessionBody(s));
+  });
+
+  app.post('/logout', async (req, reply) => {
+    const s = await requireSession(req, reply, { csrf: true });
+    if (!s) return;
+    await deleteSession(db, s.idHash);
+    reply.clearCookie(config.cookieName, { path: '/', httpOnly: true, secure: config.secureCookies, sameSite: 'strict' });
+    return reply.code(200).send({ ok: true });
+  });
+
+  app.get('/session', async (req, reply) => {
+    const s = await requireSession(req, reply, { csrf: false });
+    if (!s) return;
+    return reply.code(200).send(await sessionBody(s));
+  });
+
+  // --- demo console: server issues the Requester Session Reference and relays the turn to the agent ----------------------
+  app.post('/demo/chat', async (req, reply) => {
+    const s = await requireSession(req, reply, { csrf: true });
+    if (!s) return;
+    const parsed = DemoChatBodySchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'validation_error', details: fieldErrors(parsed.error) });
+
+    const sys = await db.selectFrom('system_state').select(['environment_generation', 'mode']).executeTakeFirst();
+    if (!sys) return reply.code(503).send({ error: 'not_seeded' });
+    if (sys.mode === 'MAINTENANCE') return reply.code(503).send({ error: 'ENVIRONMENT_RESET_IN_PROGRESS' });
+    const integration = await db.selectFrom('integrations').select('id').where('status', '=', 'ACTIVE').orderBy('id').executeTakeFirst();
+    if (!integration) return reply.code(503).send({ error: 'no_integration' });
+
+    // The reference exists only server-side and on this internal hop. The browser never receives it (R9.12, R17.1).
+    const requesterRef = await issueRequesterRef(db, {
+      accountId: s.account.id,
+      integrationId: integration.id,
+      generation: sys.environment_generation,
+    });
+    try {
+      const res = await deps.fetchImpl(`${config.agentUrl}/agent/v1/turns`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${config.agentInboundKey}` },
+        body: JSON.stringify({
+          message: parsed.data.message,
+          requester_session_reference: requesterRef,
+          environment_generation: sys.environment_generation,
+        }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      const turn = (await res.json()) as unknown;
+      if (!res.ok) return reply.code(502).send({ error: 'agent_error' });
+      return reply.code(200).send({ turn: redactSecrets(turn) });
+    } catch {
+      return reply.code(502).send({ error: 'agent_unreachable' });
+    }
+  });
+
+  // --- requests and audit timeline ------------------------------------------------------------------------------------
+  app.get('/requests', async (req, reply) => {
+    const s = await requireSession(req, reply, { csrf: false });
+    if (!s) return;
+    const all = s.account.roles.some((r) => PRIVILEGED_ROLES.has(r));
+    const r = await sql<{
+      id: string;
+      status: string;
+      primary_reason_code: string | null;
+      action_type: string;
+      created_at: Date;
+      requester_name: string | null;
+      decision: string | null;
+      resource_name: string | null;
+    }>`
+      select r.id, r.status, r.primary_reason_code, r.action_type, r.created_at, a.display_name as requester_name, d.decision,
+             coalesce(ds.name, t.name) as resource_name
+      from action_requests r
+        left join decisions d on d.request_id = r.id and d.kind = 'INITIAL'
+        left join accounts a on a.id = r.requester_account_id
+        left join datasets ds on ds.id = r.resource_id
+        left join tools t on t.id = r.resource_id
+      where ${all} or r.requester_account_id = ${s.account.id}
+      order by r.created_at desc limit 50
+    `.execute(db);
+    return reply.code(200).send({
+      requests: r.rows.map((x) => ({
+        id: x.id,
+        status: x.status,
+        decision: x.decision,
+        primaryReasonCode: x.primary_reason_code,
+        actionType: x.action_type,
+        resourceName: x.resource_name,
+        requester: x.requester_name,
+        createdAt: x.created_at,
+      })),
+    });
+  });
+
+  app.get<{ Params: { id: string } }>('/requests/:id/timeline', async (req, reply) => {
+    const s = await requireSession(req, reply, { csrf: false });
+    if (!s) return;
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: 'not_found' });
+    const reqRow = await sql<{
+      id: string;
+      status: string;
+      primary_reason_code: string | null;
+      action_type: string;
+      created_at: Date;
+      requester_account_id: string | null;
+      requester_name: string | null;
+      decision: string | null;
+      policy_version: string | null;
+      resource_name: string | null;
+    }>`
+      select r.id, r.status, r.primary_reason_code, r.action_type, r.created_at, r.requester_account_id, a.display_name as requester_name,
+             d.decision, d.policy_version, coalesce(ds.name, t.name) as resource_name
+      from action_requests r
+        left join decisions d on d.request_id = r.id and d.kind = 'INITIAL'
+        left join accounts a on a.id = r.requester_account_id
+        left join datasets ds on ds.id = r.resource_id
+        left join tools t on t.id = r.resource_id
+      where r.id = ${req.params.id}
+    `.execute(db);
+    const row = reqRow.rows[0];
+    const privileged = s.account.roles.some((r) => PRIVILEGED_ROLES.has(r));
+    // Same response whether the request is missing or not visible to this user.
+    if (!row || (!privileged && row.requester_account_id !== s.account.id)) return reply.code(404).send({ error: 'not_found' });
+    const showFindings = s.account.roles.some((r) => VIEW_FINDINGS_ROLES.has(r));
+    const ev = await sql<{
+      seq: string;
+      ts: Date;
+      actor_id: string;
+      actor_type: string;
+      action: string;
+      resource_type: string;
+      resource_id: string;
+      decision: string | null;
+      reason_code: string | null;
+      policy_version: string | null;
+      findings: unknown;
+      payload_summary: unknown;
+    }>`
+      select seq::text, ts, actor_id, actor_type, action, resource_type, resource_id, decision, reason_code, policy_version, findings, payload_summary
+      from audit_events where request_id = ${req.params.id} order by audit_events.seq
+    `.execute(db);
+    return reply.code(200).send({
+      request: {
+        id: row.id,
+        status: row.status,
+        decision: row.decision,
+        primaryReasonCode: row.primary_reason_code,
+        actionType: row.action_type,
+        resourceName: row.resource_name,
+        requester: row.requester_name,
+        policyVersion: row.policy_version,
+        createdAt: row.created_at,
+      },
+      orderingNote: 'Events are listed in sequence-number (allocation) order. Within one request this equals commit order.',
+      events: ev.rows.map((e) => ({
+        seq: e.seq,
+        ts: e.ts,
+        actorId: e.actor_id,
+        actorType: e.actor_type,
+        action: e.action,
+        resourceType: e.resource_type,
+        resourceId: e.resource_id,
+        decision: e.decision,
+        reasonCode: e.reason_code,
+        policyVersion: e.policy_version,
+        findings: showFindings ? e.findings : undefined,
+        summary: redactSecrets(e.payload_summary),
+      })),
+    });
+  });
+}

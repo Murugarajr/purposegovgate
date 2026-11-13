@@ -1,0 +1,199 @@
+import type { ColumnType, Generated } from 'kysely';
+
+/** jsonb columns are written as JSON strings (node-pg would turn JS arrays into array literals) and read as parsed values. */
+type Jsonb = ColumnType<any, string, string>;
+type Bytes = ColumnType<Buffer, Buffer, Buffer>;
+type Ts = ColumnType<Date, Date | string, Date | string>;
+type GenTs = ColumnType<Date, Date | string | undefined, Date | string>;
+
+type Lifecycle = 'DRAFT' | 'ACTIVE' | 'SUSPENDED' | 'RETIRED';
+
+export interface Database {
+  system_state: {
+    singleton: Generated<boolean>;
+    environment_generation: string;
+    mode: Generated<'NORMAL' | 'MAINTENANCE'>;
+    reset_phase: string | null;
+    digest_key_id: string;
+    entered_by: string | null;
+    created_at: GenTs;
+  };
+  accounts: {
+    id: string;
+    username: string;
+    display_name: string;
+    password_hash: string;
+    roles: string[];
+    active: Generated<boolean>;
+    created_at: GenTs;
+  };
+  sessions: {
+    id_hash: string;
+    account_id: string;
+    csrf_secret: string;
+    created_at: GenTs;
+    last_seen_at: GenTs;
+  };
+  vendors: { id: string; name: string; description: string; owner_account_id: string; status: string };
+  models: { id: string; name: string; version: string; vendor_id: string; owner_account_id: string; description: string; status: string };
+  use_cases: {
+    id: string;
+    name: string;
+    description: string;
+    intended_purpose: string;
+    risk_tier: string;
+    deployment_environment: string;
+    status: Lifecycle;
+    version: Generated<number>;
+  };
+  use_case_owners: { use_case_id: string; role: string; account_id: string };
+  agents: {
+    id: string;
+    name: string;
+    version: string;
+    description: string;
+    environment: string;
+    approved_purpose: string;
+    use_case_id: string;
+    owner_account_id: string;
+    status: Lifecycle;
+  };
+  integrations: {
+    id: string;
+    name: string;
+    description: string;
+    agent_id: string;
+    vendor_id: string | null;
+    key_hash: string;
+    status: 'ACTIVE' | 'RETIRED';
+  };
+  datasets: {
+    id: string;
+    name: string;
+    version: string;
+    owner_account_id: string;
+    classification: string;
+    description: string;
+    source_system: string;
+    approved_purposes: Jsonb;
+    status: 'ACTIVE' | 'RETIRED';
+    fields: Jsonb;
+  };
+  tools: {
+    id: string;
+    name: string;
+    provider_vendor_id: string;
+    operation: string;
+    risk_level: string;
+    owner_account_id: string;
+    description: string;
+    version: string;
+    status: 'ACTIVE' | 'RETIRED';
+  };
+  use_case_assets: { use_case_id: string; asset_type: string; asset_id: string };
+  permissions: {
+    id: string;
+    agent_id: string;
+    resource_type: 'DATASET' | 'TOOL';
+    resource_id: string;
+    resource_versions: string[];
+    purpose: string;
+    operation: string;
+    environment: string;
+    allowed_fields: string[] | null;
+    valid_from: Ts;
+    valid_until: Ts;
+    created_by: string;
+    status: 'ACTIVE' | 'REVOKED' | 'EXPIRED';
+  };
+  policy_rules: {
+    rule_id: string;
+    revision: number;
+    scope_agent: string;
+    scope_use_case: string;
+    scope_purpose: string;
+    scope_resource: string;
+    scope_operation: string;
+    scope_environment: string;
+    enforcement: Jsonb;
+    documentation: string;
+  };
+  policy_versions: { version: string; created_at: GenTs; created_by: string };
+  config_versions: { version: number; document_sha256: string; applied_by: string; applied_at: GenTs };
+  requester_session_refs: {
+    ref_hash: string;
+    account_id: string;
+    integration_id: string;
+    environment_generation: string;
+    created_at: GenTs;
+    expires_at: Ts;
+  };
+  action_requests: {
+    id: string;
+    environment_generation: string;
+    integration_id: string;
+    requester_account_id: string | null;
+    agent_id: string;
+    action_class: 'LOCAL_READ' | 'LOCAL_WRITE' | 'HOSTED';
+    action_type: string;
+    resource_type: string;
+    resource_id: string;
+    operation: string;
+    material_params: Jsonb;
+    request_digest: Bytes;
+    digest_key_id: string;
+    scope_values: Jsonb;
+    status: string;
+    previous_status: string | null;
+    primary_reason_code: string | null;
+    correlation_id: string;
+    idempotency_key: string;
+    client_timestamp: Ts | null;
+    intake_attempt_id: string;
+    created_at: GenTs;
+    dispatched_at: Ts | null;
+  };
+  idempotency_mappings: {
+    environment_generation: string;
+    integration_id: string;
+    requester_account_id: string;
+    idempotency_key: string;
+    request_id: string;
+    request_digest: Bytes;
+    created_at: GenTs;
+  };
+  decisions: {
+    id: string;
+    request_id: string;
+    kind: string;
+    decision: string;
+    primary_code: string | null;
+    findings: Jsonb;
+    applicable_rule_set: Jsonb;
+    rule_scope_values: Jsonb | null;
+    policy_version: string;
+    decided_by: 'POLICY_ENGINE' | 'HUMAN';
+    created_at: GenTs;
+  };
+  audit_events: {
+    seq: Generated<string>;
+    event_id: string;
+    ts: GenTs;
+    actor_id: string;
+    actor_type: 'AGENT' | 'USER' | 'SYSTEM';
+    action: string;
+    resource_type: string;
+    resource_id: string;
+    request_id: string | null;
+    decision: string | null;
+    reason_code: string | null;
+    findings: Jsonb | null;
+    correlation_id: string | null;
+    policy_version: string | null;
+    payload_summary: Jsonb;
+    environment_generation: string | null;
+  };
+  support_tickets_demo: { ticket_id: string; subject: string; status: string; summary: string; customer_email: string };
+  product_kb_demo: { article_id: string; title: string; body: string };
+  hr_records_demo: { employee_id: string; department: string; salary_band: string; performance_notes: string };
+}
