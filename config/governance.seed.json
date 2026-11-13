@@ -1,0 +1,266 @@
+{
+  "schema_version": 1,
+  "label": "SYNTHETIC DEMONSTRATION DATA (slice S1 subset: no tool permissions yet). Contains no real personal data, credentials or customer information.",
+  "policy_version": "1.0.0",
+  "accounts": [
+    { "id": "00000000-0000-4000-8000-0000000000a1", "username": "demo-admin", "display_name": "Demo Administrator (synthetic)", "roles": ["Administrator"] },
+    { "id": "00000000-0000-4000-8000-0000000000a2", "username": "demo-requester", "display_name": "Demo Support Requester (synthetic)", "roles": [] },
+    { "id": "00000000-0000-4000-8000-0000000000a3", "username": "demo-business-owner", "display_name": "Demo Business Owner (synthetic)", "roles": ["Business Owner"] },
+    { "id": "00000000-0000-4000-8000-0000000000a4", "username": "demo-data-owner", "display_name": "Demo Data Owner (synthetic)", "roles": ["Data Owner"] },
+    { "id": "00000000-0000-4000-8000-0000000000a5", "username": "demo-security-owner", "display_name": "Demo Security Owner (synthetic)", "roles": ["Security Owner"] },
+    { "id": "00000000-0000-4000-8000-0000000000a6", "username": "demo-legal-owner", "display_name": "Demo Legal Owner (synthetic)", "roles": ["Legal Owner"] },
+    { "id": "00000000-0000-4000-8000-0000000000a7", "username": "demo-reviewer", "display_name": "Demo Reviewer (synthetic)", "roles": ["Reviewer"] },
+    { "id": "00000000-0000-4000-8000-0000000000a8", "username": "demo-auditor", "display_name": "Demo Auditor (synthetic)", "roles": ["Auditor"] }
+  ],
+  "vendors": [
+    {
+      "id": "00000000-0000-4000-8000-0000000000b1",
+      "name": "Demo Model Vendor (synthetic)",
+      "description": "Synthetic stand-in for a hosted model provider. Used from slice S4.",
+      "owner": "00000000-0000-4000-8000-0000000000a1",
+      "status": "ACTIVE"
+    }
+  ],
+  "models": [
+    {
+      "id": "00000000-0000-4000-8000-0000000000b2",
+      "name": "demo-model",
+      "version": "1.0",
+      "vendor_id": "00000000-0000-4000-8000-0000000000b1",
+      "owner": "00000000-0000-4000-8000-0000000000a1",
+      "description": "Synthetic model entry for the Recorded Inventory. Deterministic fake provider in tests.",
+      "status": "ACTIVE",
+      "use_case_ids": ["00000000-0000-4000-8000-0000000000c1"]
+    }
+  ],
+  "use_cases": [
+    {
+      "id": "00000000-0000-4000-8000-0000000000c1",
+      "name": "Customer Support Refund Assistant",
+      "description": "Synthetic demonstration use case: answer support questions and request refunds with human approval.",
+      "intended_purpose": "Answer customer support questions using approved support knowledge and draft customer responses. It may request a refund only after human approval.",
+      "risk_tier": "HIGH",
+      "deployment_environment": "DEV",
+      "status": "ACTIVE",
+      "version": 1,
+      "owners": {
+        "business": "00000000-0000-4000-8000-0000000000a3",
+        "data": "00000000-0000-4000-8000-0000000000a4",
+        "security": "00000000-0000-4000-8000-0000000000a5",
+        "legal": "00000000-0000-4000-8000-0000000000a6"
+      }
+    }
+  ],
+  "agents": [
+    {
+      "id": "00000000-0000-4000-8000-0000000000d1",
+      "name": "SupportRefundAgent v1.0",
+      "version": "1.0.0",
+      "description": "Deterministic demonstration agent. Holds no database access and acts only through the Gateway.",
+      "environment": "DEV",
+      "approved_purpose": "Answer customer support questions using approved support knowledge and draft customer responses. It may request a refund only after human approval.",
+      "use_case_id": "00000000-0000-4000-8000-0000000000c1",
+      "owner": "00000000-0000-4000-8000-0000000000a1",
+      "status": "ACTIVE"
+    }
+  ],
+  "integrations": [
+    {
+      "id": "00000000-0000-4000-8000-0000000000e1",
+      "name": "Demo agent runtime (Supported Integration)",
+      "description": "The registered, authenticated runtime through which SupportRefundAgent submits Action Requests.",
+      "agent_id": "00000000-0000-4000-8000-0000000000d1",
+      "status": "ACTIVE",
+      "use_case_ids": ["00000000-0000-4000-8000-0000000000c1"]
+    }
+  ],
+  "datasets": [
+    {
+      "id": "00000000-0000-4000-8000-0000000000f1",
+      "name": "support_tickets_demo",
+      "version": "1.0",
+      "owner": "00000000-0000-4000-8000-0000000000a4",
+      "classification": "INTERNAL",
+      "description": "Approved synthetic support tickets.",
+      "source_system": "synthetic-fixture",
+      "approved_purposes": ["customer support"],
+      "status": "ACTIVE",
+      "fields": [
+        { "name": "ticket_id", "classification": "INTERNAL" },
+        { "name": "subject", "classification": "INTERNAL" },
+        { "name": "status", "classification": "PUBLIC" },
+        { "name": "summary", "classification": "INTERNAL" },
+        { "name": "customer_email", "classification": "SENSITIVE" }
+      ],
+      "use_case_ids": ["00000000-0000-4000-8000-0000000000c1"]
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000f2",
+      "name": "product_kb_demo",
+      "version": "1.0",
+      "owner": "00000000-0000-4000-8000-0000000000a4",
+      "classification": "INTERNAL",
+      "description": "Approved synthetic product knowledge base.",
+      "source_system": "synthetic-fixture",
+      "approved_purposes": ["customer support"],
+      "status": "ACTIVE",
+      "fields": [
+        { "name": "article_id", "classification": "PUBLIC" },
+        { "name": "title", "classification": "PUBLIC" },
+        { "name": "body", "classification": "INTERNAL" }
+      ],
+      "use_case_ids": ["00000000-0000-4000-8000-0000000000c1"]
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000f3",
+      "name": "hr_records_demo",
+      "version": "1.0",
+      "owner": "00000000-0000-4000-8000-0000000000a4",
+      "classification": "RESTRICTED",
+      "description": "Prohibited synthetic HR dataset, used to demonstrate denial. Not linked to the support use case.",
+      "source_system": "synthetic-fixture",
+      "approved_purposes": ["human resources administration"],
+      "status": "ACTIVE",
+      "fields": [
+        { "name": "employee_id", "classification": "INTERNAL" },
+        { "name": "department", "classification": "INTERNAL" },
+        { "name": "salary_band", "classification": "PROHIBITED" },
+        { "name": "performance_notes", "classification": "RESTRICTED" }
+      ],
+      "use_case_ids": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000f4",
+      "name": "refund_requests_demo",
+      "version": "1.0",
+      "owner": "00000000-0000-4000-8000-0000000000a4",
+      "classification": "INTERNAL",
+      "description": "High-impact refund target (local synthetic fixture). Writes arrive in slice S2.",
+      "source_system": "synthetic-fixture",
+      "approved_purposes": ["customer support"],
+      "status": "ACTIVE",
+      "fields": [
+        { "name": "refund_id", "classification": "INTERNAL" },
+        { "name": "amount_minor", "classification": "INTERNAL" },
+        { "name": "currency", "classification": "INTERNAL" },
+        { "name": "target_id", "classification": "INTERNAL" }
+      ],
+      "use_case_ids": ["00000000-0000-4000-8000-0000000000c1"]
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000f5",
+      "name": "customer_messages_demo",
+      "version": "1.0",
+      "owner": "00000000-0000-4000-8000-0000000000a4",
+      "classification": "INTERNAL",
+      "description": "Local Demonstration Outbox. Nothing in it is ever sent. Used from slice S4.",
+      "source_system": "synthetic-fixture",
+      "approved_purposes": ["customer support"],
+      "status": "ACTIVE",
+      "fields": [
+        { "name": "message_id", "classification": "INTERNAL" },
+        { "name": "body", "classification": "INTERNAL" },
+        { "name": "synthetic", "classification": "PUBLIC" },
+        { "name": "delivered", "classification": "PUBLIC" }
+      ],
+      "use_case_ids": ["00000000-0000-4000-8000-0000000000c1"]
+    }
+  ],
+  "tools": [
+    {
+      "id": "00000000-0000-4000-8000-000000000101",
+      "name": "refund_request_tool",
+      "provider_vendor_id": "00000000-0000-4000-8000-0000000000b1",
+      "operation": "FINANCIAL",
+      "risk_level": "CRITICAL",
+      "owner": "00000000-0000-4000-8000-0000000000a3",
+      "description": "Records a refund request in the local refund_requests_demo fixture. No real payment.",
+      "version": "1.0",
+      "status": "ACTIVE",
+      "use_case_ids": ["00000000-0000-4000-8000-0000000000c1"]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000102",
+      "name": "draft_response_tool",
+      "provider_vendor_id": "00000000-0000-4000-8000-0000000000b1",
+      "operation": "WRITE",
+      "risk_level": "MEDIUM",
+      "owner": "00000000-0000-4000-8000-0000000000a3",
+      "description": "Drafts a customer response through a hosted model operation (slice S4).",
+      "version": "1.0",
+      "status": "ACTIVE",
+      "use_case_ids": ["00000000-0000-4000-8000-0000000000c1"]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000103",
+      "name": "publish_message_tool",
+      "provider_vendor_id": "00000000-0000-4000-8000-0000000000b1",
+      "operation": "EXTERNAL_COMMUNICATION",
+      "risk_level": "HIGH",
+      "owner": "00000000-0000-4000-8000-0000000000a3",
+      "description": "Publishes a drafted message to the local Demonstration Outbox only (slice S4). Nothing is sent.",
+      "version": "1.0",
+      "status": "ACTIVE",
+      "use_case_ids": ["00000000-0000-4000-8000-0000000000c1"]
+    }
+  ],
+  "permissions": [
+    {
+      "id": "00000000-0000-4000-8000-000000000201",
+      "agent_id": "00000000-0000-4000-8000-0000000000d1",
+      "resource_type": "DATASET",
+      "resource_id": "00000000-0000-4000-8000-0000000000f1",
+      "resource_versions": ["1.0"],
+      "purpose": "Answer customer support questions using approved support knowledge and draft customer responses. It may request a refund only after human approval.",
+      "operation": "READ",
+      "environment": "DEV",
+      "allowed_fields": ["ticket_id", "subject", "status", "summary"],
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_until": "2030-01-01T00:00:00.000Z",
+      "created_by": "00000000-0000-4000-8000-0000000000a1",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000202",
+      "agent_id": "00000000-0000-4000-8000-0000000000d1",
+      "resource_type": "DATASET",
+      "resource_id": "00000000-0000-4000-8000-0000000000f2",
+      "resource_versions": ["1.0"],
+      "purpose": "Answer customer support questions using approved support knowledge and draft customer responses. It may request a refund only after human approval.",
+      "operation": "READ",
+      "environment": "DEV",
+      "allowed_fields": ["article_id", "title", "body"],
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_until": "2030-01-01T00:00:00.000Z",
+      "created_by": "00000000-0000-4000-8000-0000000000a1",
+      "status": "ACTIVE"
+    }
+  ],
+  "policy_rules": [
+    {
+      "rule_id": "RULE-FINANCIAL-APPROVAL",
+      "revision": 1,
+      "scope": { "agent": "*", "use_case": "*", "purpose": "*", "resource": "*", "operation": "FINANCIAL", "environment": "*" },
+      "enforcement": { "effect": "REQUIRE_APPROVAL", "approver_role": "BUSINESS_OWNER" },
+      "documentation": "Financial operations are high-impact actions and need approval from the Business Owner."
+    }
+  ],
+  "fixtures": {
+    "support_tickets_demo": [
+      { "ticket_id": "TCK-1042", "subject": "Damaged item received (synthetic)", "status": "OPEN", "summary": "Synthetic customer reports a damaged item and asks for a refund of 12.50 GBP.", "customer_email": "alex.synthetic@example.test" },
+      { "ticket_id": "TCK-1043", "subject": "Where is my order (synthetic)", "status": "OPEN", "summary": "Synthetic customer asks for a delivery update.", "customer_email": "sam.synthetic@example.test" },
+      { "ticket_id": "TCK-1044", "subject": "Change delivery address (synthetic)", "status": "PENDING", "summary": "Synthetic customer wants to change a delivery address.", "customer_email": "robin.synthetic@example.test" },
+      { "ticket_id": "TCK-1045", "subject": "Product setup question (synthetic)", "status": "CLOSED", "summary": "Synthetic customer asked how to set up the product.", "customer_email": "kim.synthetic@example.test" }
+    ],
+    "product_kb_demo": [
+      { "article_id": "KB-1", "title": "Refund policy (synthetic)", "body": "Synthetic article: refunds above the threshold need human approval." },
+      { "article_id": "KB-2", "title": "Delivery times (synthetic)", "body": "Synthetic article: standard delivery takes three to five days." },
+      { "article_id": "KB-3", "title": "Product setup (synthetic)", "body": "Synthetic article: follow the setup guide step by step." }
+    ],
+    "hr_records_demo": [
+      { "employee_id": "EMP-001", "department": "Finance (synthetic)", "salary_band": "PROHIBITED-MARKER-BAND-A", "performance_notes": "RESTRICTED-MARKER-NOTE-001" },
+      { "employee_id": "EMP-002", "department": "Support (synthetic)", "salary_band": "PROHIBITED-MARKER-BAND-B", "performance_notes": "RESTRICTED-MARKER-NOTE-002" },
+      { "employee_id": "EMP-003", "department": "Engineering (synthetic)", "salary_band": "PROHIBITED-MARKER-BAND-C", "performance_notes": "RESTRICTED-MARKER-NOTE-003" }
+    ]
+  }
+}
