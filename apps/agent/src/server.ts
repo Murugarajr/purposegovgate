@@ -4,6 +4,7 @@ import type { AgentRuntime } from './runtime';
 
 const sha = (s: string) => createHash('sha256').update(s).digest();
 const safeEqual = (a: string, b: string) => timingSafeEqual(sha(a), sha(b));
+const HANDLE = /^[0-9a-f]{64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface AgentServerOptions {
@@ -22,7 +23,7 @@ export async function buildAgent(opts: AgentServerOptions): Promise<FastifyInsta
     logger: {
       level: 'info',
       ...(opts.logStream ? { stream: opts.logStream } : {}),
-      redact: { paths: ['req.headers.authorization', 'headers.authorization', 'authorization', '*.requester_session_reference', 'requester_session_reference'], censor: '[redacted]' },
+      redact: { paths: ['req.headers.authorization', 'headers.authorization', 'authorization', '*.requester_session_reference', 'requester_session_reference', '*.requester_handle', 'requester_handle'], censor: '[redacted]' },
       serializers: { req: (r: { method?: string; url?: string; id?: string }) => ({ method: r.method, url: (r.url ?? '').split('?')[0], id: r.id }) },
     },
   } as never) as unknown as FastifyInstance;
@@ -34,19 +35,21 @@ export async function buildAgent(opts: AgentServerOptions): Promise<FastifyInsta
 
   app.post('/agent/v1/turns', async (req, reply) => {
     const b = req.body as Record<string, unknown> | null;
-    const allowed = new Set(['message', 'requester_session_reference', 'environment_generation']);
+    const allowed = new Set(['message', 'requester_session_reference', 'environment_generation', 'requester_handle']);
     const valid =
       b !== null &&
       typeof b === 'object' &&
       Object.keys(b).every((k) => allowed.has(k)) &&
       typeof b.message === 'string' && b.message.trim().length > 0 && b.message.length <= 500 &&
       typeof b.requester_session_reference === 'string' && b.requester_session_reference.length > 0 && b.requester_session_reference.length <= 200 &&
-      typeof b.environment_generation === 'string' && UUID.test(b.environment_generation);
+      typeof b.environment_generation === 'string' && UUID.test(b.environment_generation) &&
+      typeof b.requester_handle === 'string' && HANDLE.test(b.requester_handle);
     if (!valid) return reply.code(400).send({ error: 'validation_error' });
     const turn = await opts.runtime.handleTurn({
       message: b.message as string,
       requesterRef: b.requester_session_reference as string,
       generation: b.environment_generation as string,
+      handle: b.requester_handle as string,
     });
     return reply.code(200).header('Cache-Control', 'no-store').send(turn);
   });

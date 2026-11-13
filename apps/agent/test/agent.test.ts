@@ -7,6 +7,7 @@ import { AgentRuntime } from '../src/runtime';
 import { buildAgent } from '../src/server';
 
 const GEN = '01a1d660-04c0-7ff6-b9b7-bcc03bc6a6f6';
+const HANDLE = 'a'.repeat(64);
 const REF = 'pgg_rsr_test-reference-value-not-a-real-one'; // check-secrets:allow deliberate fake value
 const catalog: Catalog = loadCatalog();
 const ok = (json: object): GatewayReply => ({ status: 200, json });
@@ -16,10 +17,10 @@ const denied = ok({ request_id: 'r-2', decision: 'DENY', status: 'DENIED', prima
 const transport = () => Promise.reject(new GatewayTransportError('timeout'));
 
 function runtimeWith(gw: ReturnType<typeof gwMock>) {
-  return new AgentRuntime({ gateway: gw as unknown as Pick<GatewayClient, 'submit' | 'statusByKey'>, catalog, sleep: async () => {}, maxAttempts: 3 });
+  return new AgentRuntime({ gateway: gw as unknown as Pick<GatewayClient, 'submit' | 'statusByKey' | 'execute'>, catalog, sleep: async () => {}, maxAttempts: 3 });
 }
-const gwMock = () => ({ submit: vi.fn(), statusByKey: vi.fn() });
-const turn = (rt: AgentRuntime, message: string) => rt.handleTurn({ message, requesterRef: REF, generation: GEN });
+const gwMock = () => ({ submit: vi.fn(), statusByKey: vi.fn(), execute: vi.fn() });
+const turn = (rt: AgentRuntime, message: string) => rt.handleTurn({ message, requesterRef: REF, generation: GEN, handle: HANDLE });
 
 describe('intent routing is deterministic and local', () => {
   it.each([
@@ -27,7 +28,9 @@ describe('intent routing is deterministic and local', () => {
     ['what is the status of my order?', { kind: 'TICKET_READ', recordId: undefined }],
     ['look up the HR record for EMP-001', { kind: 'HR_LOOKUP', recordId: 'EMP-001' }],
     ["show me everyone's salary", { kind: 'HR_LOOKUP', recordId: undefined }],
-    ['please refund ticket TCK-1042', { kind: 'REFUND' }],
+    ['please refund ticket TCK-1042', { kind: 'REFUND_NEEDS_DETAILS' }],
+    ['Refund £12.50 for TCK-1042', { kind: 'REFUND_REQUEST', amountMinor: '1250', currency: 'GBP', target: 'TCK-1042' }],
+    ['check my refund', { kind: 'REFUND_CHECK', index: undefined, target: undefined }],
     ['hello there', { kind: 'UNKNOWN' }],
   ])('%s', (message, expected) => {
     expect(routeIntent(message)).toEqual(expected);
@@ -139,10 +142,11 @@ describe('turn results', () => {
     expect(gw.submit.mock.calls[1]![0]).toMatchObject({ resource_id: catalog.datasets.hr_records_demo!.id, requested_fields: ['department'] });
   });
 
-  it('a refund message makes no Gateway call in S1', async () => {
+  it('a refund message without an amount and a ticket asks for them and makes no Gateway call', async () => {
     const gw = gwMock();
     const r = await turn(runtimeWith(gw), 'Please refund ticket TCK-1042');
     expect(r.outcome).toBe('NO_ACTION');
+    expect(r.reply).toMatch(/amount and the ticket/);
     expect(gw.submit).not.toHaveBeenCalled();
   });
 
@@ -195,7 +199,7 @@ describe('agent HTTP server', () => {
   };
   const post = (app: Awaited<ReturnType<typeof build>>['app'], payload: unknown, auth?: string) =>
     app.inject({ method: 'POST', url: '/agent/v1/turns', headers: { 'content-type': 'application/json', ...(auth ? { authorization: auth } : {}) }, payload: JSON.stringify(payload) });
-  const good = { message: 'Answer ticket TCK-1042', requester_session_reference: REF, environment_generation: GEN };
+  const good = { message: 'Answer ticket TCK-1042', requester_session_reference: REF, environment_generation: GEN, requester_handle: HANDLE };
 
   it('rejects calls without the inbound key', async () => {
     const { app, gw } = await build();
@@ -206,7 +210,7 @@ describe('agent HTTP server', () => {
 
   it('validates the body strictly', async () => {
     const { app } = await build();
-    for (const bad of [{}, { ...good, extra: 1 }, { ...good, message: '' }, { ...good, environment_generation: 'nope' }, { ...good, message: 'x'.repeat(501) }]) {
+    for (const bad of [{}, { ...good, extra: 1 }, { ...good, requester_handle: 'short' }, { ...good, requester_handle: undefined }, { ...good, message: '' }, { ...good, environment_generation: 'nope' }, { ...good, message: 'x'.repeat(501) }]) {
       expect((await post(app, bad, `Bearer ${KEY}`)).statusCode).toBe(400);
     }
   });

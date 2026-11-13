@@ -56,6 +56,11 @@ export class GatewayClient {
     return this.call('/gw/v1/actions', { method: 'POST', body, requesterRef });
   }
 
+  /** The explicit execution attempt for an AUTHORIZED request. It carries no business parameters (the server uses the stored ones). */
+  execute(requestId: string, requesterRef: string): Promise<GatewayReply> {
+    return this.call(`/gw/v1/actions/${encodeURIComponent(requestId)}/execute`, { method: 'POST', body: {}, requesterRef });
+  }
+
   statusByKey(idempotencyKey: string, requesterRef: string): Promise<GatewayReply> {
     return this.call(`/gw/v1/actions/by-key/${encodeURIComponent(idempotencyKey)}/status`, { method: 'GET', requesterRef });
   }
