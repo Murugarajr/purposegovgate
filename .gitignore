@@ -1,0 +1,40 @@
+# PurposeGovGate .gitignore
+# The .kiro/ directory is intentionally NOT ignored: specs, steering, and hooks are committed.
+
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Python environments (Python is not part of the planned stack; guard against accidental venvs)
+.venv/
+venv/
+__pycache__/
+
+# Build and test output
+dist/
+build/
+coverage/
+playwright-report/
+test-results/
+
+# Environment files and secrets (only the placeholder template is committed)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Evidence exports and operator data (must stay outside the repository and public locations)
+exports/
+*.evidence.json
+pgg-export-*
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS and editor files
+.DS_Store
+.idea/
+.vscode/

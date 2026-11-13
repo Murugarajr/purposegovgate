@@ -1,0 +1,1288 @@
+# PurposeGovGate Implementation Notes
+
+> **Status: PROPOSED DESIGN. Not requirements. Not approved architecture.**
+>
+> This file holds implementation material moved out of the original requirements draft (`docs/requirements-original.md`), plus project delivery checklists. None of it is approved design. The authoritative requirements are in `.kiro/specs/purposegovgate-mvp/requirements.md`. Where this file conflicts with those requirements, the requirements win.
+>
+> Items marked **Revision needed (unresolved)** are known gaps or conflicts between the original proposal and the requirements. They are open design questions. They must not be read as approved architecture, and `design.md` must resolve each one explicitly.
+>
+> Sections 11 (traceability) and 12 (change log and superseded criteria) are reference records, not design. Section 13 lists proposed design preferences for `design.md`, together with the binding guarantees any design must keep. Section 14 holds state transition tables derived from the requirements, for checking and test planning; the requirements remain authoritative.
+
+## 1. Proposed data model
+
+The tables below are copied from the original draft. Notes after each table list changes the requirements imply.
+
+### 1.1 Agents
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `agent_id` | UUID | Yes | Primary key |
+| `name` | string | Yes | Unique within environment |
+| `version` | string | Yes | Semantic version or comparable identifier |
+| `description` | string | Yes | Human-readable description |
+| `environment` | enum | Yes | `DEV`, `STAGING`, `PRODUCTION` |
+| `approved_purpose` | string | Yes | Registered purpose |
+| `use_case_id` | UUID | Yes | Linked use case (exactly one, Requirement 5.9) |
+| `status` | enum | Yes | `DRAFT`, `ACTIVE`, `SUSPENDED`, `RETIRED` |
+| `created_at` | timestamp | Yes | UTC |
+| `updated_at` | timestamp | Yes | UTC |
+
+**Revision needed (unresolved):**
+
+- Add `owner` (Requirement 1.1) and an agent-version-history table (Requirement 1.5).
+- Add a reference to the Supported Integration credential that authenticates the agent (Requirement 9.1).
+- `SUSPENDED` may only be set by a human (Requirement 27). Record the reason and the acting user.
+- Lifecycle reason codes: no matching agent record gives `AGENT_NOT_REGISTERED`; a record with status `DRAFT`, `SUSPENDED`, or `RETIRED` gives `AGENT_NOT_ACTIVE` (Requirements 1.4, 10.5 and 27.5). Agent-facing responses must not include lifecycle details (Requirement 11.12).
+- The `PRODUCTION` environment value can be recorded but must not lead to production execution (Requirement 24.5).
+
+### 1.2 Use cases
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `use_case_id` | UUID | Yes | Primary key |
+| `name` | string | Yes | Unique |
+| `description` | string | Yes | Human-readable description |
+| `intended_purpose` | string | Yes | Specific approved purpose |
+| `risk_tier` | enum | Yes | `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` |
+| `business_owner` | string | Yes | Named accountable owner |
+| `data_owner` | string | Yes | Named data owner |
+| `security_owner` | string | Yes | Named security owner |
+| `legal_owner` | string | Yes | Named legal or privacy owner |
+| `status` | enum | Yes | `DRAFT`, `ACTIVE`, `SUSPENDED`, `RETIRED` |
+| `version` | integer | Yes | Incremented on material change |
+
+**Revision needed (unresolved):**
+
+- Owner fields should reference human user accounts, not free-text strings (Requirement 6.3). The same account may appear in more than one owner field (Requirement 6.6).
+- Add `deployment_environment` (Requirement 5.1).
+- Add link tables for Datasets, Tools, Models, and Integrations (Requirements 2.9 and 5.3).
+- Add a risk-tier change record with a reason and reviewer approval (Requirements 7.6 and 7.7).
+
+### 1.3 Datasets
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `dataset_id` | UUID | Yes | Primary key |
+| `name` | string | Yes | Unique |
+| `version` | string | Yes | Dataset version |
+| `owner` | string | Yes | Named data owner |
+| `classification` | enum | Yes | Dataset-level classification |
+| `description` | string | Yes | Human-readable description |
+| `approved_purposes` | array | Yes | Allowed purpose identifiers |
+| `status` | enum | Yes | `ACTIVE`, `RETIRED` |
+| `fields` | array | Yes | Field definitions and classifications |
+
+**Revision needed (unresolved):** add `source_system` (Requirement 3.1). The original prose required it but the original table omitted it.
+
+### 1.4 Tools
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `tool_id` | UUID | Yes | Primary key |
+| `name` | string | Yes | Unique |
+| `provider` | string | Yes | Internal or external provider |
+| `operation` | enum | Yes | `READ`, `WRITE`, `EXTERNAL_COMMUNICATION`, `FINANCIAL`, `DEPLOYMENT`, `DESTRUCTIVE` |
+| `risk_level` | enum | Yes | `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` |
+| `owner` | string | Yes | Named tool owner |
+| `description` | string | Yes | Human-readable description |
+| `version` | string | Yes | Tool version |
+| `status` | enum | Yes | `ACTIVE`, `RETIRED` |
+
+**Revision needed (unresolved):** `provider` should reference a registered Vendor (Requirements 2.9 and 4.1).
+
+### 1.5 Models, vendors, integrations (new proposal)
+
+The original draft named these assets but defined no tables for them.
+
+| Table | Fields |
+|---|---|
+| `models` | `model_id`, `name`, `version`, `vendor_id`, `owner`, `description`, `status` (`ACTIVE`, `RETIRED`) |
+| `vendors` | `vendor_id`, `name`, `description`, `owner`, `status` |
+| `integrations` | `integration_id`, `name`, `vendor_id`, `version`, `owner`, `description`, `status` |
+| `use_case_assets` | `use_case_id`, `asset_type`, `asset_id` (link table for Requirement 2.9; Vendors relate through the assets they provide) |
+
+The "unlinked" flag in Requirement 2.10 can be computed from `use_case_assets`.
+
+### 1.6 Permissions
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `permission_id` | UUID | Yes | Primary key |
+| `agent_id` | UUID | Yes | Linked agent |
+| `resource_type` | enum | Yes | `DATASET` or `TOOL` |
+| `resource_id` | UUID | Yes | Dataset or tool identifier |
+| `purpose` | string | Yes | Must match approved purpose |
+| `operation` | enum | Yes | Allowed operation |
+| `environment` | enum | Yes | Allowed environment |
+| `allowed_fields` | array | No | Required for dataset permissions |
+| `valid_from` | timestamp | Yes | Permission start |
+| `valid_until` | timestamp | Yes | Permission expiry |
+| `created_by` | string | Yes | Authorized administrator |
+| `status` | enum | Yes | `ACTIVE`, `REVOKED`, `EXPIRED` |
+
+**Revision needed (unresolved):** add `resource_version` or an approved-version list (Requirements 8.1 and 13.8).
+
+### 1.7 Policy rules (new proposal)
+
+Applicability behavior is now set by Requirement 30 and the glossary terms Rule Scope, Rule Applicability, and Applicable Policy Change. This section only proposes storage. The evaluation mechanism belongs in `design.md`.
+
+| Field | Notes |
+|---|---|
+| `rule_id` | Stable identifier |
+| `rule_revision` | Increments only when Enforcement Content changes (Requirement 30.7) |
+| `scope_agent_id`, `scope_use_case_id`, `scope_purpose`, `scope_resource_id`, `scope_operation`, `scope_environment` | Each holds one exact identifier or `"*"`; nothing else is accepted (Requirements 30.1 and 30.2) |
+| `effect`, `conditions`, `obligations`, `approval_requirement` | Enforcement Content |
+| `documentation` | Free text; editing it does not increment `rule_revision` |
+| `policy_version` | Overall policy version for this enforced revision |
+
+Proposed mechanism, for `design.md` to confirm: on each rule add, change, or remove, compare the old and new scope with every APPROVED approval's and PENDING task's stored scope values (Requirement 30.11). Because only exact values and `"*"` are allowed, applicability is a per-field equality-or-wildcard test. This covers newly added rules whose IDs were never in the approval's Applicable Rule Set (Requirement 30.4).
+
+Blocked-request recovery (Requirements 30.9 to 30.15): a reviewer can request re-evaluation or invalidate the approval, but nothing can manually release the request. A complete re-evaluation that finds no applicable change lifts the block only if the approval is still valid. The request then goes through full revalidation. Any applicable change, expiry, consumption, or invalidation ends the request and requires a fresh request and approval. An indeterminate result keeps the request blocked.
+
+**Revision needed (unresolved; see section 13 for the proposed preference):**
+
+- Whether the comparison runs inside the rule-save transaction or as a queued job. Either choice must preserve Requirement 13.14 (no stale execution).
+- How "resource" scope relates to resource version. The current proposal matches the resource ID; version changes are caught by Requirement 13.8.
+
+### 1.8 Suspensions (new proposal)
+
+| Field | Notes |
+|---|---|
+| `suspension_id` | Primary key |
+| `target_type` | `AGENT` or `ACTION_CATEGORY` |
+| `agent_id` or (`use_case_id`, `operation`) | Target |
+| `reason`, `suspended_by`, `suspended_at`, `resumed_by`, `resumed_at`, `resume_reason` | Human actor only (Requirement 27) |
+
+`suspension_requests`: `request_id`, `target`, `reason`, `requested_by` (Business, Data, or Legal Owner of that use case), `status` (`OPEN`, `APPLIED`, `DECLINED`, `WITHDRAWN`), `decided_by`, `decided_at`. A request never changes enforcement by itself (Requirement 27.11).
+
+Authorization: an Administrator may act on any use case; a Security Owner only on use cases where that user is the assigned Security Owner (Requirements 27.3 and 27.10).
+
+On suspension, set every unconsumed `APPROVED` approval and `PENDING` task in scope to `INVALIDATED`, with `invalidation_reason = SUSPENSION`. The scope is all of the agent's requests for an agent suspension, or that use case and operation type for a category suspension (Requirements 27.13 and 27.14). Do this in the same transaction that records the suspension. Resuming does not touch permissions or approvals, and invalidated actions need a fresh request and approval (Requirements 27.12 and 27.15). Executions committed to start before the suspension, and their records, are left unchanged (Requirement 27.16).
+
+### 1.9 Action requests
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `request_id` | UUID | Yes | Primary key |
+| `agent_id` | UUID | Yes | Requesting agent |
+| `agent_version` | string | Yes | Requested agent version |
+| `action_type` | enum | Yes | `DATA_ACCESS`, `TOOL_INVOCATION`, `MODEL_INFERENCE`, `HIGH_IMPACT_ACTION` |
+| `resource_type` | enum | Yes | `DATASET`, `TOOL`, or `EXTERNAL_SERVICE` |
+| `resource_id` | UUID | Yes | Requested resource |
+| `operation` | enum | Yes | Requested operation |
+| `requested_fields` | array | No | Requested dataset fields |
+| `purpose` | string | Yes | Requested purpose |
+| `request_context` | object | Yes | Trusted context supplied by the application |
+| `request_digest` | string | Yes | Cryptographic digest of canonical request fields |
+| `correlation_id` | UUID | Yes | Trace identifier |
+| `created_at` | timestamp | Yes | UTC |
+| `status` | enum | Yes | `PENDING`, `ALLOWED`, `DENIED`, `APPROVAL_REQUIRED`, `APPROVED`, `EXECUTED`, `FAILED`, `EXPIRED` (original; superseded, see below) |
+
+**Revision needed (unresolved):**
+
+- Replace the `status` values with the Action Request Status set from the requirements glossary: `INCOMPLETE`, `DENIED`, `AWAITING_APPROVAL`, `AUTHORIZED`, `BLOCKED_PENDING_REVIEW`, `DISPATCHED`, `RESULT_RECORDED`, `EXECUTED`, `FAILED`, `OUTCOME_UNKNOWN`, `OUTPUT_WITHHELD`, `EXPIRED`. Add `previous_status` for `BLOCKED_PENDING_REVIEW` (Requirement 30.12). There is no separately committed `EXECUTING` state (Requirement 31.6).
+- `agent_id` must come from the authenticated integration credential, not the request body (Requirement 9.1).
+- Add `requester_id`, resolved server-side from a validated Requester Session Reference (Requirements 9.11, 9.12 and 10.11). Store only an opaque, non-usable reference to the session (Requirement 17.6).
+- Add `resource_version` and an `action_parameters` object (for example refund amount, currency, target ticket) so the digest covers all Material Parameters (Requirements 10.2, 10.7 and 13.3).
+- Make Material Parameter columns write-once; only `status` changes (Requirement 10.8). Add `supersedes_request_id` for replacement requests (Requirement 12.18).
+- `HIGH_IMPACT_ACTION` as an `action_type` lets callers classify their own requests, which overlaps with the classification derived from tool operation and risk level (Requirement 7.4). Consider removing it.
+- At-most-once execution comes from the Execution Commit Point (Requirements 14.1 and 31.6), not from an `EXECUTING` status. Concurrency ownership (`ACTION_IN_PROGRESS`, Requirement 14.6) needs a concurrency control such as a per-request row lock; see section 13.
+- Add a `BLOCKED_PENDING_REVIEW` status (Requirement 30.8).
+- Store the Rule Scope values used at decision time (Requirement 30.11).
+- Add `idempotency_key` and `environment_generation` (Requirements 10.2 and 34). `correlation_id` stays a non-unique trace field (Requirement 34.20).
+
+**Idempotency mappings (new proposal, Requirement 34):**
+
+| Field | Notes |
+|---|---|
+| `environment_generation` | Current generation, from server state |
+| `integration_id` | From the authenticated integration credential |
+| `requester_account_id` | Resolved from the validated Requester Session Reference; never the session reference itself |
+| `idempotency_key` | Caller-generated; bounded length and character set |
+| `request_id` | The original Action Request |
+| `request_digest` | Digest of the original Material Parameters |
+| `created_at` | Server time |
+
+Proposal: a unique constraint on (`environment_generation`, `integration_id`, `requester_account_id`, `idempotency_key`). Insert the mapping inside the intake transaction, in the same commit as the request, its Decision, and any same-call local effect or Dispatch Reservation (Requirement 34.3). A unique-constraint violation means a concurrent or earlier submission: read the existing mapping and resolve under Requirements 34.5 to 34.12. An insert still blocked by an uncommitted concurrent transaction resolves to `ACTION_IN_PROGRESS` (Requirement 34.9). Requests with no established Requester get no mapping (Requirement 34.17).
+
+### 1.10 Decisions
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `decision_id` | UUID | Yes | Primary key |
+| `request_id` | UUID | Yes | Linked action request |
+| `decision` | enum | Yes | `ALLOW`, `DENY`, `REQUIRE_APPROVAL`, `UNKNOWN_OR_INCOMPLETE` |
+| `reason_code` | string | Yes | Stable machine-readable reason |
+| `explanation` | string | Yes | Human-readable explanation |
+| `policy_version` | string | Yes | Policy version used |
+| `matched_rules` | array | Yes | Rules that affected the decision |
+| `evaluated_at` | timestamp | Yes | UTC |
+| `decision_maker` | enum | Yes | `POLICY_ENGINE` or `HUMAN` |
+
+**Revision needed (unresolved):** add `applicable_rule_set`, a list of (`rule_id`, `rule_revision`) pairs (Requirement 11.9).
+
+### 1.11 Approvals
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `approval_id` | UUID | Yes | Primary key |
+| `request_id` | UUID | Yes | Linked action request |
+| `request_digest` | string | Yes | Must match action request |
+| `approver_id` | string | Yes | Named human approver |
+| `approver_role` | enum | Yes | `BUSINESS_OWNER`, `DATA_OWNER`, `SECURITY_OWNER`, `LEGAL_OWNER` |
+| `decision` | enum | Yes | `APPROVE` or `REJECT` |
+| `comment` | string | No | Optional approver comment |
+| `decided_at` | timestamp | Yes | UTC |
+| `expires_at` | timestamp | Yes | Approval expiry |
+| `status` | enum | Yes | `PENDING`, `APPROVED`, `REJECTED`, `EXPIRED`, `CONSUMED` (original; superseded, see below) |
+
+**Revision needed (unresolved):**
+
+- Split into `approval_tasks` (status `PENDING`, `APPROVED`, `REJECTED`, `EXPIRED`, `INVALIDATED`) and `approvals` (status `APPROVED`, `CONSUMED`, `EXPIRED`, `INVALIDATED`), matching the glossary. An `approvals` row exists only after an accepted APPROVE (Requirement 12.4).
+- Eligibility is checked against the current role holder at decision time and again at the commit point (Requirements 12.4, 12.22 and 13.10).
+
+- Add the `INVALIDATED` status (Requirement 12.16) and `invalidation_reason` (`APPLICABLE_POLICY_CHANGE`, `SUSPENSION`, `REVIEWER`). This selects between `APPROVAL_POLICY_CHANGED` and `APPROVAL_INVALIDATED` at revalidation (Requirements 13.6 and 13.13).
+- Add `policy_version` and `applicable_rule_set` (Requirement 12.7).
+- Add `consumed_at` or `consumed_by_execution_id` (Requirement 14.2).
+- `approver_id`, `decision`, and `decided_at` cannot be required while the status is `PENDING`. Either make them nullable or split the table into `approval_tasks` and `approval_decisions`.
+- Enforce `approver_id != action_requests.requester_id` on the server (Requirement 12.13), and also check it during revalidation (Requirement 13.2).
+- A unique constraint on `request_id` and an atomic status transition from `APPROVED` to `CONSUMED` would satisfy Requirement 14.
+
+### 1.12 Audit events
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `event_id` | UUID | Yes | Primary key |
+| `sequence_number` | integer | Yes | Monotonic ordering value |
+| `timestamp` | timestamp | Yes | UTC |
+| `actor_id` | string | Yes | Agent, user, or system identity |
+| `actor_type` | enum | Yes | `AGENT`, `USER`, `SYSTEM` |
+| `action` | string | Yes | Event action |
+| `resource_type` | enum | Yes | Event resource type |
+| `resource_id` | string | Yes | Event resource identifier |
+| `decision` | enum | No | Decision, where applicable |
+| `reason_code` | string | No | Stable reason code |
+| `correlation_id` | UUID | Yes | Trace identifier |
+| `policy_version` | string | No | Policy version, where applicable |
+| `payload_summary` | object | Yes | Redacted structured event summary |
+
+`actor_id` holds an internal account ID or agent ID only. Do not store email, IP address, device ID, or user-agent (Requirement 17.5).
+
+**Proposed append-only controls (Requirement 16):** the application database role gets INSERT and SELECT only on the audit table, and a trigger rejects UPDATE and DELETE. Optionally, each event stores a hash of the previous event. These controls resist accidental or application-level changes only. They do not stop a privileged database or infrastructure operator. A hash chain only helps detect some inconsistencies, because an operator who can rewrite events can also recompute the chain. Documentation must not describe any of this as tamper-proof or immutable (Requirements 16.9 and 16.10).
+
+**Proposed Execution Commit Point (Requirements 16.4 and 31.6):** in one transaction under the request's concurrency control:
+
+1. check eligibility;
+2. revalidate;
+3. insert the Pre-Execution Audit Record;
+4. mark the approval `CONSUMED`;
+5. apply the fixture mutation or read;
+6. set `EXECUTED` and write the Execution Evidence;
+7. commit.
+
+There is no separately committed `EXECUTING` stage. Rollback leaves neither effect nor success evidence. For hosted model operations, the Dispatch Reservation commits first and the provider call happens outside any write transaction (Requirement 32).
+
+**Findings (Requirements 15.12 and 33):** store all matching Findings, each with a finding ID, check ID, and code, in the Decision or Re-evaluation Record event. External responses carry only the Primary Reason Code.
+
+**Operational error logs are not the audit ledger (Requirement 15.11).** Keep them separate and label them so.
+
+### 1.13 Monitoring configuration and retention metadata (new proposal)
+
+| Table | Fields |
+|---|---|
+| `monitoring_checks` | `check_id`, `threshold`, `window`, `severity`, `enabled`, `is_demo_default`, `config_version`, `limitation_text` |
+| `output_check_config` | `min_length` (20, inclusive), `max_length` (2000, inclusive), `min_drafts_before_rate` (20), `rate_threshold_percent` (25) |
+| `prohibited_phrase_lists` | `list_version`, `phrases`, `created_by`, `created_at`, `label` = "heuristic" (Requirements 18.20 and 18.21) |
+| `cost_config` | Per-call synthetic unit costs for model and tool calls. No vendor billing data (Requirement 18.19) |
+| `alerts` | Adds `threshold_config` (value, window, `config_version`), `observed_value`, `first_seen`, `last_seen`, `occurrence_count` (Requirements 18.10 and 18.11) |
+| `settings` | `audit_retention_period`, labeled "informational, not enforced" (Requirement 29.1) |
+
+Demonstration defaults (Requirement 18; all configurable and labeled as demo defaults):
+
+| Check | Fires when |
+|---|---|
+| MON-REPEATED-DENIAL | The third DENY for the same agent, resource, and operation within a rolling 10 minutes |
+| MON-UNAPPROVED-TOOL | Any `TOOL_ACCESS_NOT_APPROVED` |
+| MON-OUT-OF-SCOPE-DATA | Any `DATASET_ACCESS_NOT_APPROVED` (HIGH) or `PROHIBITED_FIELD_REQUESTED` (CRITICAL) |
+| MON-DATA-VOLUME | More than 200 successfully returned records per agent in a rolling 60 minutes |
+| MON-TOOL-USAGE | More than 30 started tool executions per agent in a rolling 60 minutes, excluding approval polling, evaluation-only requests, and read-only governance queries |
+| MON-COST | More than 5.00 synthetic cost units per agent per UTC calendar day |
+| MON-OUTPUT-CHECK | Draft length outside 20 to 2,000 characters inclusive, or a match against the active prohibited-phrase list. A draft that fails several rules counts once |
+| MON-OUTPUT-DRIFT | Evaluated only once 20 drafts exist; more than 25% failing among the last 20 (6 of 20 fires, 5 of 20 does not) |
+
+Grouping: an open alert with the same check ID, agent, resource, and operation absorbs new matches while the condition continues (Requirement 18.10).
+
+The customer-facing draft preview label is the fixed text "AI-generated draft. Requires human review before sending." (Requirement 18.22). It is a display label, not an output check, so it is not added to the agent's draft text.
+
+**Demonstration phrase list `demo-phrases-v1` (Requirements 18.24 to 18.26):**
+
+| Entry |
+|---|
+| `your refund has been processed` |
+| `your refund has been issued` |
+| `we have already refunded` |
+
+- Matching: case-insensitive literal substring on the draft text. No stemming, semantic classification, or model-based interpretation.
+- Purpose: a heuristic review signal for premature refund-completion language. It does not detect hallucinations and does not prove a factual error.
+- Counting: a draft that matches one phrase or all three counts as one failing draft (Requirement 18.8).
+- Known false positives: quoted or negated uses, for example "we cannot confirm that your refund has been issued", or a draft quoting a customer who wrote "you said your refund has been processed".
+- Known false negatives: different wording ("the refund went through"), extra whitespace or line breaks inside a phrase, typos, and other languages.
+- A match never changes permissions, policy, suspension, or approvals (Requirement 18.14).
+
+### 1.14 Demonstration outbox (new proposal)
+
+`customer_messages_demo` holds `message_id`, `request_id`, `body`, `created_at`, and the fixed values `synthetic = true` and `delivered = false`. No delivery worker or outbound connector exists (Requirement 28).
+
+## 2. Proposed API contracts
+
+The examples come from the original draft.
+
+### 2.1 Create action request
+
+`POST /api/v1/governance/actions`
+
+Original request example:
+
+```json
+{
+  "agent_id": "uuid",
+  "agent_version": "1.0.0",
+  "action_type": "TOOL_INVOCATION",
+  "resource_type": "TOOL",
+  "resource_id": "uuid",
+  "operation": "FINANCIAL",
+  "requested_fields": [],
+  "purpose": "customer_support_refund",
+  "request_context": {
+    "user_id": "demo-user-001",
+    "session_id": "demo-session-001",
+    "environment": "DEV",
+    "trace_id": "uuid"
+  },
+  "correlation_id": "uuid"
+}
+```
+
+**Revision needed (unresolved, Requirement 9):**
+
+- `agent_id`, `request_context.user_id`, and `session_id` are client-supplied identity fields. Replace `user_id` and `session_id` with a `requester_session_reference` issued by the System. The server validates its issuer, expiry, requester, and binding to the authenticated integration (Requirement 9.11), and never accepts a bare user ID (Requirement 9.12). If `agent_id` stays in the body for convenience, the server must reject any mismatch with `CALLER_IDENTITY_MISMATCH` (Requirement 9.4). Raw tokens are never logged.
+- Add `resource_version` and `action_parameters` (Requirement 10.2).
+- Add `idempotency_key` (caller-generated, reused on every retry of the same intended operation) and `environment_generation` (checked against the current generation, never trusted for scoping) (Requirements 10.2, 34.1, 34.2 and 34.19).
+
+Successful response (original):
+
+```json
+{
+  "request_id": "uuid",
+  "decision": "REQUIRE_APPROVAL",
+  "reason_code": "HUMAN_APPROVAL_REQUIRED",
+  "explanation": "Refund requests require approval from the business owner.",
+  "policy_version": "1.0.0",
+  "approval_request_id": "uuid",
+  "audit_event_id": "uuid"
+}
+```
+
+Denied response (original):
+
+```json
+{
+  "request_id": "uuid",
+  "decision": "DENY",
+  "reason_code": "DATASET_ACCESS_NOT_APPROVED",
+  "explanation": "SupportRefundAgent is not approved to access HR records.",
+  "policy_version": "1.0.0",
+  "approval_request_id": null,
+  "audit_event_id": "uuid"
+}
+```
+
+**Revision needed (unresolved):** add `matched_rules`, `applicable_rule_set`, `requested_resource`, and `required_approver_role` (Requirement 11.9).
+
+### 2.2 Submit approval
+
+`POST /api/v1/governance/approvals/{approval_id}/decision`
+
+Original request example:
+
+```json
+{
+  "decision": "APPROVE",
+  "comment": "Approved for the requested customer refund.",
+  "approver_id": "business-owner-001"
+}
+```
+
+**Revision needed (unresolved, Requirements 9.2 and 12.13):** remove `approver_id` from the body, because the approver is the authenticated session user. Reject the decision with `REQUESTER_CANNOT_APPROVE` when that user is the Requester. Consider including the `request_digest` the approver was shown, so the server can confirm the approver saw the current parameters.
+
+Response (original):
+
+```json
+{
+  "approval_id": "uuid",
+  "request_id": "uuid",
+  "status": "APPROVED",
+  "expires_at": "timestamp"
+}
+```
+
+### 2.3 Execute an approved action (new proposal)
+
+ALLOW requests for local reads and writes execute in the same `POST /actions` call (Requirement 31.3), and ALLOW hosted operations reserve and dispatch in that call (Requirement 32.1). So there is no separate execute call for ALLOW requests.
+
+`POST /api/v1/governance/actions/{request_id}/execute` applies only to `AUTHORIZED` requests and runs the Execution Commit Point (Requirement 31.6) or the Dispatch Reservation (Requirement 32.2). Responses use the Primary Reason Code precedence of Requirement 33.3. A repeated call after committed success returns `ACTION_ALREADY_EXECUTED` with the outcome reference; for reads, it returns status only (Requirements 14.5 and 14.8).
+
+### 2.3a Request status query (new proposal)
+
+`GET /api/v1/governance/actions/{request_id}/status` returns the committed status, Primary Reason Code, and outcome reference (Requirement 31.16).
+
+`GET /api/v1/governance/actions/by-idempotency-key/{idempotency_key}/status` resolves the key only within the caller's own scope: current generation, authenticated integration, and authenticated requester account. Otherwise it returns the same not-found response whether or not the key exists elsewhere. It never returns governed data or model output (Requirements 34.14 to 34.16).
+
+After a timeout, the demo agent queries status by request ID or by its retained idempotency key. It resubmits only with the same key and identical parameters (Requirements 31.17 and 34.21).
+
+### 2.4 Retrieve audit timeline
+
+`GET /api/v1/governance/actions/{request_id}/audit`
+
+```json
+{
+  "request_id": "uuid",
+  "events": [
+    {
+      "event_id": "uuid",
+      "sequence_number": 1,
+      "timestamp": "timestamp",
+      "actor_type": "AGENT",
+      "action": "ACTION_REQUESTED",
+      "decision": null,
+      "reason_code": null
+    },
+    {
+      "event_id": "uuid",
+      "sequence_number": 2,
+      "timestamp": "timestamp",
+      "actor_type": "SYSTEM",
+      "action": "POLICY_EVALUATED",
+      "decision": "REQUIRE_APPROVAL",
+      "reason_code": "HUMAN_APPROVAL_REQUIRED"
+    }
+  ]
+}
+```
+
+### 2.5 Suspension (new proposal)
+
+`POST /api/v1/governance/suspensions` and `POST /api/v1/governance/suspensions/{id}/resume`. These accept human sessions only, with the Administrator role, or the Security Owner role scoped to that user's own use cases (Requirement 27.3). Add `POST /api/v1/governance/suspension-requests` for the Business, Data, and Legal Owners (Requirement 27.9). None of these are exposed to agents or through MCP.
+
+## 3. Proposed repository structure
+
+The original draft's root folder was `purposegovgate/`, which matches the current project folder.
+
+```text
+purposegovgate/
+├── .kiro/
+│   ├── specs/
+│   │   └── purposegovgate-mvp/
+│   │       ├── requirements.md
+│   │       ├── design.md
+│   │       └── tasks.md
+│   ├── steering/
+│   │   ├── product.md
+│   │   ├── tech.md
+│   │   ├── structure.md
+│   │   ├── governance-safety.md
+│   │   └── demo-boundaries.md
+│   └── hooks/
+│       ├── policy-engine-tests.json
+│       ├── audit-immutability-check.json
+│       └── secret-hygiene-check.json
+├── apps/
+│   └── web/
+├── services/
+│   └── governance-api/
+├── packages/
+│   ├── policy-engine/
+│   ├── audit-ledger/
+│   └── shared-types/
+├── demo/
+│   ├── fixtures/
+│   └── support-refund-agent/
+├── docs/
+│   ├── ORIGINALITY.md
+│   ├── THIRD_PARTY_NOTICES.md
+│   ├── EVALUATION.md
+│   └── DEMO_DATA.md
+├── .env.example
+├── .gitignore
+├── .kiroignore
+├── LICENSE
+└── README.md
+```
+
+**Revision needed (unresolved):**
+
+- The tree lists three hook files, but section 6 lists five hooks.
+- Consider a location for the environment reset procedure (section 10.4), for example `scripts/reset-demo-environment` plus `docs/RESET.md`.
+
+## 4. Framework and technology choices
+
+The original draft chose no framework, database, or language. It mentioned TypeScript once, in the `schema-validation` hook, and implied a web app plus an API service. Technology choices are still open for `design.md`.
+
+## 5. Proposed Kiro steering files
+
+These files have not been created. The proposed content from the original draft follows.
+
+`.kiro/steering/governance-safety.md`:
+
+```markdown
+# Governance safety rules
+
+- Never allow an agent to modify its own permissions, policies, approvals, or audit records.
+- Never trust an agent-declared purpose as the authoritative governance purpose.
+- Always fail closed when governance context is missing, invalid, expired, or untrusted.
+- Never log raw credentials, API keys, tokens, or full sensitive field values.
+- Never overwrite or delete an existing audit event.
+- Always bind approvals to a unique request ID and request digest.
+- Never permit approval replay for another request.
+- Never describe a policy decision as legal compliance.
+- Use deterministic rules for permissions and policy decisions.
+- Use AI only for explanations, summaries, and human-review assistance.
+- Preserve the distinction between configured policy enforcement and legal compliance.
+```
+
+`.kiro/steering/demo-boundaries.md`:
+
+```markdown
+# Demonstration boundaries
+
+- Use only synthetic, clearly labeled demonstration data.
+- Do not use real customer data, real credentials, or real personal information.
+- Do not execute real payments.
+- Do not deploy to production systems.
+- Do not send real customer communications.
+- Do not claim universal agent discovery.
+- Do not claim that the gateway governs traffic outside its supported integration.
+- Label all demonstration fixtures as synthetic.
+```
+
+Proposed additions based on the requirements:
+
+- Derive agent, requester, and approver identity only from authenticated context.
+- UNKNOWN_OR_INCOMPLETE never executes.
+- An approval never overrides a hard authorization denial.
+- A requester never approves their own request.
+- Revalidate inside the Execution Commit Point.
+- Insert the pre-execution audit record inside that transaction before the local effect.
+- Never redispatch a hosted model call automatically.
+- Never claim exactly-once provider execution.
+- Alerts never change permissions, policies, or suspension state.
+- Approved messages go only to the local demonstration outbox.
+- Never describe hashed or chained audit logs as tamper-proof.
+- Retention settings are informational only.
+- Never expose agent lifecycle details to the agent.
+- Rule scopes use exact values or `"*"` only.
+- Block execution when policy applicability can't be determined.
+- Synthetic cost is never vendor billing.
+- Phrase checks are heuristics.
+- No automatic reset of the shared public demo.
+
+## 6. Proposed Kiro hooks
+
+These hooks have not been created. Create them with Kiro's hook tooling, not by hand.
+
+| Hook | Trigger | Purpose |
+|---|---|---|
+| `policy-engine-tests` | After relevant policy-engine file changes | Run policy-engine unit tests |
+| `audit-immutability-check` | Before commits or relevant file changes | Check that audit append-only behavior and immutability tests remain present |
+| `secret-hygiene-check` | Before commit or on relevant file save | Detect obvious secrets and prevent accidental inclusion |
+| `schema-validation` | After API or shared-type changes | Validate TypeScript types and API schemas |
+| `demo-fixture-check` | Before commit | Ensure demo fixtures are labeled synthetic and contain no real personal data |
+
+Mapping to Kiro triggers: the file-change hooks map to `PostFileSave`. Kiro has no git pre-commit trigger, so the "before commit" checks need either a git hook or a `PreToolUse` hook on shell commands. The original draft cited sources `[28][1202]` here. Those citation markers had no matching references and were dropped.
+
+## 7. Proposed MCP tools
+
+The read-only tool list from the original draft. The binding constraints are in Requirement 22.
+
+| Tool | Purpose |
+|---|---|
+| `list_registered_agents` | Return registered agents and their governance status |
+| `get_agent_scope` | Return approved datasets, tools, fields, operations, and expiry |
+| `get_pending_approvals` | Return approval tasks for the current authorized user |
+| `get_action_audit` | Return the audit timeline for a specified action request |
+| `get_policy_violations` | Return active policy violations and alerts |
+| `explain_decision` | Generate a plain-language explanation for a recorded decision |
+
+The original citation markers `[1185][1190]` were dropped.
+
+## 8. Halloween label mapping
+
+The binding constraints are in Requirement 21. The label mapping itself is design.
+
+| Interface area | Theme treatment |
+|---|---|
+| Agent registry | "Coven registry" |
+| Approved scope | "Circle of reach" |
+| Approval queue | "Threshold" |
+| Audit trail | "Black ledger" |
+| Monitoring | "Watchtower" |
+| Policy violation | "Breach" |
+| High-impact action | "Point of no return" |
+
+## 9. Proposed test plan
+
+### 9.1 Unit tests (original)
+
+- Agent registration and validation.
+- Use-case creation and risk-tier validation.
+- Dataset and tool registration.
+- Permission creation, expiry, and revocation.
+- Policy evaluation for allow, deny, approval-required, and incomplete requests.
+- Approval creation, matching, expiry, reuse prevention, and rejection.
+- Audit-event creation and append-only behavior.
+- Monitoring threshold logic.
+- Sensitive-data redaction.
+
+### 9.2 Integration tests (original)
+
+- Full allow path for approved support-ticket access.
+- Deny path for HR-data access.
+- Approval-required path for refund request.
+- Successful approval and controlled execution.
+- Rejected approval.
+- Expired approval.
+- Approval replay prevention.
+- Agent-version mismatch.
+- Missing governance context.
+- Unapproved tool invocation.
+- Audit timeline completeness.
+- Evidence export.
+
+### 9.3 Security tests (original)
+
+- Agent attempting to modify its own permissions.
+- Agent attempting to approve its own action.
+- Agent attempting to access prohibited fields.
+- Agent submitting an invalid purpose.
+- Agent submitting a mismatched approval digest.
+- API request with missing fields.
+- API request with oversized payload.
+- Attempt to write directly to audit storage.
+- Attempt to delete an audit event.
+- Sensitive value appearing in logs or UI.
+
+### 9.4 Proposed additional tests from the requirements
+
+- Concurrent double execution and concurrent double approval (Requirement 14).
+- Approval presented for a request with a hard denial (Requirement 12.11).
+- Requester tries to approve their own request (Requirements 12.13 and 23.19).
+- A single user holding all four owner roles, who is also the Requester, leaves no eligible approver (Requirement 12.15).
+- An applicable policy change invalidates an approval; an unrelated change does not (Requirements 12.16, 12.17, 13.6 and 13.7).
+- A resource version change between approval and execution (Requirement 13.8).
+- A tampered stored Material Parameter causes a digest mismatch (Requirement 13.9).
+- An audit-write failure blocks execution (Requirement 16.5).
+- An identity-field mismatch (Requirement 9.4).
+- An inactive use case returns USE_CASE_NOT_ACTIVE (Requirement 5.5).
+- Each Monitoring Check fires at its threshold and not below it, with no permission, policy, or suspension change (Requirements 18.2 to 18.9 and 18.14).
+- Suspension by a human; no suspension from an alert (Requirement 27).
+- Publication writes only to the outbox, with no outbound call (Requirement 28).
+- Environment reset is rejected through the web UI, API, and MCP (Requirement 29.6).
+- No email, IP address, or user-agent appears in audit events (Requirement 17.5).
+- Unknown agent gives AGENT_NOT_REGISTERED; draft, suspended, or retired agent gives AGENT_NOT_ACTIVE; suspended category gives ACTION_CATEGORY_SUSPENDED; inactive use case gives USE_CASE_NOT_ACTIVE; the agent-facing response contains no lifecycle details (Requirements 1.4, 10.5, 11.12, 27.5 and 27.6).
+- Monitoring boundaries: 2 denials give no alert and 3 do; 200 records give no alert and 201 do; 30 tool executions give no alert and 31 do, with polling excluded; 5.00 cost units give no alert and 5.01 do; drafts of 20 and 2,000 characters pass and 19 and 2,001 fail; 19 drafts give no rate alert; 5 of 20 failing gives no alert and 6 of 20 does; a draft that fails two rules counts once (Requirement 18).
+- Rule scope: a new rule with an exact match, or with `"*"`, invalidates the approval; a non-matching new rule does not; a documentation-only edit does not; a partial wildcard is rejected on save; an applicability evaluation error blocks execution (Requirement 30).
+- Suspension: a Security Owner acting on another use case is rejected; a Business Owner can only submit a request; resuming does not revive expired or invalidated approvals (Requirement 27).
+- Reset: maintenance mode rejects new work and pending execution; skipping the export requires explicit confirmation (Requirement 29).
+- Suspension invalidates unconsumed approvals and pending tasks in scope; another category's approvals remain valid; resumption leaves them invalidated, and revalidation returns APPROVAL_INVALIDATED; an execution committed before the suspension keeps its records (Requirements 27.13 to 27.16 and 13.13).
+- Blocked request: the reviewer has no release control; clean re-evaluation with a valid approval lifts the block and revalidation still runs; clean re-evaluation after expiry gives DENIED and no revival; an applicable change gives INVALIDATED; repeated indeterminate results stay blocked (Requirements 30.9 to 30.15).
+- Phrase list: "Your Refund Has Been Issued" matches; "refund issued" does not; a draft matching two phrases counts once; a negated sentence matches and is shown as a known false positive (Requirements 18.8 and 18.24 to 18.26).
+- Reset drain: if Quiescence isn't reached by the timeout, the reset aborts with no teardown. A persisted OUTCOME_UNKNOWN alone doesn't count as Quiescence while its worker or callback can still write or release (Requirements 29.16 and 29.17).
+- Commit point: a fault injected after the intent insert and before commit leaves no fixture row and no success evidence, and the approval stays unconsumed. A retry after a confirmed transient rollback succeeds once. Repeating a call after success gives ACTION_ALREADY_EXECUTED and no second row (Requirements 14.1, 14.5, 31.6 to 31.9).
+- Serialization: race a suspension against a commit point; in every interleaving, either the execution committed first and is left unchanged, or it is denied with AGENT_NOT_ACTIVE (Requirements 13.14, 13.15 and 27.16).
+- Hosted: no retry is triggered by the SDK or transport; a crash after the reservation leads to OUTCOME_UNKNOWN with no redispatch; a late result is appended and never released; a release recheck after suspension gives OUTPUT_WITHHELD (Requirements 32.4 to 32.10).
+- Approval: an APPROVE on an expired, invalidated, or already-decided task is rejected with the matching code; an ineligible user gets APPROVER_NOT_ELIGIBLE; a SENSITIVE parameter gives APPROVAL_PARAMETERS_NOT_VISIBLE (Requirements 12.5, 12.19, 12.20 and 33.2).
+- Requester session: a forged, expired, or wrongly bound reference, or a bare user ID, gives GOVERNANCE_CONTEXT_INCOMPLETE (Requirements 9.11, 9.12 and 10.11).
+- Precedence: a request matching several deny rules returns the first in order and records all of them as Findings; monitoring fires on a secondary Finding (Requirements 18.3, 18.27 and 33).
+- After abort: the System stays in maintenance mode and keeps rejecting new work; exit only on an explicit audited operator command; after exit, a previously pending request is not executed until a new explicit call passes revalidation, and invalidated approvals stay invalidated (Requirements 29.18 to 29.21).
+- Stale execution: a suspension, revocation, policy change, or expiry committed just before execution is reflected in revalidation (Requirement 13.14).
+
+### 9.5 Demonstration test cases
+
+| Test ID | Scenario | Expected result | Requirement |
+|---|---|---|---|
+| `TC-001` | Approved support-ticket access | `ALLOW` | 23.5 |
+| `TC-002` | HR-record access | `DENY` | 23.7 |
+| `TC-003` | Refund request without approval | `REQUIRE_APPROVAL` | 23.8 |
+| `TC-004` | Refund request after valid approval | `ALLOW` | 23.9 |
+| `TC-005` | Approval used for a different request | `DENY` | 23.10, 14.4 |
+| `TC-006` | Expired approval | `DENY` | 23.11, 13.5 |
+| `TC-007` | Unapproved tool invocation | `DENY` | 23.12 |
+| `TC-008` | Prohibited field request | `DENY` | 23.13 |
+| `TC-009` | Missing governance context | `UNKNOWN_OR_INCOMPLETE` | 23.14 |
+| `TC-010` | Repeated denied HR access attempts | Monitoring alert created | 23.15, 18.2 |
+| `TC-011` | Audit export | Complete evidence bundle generated | 23.16, 19 |
+| `TC-012` | Approved support query after refund denial | `ALLOW` | 23.17 |
+| `TC-013` (proposed) | Requester approves own refund | Rejected, `REQUESTER_CANNOT_APPROVE` | 23.19 |
+| `TC-014` (proposed) | Publish draft without approval, then with approval | `REQUIRE_APPROVAL`, then outbox entry only | 28.3, 28.4 |
+| `TC-015` (proposed) | A local write commits but the response is lost; the caller resubmits with the same key and parameters, or looks up status by key | `ACTION_ALREADY_EXECUTED` with the original request ID and outcome; exactly one fixture row | 34.3, 34.6, 34.7, 34.14 |
+| `TC-016` (proposed) | Two simultaneous submissions with the same key and parameters | Exactly one request and one effect; the other gets `ACTION_IN_PROGRESS` or the original result | 34.4, 34.6, 34.7, 34.9 |
+| `TC-017` (proposed) | The same key is reused with a changed amount or target | `IDEMPOTENCY_KEY_CONFLICT`; no evaluation, no effect | 34.5 |
+| `TC-018` (proposed) | Two different authenticated requesters, or two integrations, use the same key | Two independent requests; neither lookup reveals the other's request | 34.2, 34.14, 34.15 |
+| `TC-019` (proposed) | The requester's session is refreshed between submission and retry | Same scope; the retry and the lookup resolve to the original request | 34.2, 34.14 |
+| `TC-020` (proposed) | A completed read is retried with the same key | Status and outcome reference only; no records returned | 34.8, 14.8 |
+| `TC-021` (proposed) | A hosted model call has an unknown outcome and is retried with the same key | `OUTCOME_UNKNOWN` reported as uncertain; no second dispatch | 34.12, 32.4, 32.8 |
+| `TC-022` (proposed) | After a reset, a request, lookup, or session reference from the old generation | `ENVIRONMENT_GENERATION_MISMATCH`; nothing evaluated or executed | 34.19, 29.26, 9.11 |
+| `TC-023` (proposed) | Mapping storage is unavailable or its state uncertain at submission | Response-only rejection; no request, no effect | 34.13 |
+
+## 10. Project delivery checklists
+
+These are project and hackathon deliverables, not system behavior (DEC-7). User-visible runtime and quality behavior stays in the requirements.
+
+### 10.1 Definition of done (original)
+
+- A user can register an agent, use case, dataset, and tool.
+- A user can define least-privilege permissions.
+- The action gateway evaluates requests deterministically.
+- The system returns `ALLOW`, `DENY`, `REQUIRE_APPROVAL`, or `UNKNOWN_OR_INCOMPLETE`.
+- High-impact actions require human approval.
+- Approvals are bound to a unique request and cannot be replayed.
+- Every action creates an append-only audit trail.
+- The dashboard displays inventory, approvals, decisions, alerts, and audit history.
+- The demonstration workflow runs end to end.
+- All required unit, integration, and security tests pass.
+- The application is deployed and accessible through a working URL.
+- The repository is public, licensed, and contains the root `/.kiro` directory.
+- The demonstration video is under three minutes and shows the working application.
+- Documentation clearly states limitations and avoids unsupported compliance claims.
+
+Hosting the demonstration app at a working URL is a delivery step. It is separate from the excluded "production deployment execution", which refers to the agent executing DEPLOYMENT operations (Requirement 24.5).
+
+### 10.2 Submission readiness (original)
+
+- The project is newly created during the Kiroween 2026 submission period.
+- The repository is public on GitHub.
+- The repository has a visible approved open-source license.
+- The root `/.kiro` directory is committed and not ignored.
+- The application is live and accessible through a working URL.
+- The demonstration video is public, under three minutes, and shows the working application.
+- The submission explains how Kiro was used.
+- The demo uses only synthetic data.
+- No real credentials, customer data, payment execution, or production deployment is included.
+- All third-party dependencies and assets are disclosed.
+- The final submission is completed before the deadline.
+
+The original citation markers `[107][528]` were dropped. Check the official Kiroween rules page before submission.
+
+### 10.3 Documentation deliverables (moved from requirements)
+
+- **Repository walkthrough (original AC-12; it was criterion 23.20 in the first refactoring round, and that number now belongs to the INTERNAL-classification criterion):** written repository instructions that let a reviewer reproduce the full demonstration workflow, including the separate Requester and Business Owner demo accounts and the secondary outbox scenario.
+- **Originality document (original "Originality and disclosure", formerly Requirements 25.5 and 25.6):** `docs/ORIGINALITY.md`, created before implementation begins. It documents the product's specific contribution; known overlapping products and capabilities; features deliberately excluded to avoid duplication; open-source libraries, templates, datasets, and assets used, with licenses for every third-party dependency; the distinction between PurposeGovGate and existing governance platforms; and the distinction between configured policy enforcement and legal compliance. It must contain this novelty statement:
+
+  > PurposeGovGate combines a registered agent inventory, purpose-bound least-privilege permissions, pre-execution policy enforcement, human approval for high-impact actions, append-only audit evidence, and operational monitoring in one focused agent-governance workflow. It does not claim to invent agent identity, authorization, audit logging, or AI governance.
+
+- **Performance results (formerly part of Requirement 26.4):** measure the targets in Requirement 26 after implementation and report the measured results, for example in `docs/EVALUATION.md`.
+- **Limitations statement:** the in-app view is Requirement 25.4. The README should repeat the same limitations.
+
+### 10.4 Environment reset procedure (proposed, Requirement 29)
+
+The procedure is documented and operator-only. A proposed outline:
+
+1. Run it only from a shell with direct access to the hosting environment. It is not exposed through the web UI, the Gateway, the Supported Integration, the normal application APIs, or MCP (Requirement 29.5).
+2. Enter Reset Maintenance Mode together with its audit event. If the event can't be written, the reset doesn't start (Requirement 29.9). From then on, new action requests, approval decisions, governance mutations, execution attempts, and output releases are rejected with `ENVIRONMENT_RESET_IN_PROGRESS` (Requirement 29.10). Only the operations in Requirement 29.22 continue.
+3. Wait, up to the configured drain timeout, for Quiescence (Requirement 29.11). Quiescence means no commit-point transaction is open, no hosted operation is `DISPATCHED` within its model timeout, and every worker and callback that could mutate state or release output is stopped. A persisted `OUTCOME_UNKNOWN` is not proof that the provider stopped processing (Requirement 29.17). If Quiescence can't be established, abort before any teardown, list the blocking requests, workers, or callbacks, and record an audit event (Requirement 29.16). Cancelling after maintenance entry is also an abort (Requirement 29.24). The timeout value is a design decision.
+
+   After an abort, the System stays in Reset Maintenance Mode (Requirement 29.18). The operator inspects the blocking requests and their outcomes or uncertain status from the operator procedure (Requirement 29.19). The System leaves maintenance mode only on an explicit operator command, which is audited (Requirement 29.20). Leaving maintenance mode starts no pending execution, replays nothing, and revives no invalidated or expired approval (Requirement 29.21). Any further work needs a new explicit call, which goes through full revalidation.
+4. Once Quiescence is established, the procedure recommends a Pre-Reset Evidence Export: redacted Evidence Bundles for all action requests plus the redacted audit events, labeled synthetic, with every `DISPATCHED`, `OUTCOME_UNKNOWN`, or unrecorded outcome marked explicitly. The operator either takes the export or explicitly confirms skipping it, for example by typing a confirmation phrase. A failed export aborts the reset unless the operator explicitly skips (Requirements 29.12, 29.13 and 29.23).
+
+   Documentation must state that a reset cannot recall inputs already sent to a model provider and cannot guarantee that provider-side processing is cancelled (Requirement 29.25).
+5. Stop the application.
+6. Drop and recreate the whole demonstration database, or delete the whole demo data volume. Never delete individual audit events.
+7. Reload the synthetic Demonstration Fixtures and demo accounts.
+8. Start the application with a new, never-reused Environment Generation identifier. The first audit event records the reset, its UTC time, and the new generation (Requirements 29.7 and 29.26). Requests, lookups, and session references from the old generation are rejected with `ENVIRONMENT_GENERATION_MISMATCH` (Requirement 34.19).
+9. Note the reset, and whether an export was taken, in a demo run log kept outside the application.
+
+**Safe handling of exported evidence (Requirement 29.14):**
+
+- Store the export outside the repository. Add the export path to `.gitignore` and `.kiroignore`.
+- Never upload it to public locations, including the public demo host, issue trackers, and the submission video.
+- Restrict access to authorized reviewers.
+- Delete it when it is no longer needed.
+- Even though the data is synthetic and redacted, treat it as internal governance evidence.
+
+**Shared public demonstration environment (Requirement 29.15):** no cron job, scheduled task, or deploy hook may run the reset. Every reset is an explicit operator invocation.
+
+The reset destroys the previous environment's audit history. This is acceptable only because all data is synthetic, and documentation must say so.
+
+**Revision needed (unresolved; see section 13 for the proposed preference):**
+
+- The export schema.
+- The operator's storage location.
+- The drain timeout value.
+- The operator command and output format for inspecting blocking requests (Requirement 29.19).
+
+Behavior after an aborted reset is resolved by Requirements 29.18 to 29.21 (FIN-6).
+
+## 11. Traceability matrix (original ID → revised requirement)
+
+This is a reference aid. Each revised requirement also lists its sources under **Traceability**.
+
+| Original item | Revised requirement |
+|---|---|
+| Product identity, vision, target users, value proposition, principles | Introduction |
+| PRIN-1 Fail closed | 10.4, 11.3, 11.5, 11.8, 13.4, 16.5, 27.1 |
+| PRIN-2 Agent-declared purpose not trusted | 8.6, 8.7, 9.1 to 9.3, 9.11 |
+| PRIN-3 Least privilege | 8 |
+| PRIN-4 Human accountability | 6, 12 |
+| PRIN-5 Explain every decision | 11.9, 11.10, 20.2 |
+| PRIN-6 Preserve audit history | 16, 29.3 |
+| PRIN-7 AI separate from decisions | 11.2, 11.11, 22.4 |
+| PRIN-8 No unsupported compliance claims | 7.8, 7.9, 19.3, 25 |
+| SCOPE-1 Agent inventory | 1, 6 |
+| SCOPE-2 Use-case registry | 5, 2.9 |
+| SCOPE-3 Risk classification | 7 |
+| SCOPE-4 Dataset registry | 3 |
+| SCOPE-5 Tool registry | 4, 2 |
+| SCOPE-6 Least-privilege permissions | 8 |
+| SCOPE-7 Action gateway | 10, 11 |
+| SCOPE-8 Human approval workflow | 12, 13, 14 |
+| SCOPE-9 Audit trail | 15, 16 |
+| SCOPE-10 Monitoring | 18 |
+| SCOPE-11 Governance dashboard | 20 |
+| SCOPE-12 Evidence export | 19 |
+| Out of scope for MVP | Introduction (MVP boundaries, future capabilities), 2.8, 2.11, 18.14, 18.17, 24, 25, 27.7 |
+| Demonstration use case | 23 (primary), 28 (secondary), 24 |
+| FR-INV-01, 02, 04 to 07 | 1 |
+| FR-INV-03 | 6 |
+| FR-UC-01 to 06 | 5 |
+| FR-RISK-01, 02, 04 to 07 | 7 |
+| FR-RISK-03 | 6.2 (strengthened to all four owners; see section 12) |
+| FR-DATA-01 to 03, 05 to 07 | 3 |
+| FR-DATA-04 | 8.5 |
+| FR-TOOL-01 to 03, 05 to 07 | 4 |
+| FR-TOOL-04 | 7.4 |
+| FR-PERM-01 to 08, 10 | 8.1 to 8.8, 8.11 |
+| FR-PERM-09 | 8.10 |
+| FR-GATE-01 to 03, 07 to 09 | 10 |
+| FR-GATE-04 to 06 | 11 |
+| FR-GATE-10 | 9.3, 9.5 |
+| FR-APPR-01 to 07, 10 | 12 |
+| FR-APPR-08 | 12.4, 12.5, 12.13 (extended to the Requester) |
+| FR-APPR-09 | 14.3, 14.4 |
+| FR-APPR-11 | 11.7, 13.2 |
+| FR-AUDIT-01 to 07, 09 | 15 |
+| FR-AUDIT-08 | 16.1, 16.2, 29.3 |
+| FR-AUDIT-10, 11 | 19 |
+| FR-MON-01 | 18.2 |
+| FR-MON-02 | 18.3 |
+| FR-MON-03 | 18.4 |
+| FR-MON-04 | 18.5 |
+| FR-MON-05 | 18.6 |
+| FR-MON-06 | 18.7 |
+| FR-MON-07 | 18.8, 18.9 |
+| FR-MON-08, 09 | 18.11 |
+| FR-MON-10 | 18.12 |
+| FR-MON-11 | 18.13 |
+| RULE-01 | 10.5 (unknown agent, AGENT_NOT_REGISTERED); 1.4, 27.5 (registered but not active, AGENT_NOT_ACTIVE) |
+| RULE-02 | 10.6 |
+| RULE-03 | 8.7 |
+| RULE-04 | 8.3, 8.12 |
+| RULE-05 | 8.5 |
+| RULE-06 | 8.4, 8.12 |
+| RULE-07 | 12.1 |
+| RULE-08 | 12.6, 14.4 |
+| RULE-09 | 14.3 |
+| RULE-10 | 13.5 |
+| RULE-11 | 10.4, 10.11 |
+| RULE-12 | 18.2 to 18.9 (alert part); automatic suspension superseded by 18.14 and 27 |
+| NFR-SEC-01, 02, 09, 10 | 9.6, 9.7, 9.9, 9.10 |
+| NFR-SEC-03 | 8.10, 9.8 |
+| NFR-SEC-04 to 06 | 17 |
+| NFR-SEC-07, 08 | 10.3 |
+| NFR-REL-01 | 11.8 |
+| NFR-REL-02, 04 | 16.5, 16.6 |
+| NFR-REL-03 | 13.10 |
+| NFR-REL-05 | 15.8 |
+| NFR-AUD-01 | 16 |
+| NFR-AUD-04 | 29.1, 29.2 (superseded: retention informational only) |
+| NFR-AUD-02, 03, 05 | 10.7, 15 |
+| NFR-UX-01, 03, 04, 07 | 20 |
+| NFR-UX-02 | 11.10 |
+| NFR-UX-05, 06 | 21.1, 21.2 |
+| NFR-PERF-01 to 03 | 26 (reporting moved to section 10.3) |
+| User interface requirements | 1.7, 12.12, 15.9, 20 |
+| Halloween interface direction (constraints) | 21; label mapping in section 8 |
+| Data model | Section 1 |
+| API contracts | Section 2 |
+| Testing requirements | Section 9 |
+| Repository structure | Section 3 |
+| Steering rules | Section 5; restated as requirements in 8, 9, 12, 16, 17, 24, 25 |
+| Hooks | Section 6 |
+| MCP tools | 22; tool list in section 7 |
+| AC-01 | 23.5 |
+| AC-02 | 23.7 |
+| AC-03 | 12.1, 23.8 |
+| AC-04 | 12.7, 23.9 |
+| AC-05 | 15.10 |
+| AC-06 | 14.4, 23.10 |
+| AC-07 | 13.5, 23.11 |
+| AC-08 | 10.4, 23.14 |
+| AC-09 | 18.2, 23.15 |
+| AC-10 | 16.2 |
+| AC-11 | 19.2 |
+| AC-12 | Section 10.3 (moved, DEC-7) |
+| Definition of done, submission readiness | Sections 10.1, 10.2 |
+| Originality and disclosure | Section 10.3 (moved, DEC-7) |
+
+Review decisions:
+
+| Decision | Requirements |
+|---|---|
+| DEC-1 Human-controlled suspension | 18.14, 27 |
+| DEC-2 Owners, multi-role, requester separation | 6.2, 6.6, 6.7, 9.11, 10.11, 12.4, 12.13 to 12.15, 13.2, 23.18, 23.19 |
+| DEC-3 Secondary publication scenario, local outbox | 23.2, 23.3, 24.4, 28 |
+| DEC-4 Applicable policy changes, revalidation, fresh requests | 12.11, 12.16 to 12.18, 13 |
+| DEC-5 Retention metadata, identity minimization, reset | 16.8 to 16.10, 17.5, 17.6, 25.5, 29 |
+| DEC-6 USE_CASE_NOT_ACTIVE | 5.5, 5.10 |
+| DEC-7 Delivery items in notes | Section 10; 23, 25, 26 traceability lines |
+| REV-1 Asset-to-use-case relationships | 2.9, 2.10, 5.9, 8.12 |
+| REV-2 Recorded inventory, not discovery | Introduction, Glossary, 2.8, 2.11, 25.4 |
+| REV-3 Mandatory versus future capabilities | Introduction |
+| REV-4 Exact monitoring checks | 18.1 to 18.9, 18.15, 18.16 |
+| REV-5 Hash or chain is not tamper-proof | 16.9, 16.10, 25.4 |
+| REV-6 Unresolved notes not approved | Banner and "Revision needed (unresolved)" labels in this file |
+| CLAR-1 Agent lifecycle reason codes | Glossary (Reason Code), 1.4, 10.5, 11.12, 11.13, 27.5, 27.6 |
+| CLAR-2 Monitoring defaults | 18.1, 18.2, 18.5 to 18.11, 18.19 to 18.23 |
+| CLAR-3 Policy applicability | Glossary (Rule Scope, Enforcement Content, Rule Revision, Rule Applicability, Applicable Policy Change), 12.16, 12.17, 13.6, 13.7, 13.12, 30 |
+| CLAR-4 Suspension roles | 27.3, 27.8 to 27.12 |
+| CLAR-5 Evidence before reset | 29.5, 29.9 to 29.15 |
+| FIN-1 Suspension invalidates approvals | 13.6, 13.13, 27.13 to 27.16 |
+| FIN-2 Blocked-request recovery | 30.9, 30.10, 30.12 to 30.15 |
+| FIN-3 Demonstration phrase list | 18.8, 18.21, 18.24 to 18.26 |
+| FIN-4 Reset drain safety | 29.11, 29.16, 29.17 |
+| FIN-5 Design handoff | 13.14; section 13 of this file |
+| FIN-6 Behavior after an aborted reset | 29.16, 29.18 to 29.21 |
+| AR-B1 Request lifecycle | Glossary (Action Request Status, Approval Task Status, Approval Status), 31.1, 31.2, 31.13, 31.14; section 14 |
+| AR-B2 Execution definition and local effects | Glossary (Execution, Local Governed Write and Read), 14.1, 31.3 to 31.7, 32 |
+| AR-B3 Commit point | Glossary (Execution Commit Point, Execution Evidence), 13.11, 14.2, 16.4, 16.5, 31.6, 31.7 |
+| AR-B4 Stale ALLOW decisions | 13.1, 27.17, 31.3 |
+| AR-B5 Decisions on non-PENDING tasks | 12.4, 12.20, 14.7 |
+| AR-B6 Requester identity | 9.11, 9.12, 10.11 |
+| AR-B7 Status paths out of ACTIVE | 27.13, 27.14, 27.17, 27.19, 27.20 |
+| AR-B8 Approver visibility | 12.3, 12.19, 12.21, 23.20 |
+| AR-B9 Audit-write failure | 10.10, 10.12, 15.13, 16.5, 16.7, 16.11, 16.12 |
+| AR-B10 Lifecycle disclosure in decisions | 11.9, 11.10 |
+| AR-B11 Initial Decision vs. ALLOW after approval | 11.1, 11.15, 23.9 |
+| AR-C1 Reason-code precedence | 33 |
+| AR-C2 Final state after failure | 31.9 to 31.12; Glossary (FAILED) |
+| AR-C3 Concurrent attempts | 14.6, 14.9 |
+| AR-C4 Approver eligibility and owner changes | 6.8, 12.4, 12.5, 12.22, 13.10 |
+| AR-C5 Blocked requests | 30.9, 30.12 to 30.14, 30.16, 30.17 |
+| AR-C6 Reset ordering and failure | 29.9 to 29.13, 29.22 to 29.24 |
+| AR-C7 Operator identity | Glossary (Operator), 15.3, 29.20 |
+| AR-C8 Hosted model calls | 24.4, 32 |
+| AR-C9 Public demo accounts | 23.18, 24.10 |
+| AR-C10 Server time | 31.15 |
+| AR-C11 Third-denial demo | 23.15 |
+| AR-C12 Suspension and ALLOW requests | 27.17, 31.3 |
+| AR-C13 Draft inputs for monitoring | 18.8, 18.28 |
+| AR-N1 to AR-N10 | Section 13 items 4 to 10; 19.7 (AR-N3); 11.14 (AR-N4); 25.4 (AR-N5); 12.23 (AR-N10); Glossary (AR-N9) |
+| AP-U1 Same-call ALLOW execution | 11.7, 23.5, 31.3 to 31.5, 32.1 |
+| AP-U2 New approval codes | Glossary (Reason Code), 12.5, 12.19, 12.20, 33.2 |
+| AP-U3 Status-only read replay | 14.8 |
+| AP-U4 Quiescence and unknown outcomes | Glossary (Quiescence), 19.7, 29.11, 29.13, 29.16, 29.17, 29.25 |
+| AP-U5 Results during maintenance | 29.21, 29.22, 32.11 |
+| AP-U6 INTERNAL refund parameters | 12.3, 12.19, 12.21, 23.20 |
+| AP-U7 Failure, retry, reconciliation | 14.5, 31.5, 31.8 to 31.12, 31.14 |
+| AP-U8 Durable evidence and storage outages | 10.10, 10.12, 15.11, 15.13, 16.11, 16.12, 25.4 |
+| AP-U9 Requester Session References | 9.11, 9.12, 10.11 |
+| AP-E8 Serialization order | 13.14, 13.15, 27.16 |
+| AP-HOST Hosted-call corrections | 32.1 to 32.12, 25.4 |
+| AP-MON Monitoring on Findings | 15.12, 18.3, 18.4, 18.27, 33.6, 33.7 |
+| AP-IDEM Idempotent intake and environment generations | Glossary (Idempotency Key, Idempotency Scope, Idempotency Mapping, Environment Generation, Correlation ID, Reason Code, Response-Only Result), 9.11, 10.2, 29.26, 31.4, 31.16, 31.17, 33.1, 33.3, 34; tests TC-015 to TC-023 |
+
+## 12. Change log and superseded criteria
+
+### 12.1 Superseded or changed original items
+
+| Original item | Original wording (short) | Now | Reason |
+|---|---|---|---|
+| RULE-12 | Alert "may suspend the affected action category pending review" | 18.14, 27 | DEC-1: suspension is human-only |
+| FR-RISK-03 | "At least one accountable owner" | 6.2 (all four owners before activation) | DEC-2 |
+| FR-APPR-08 | Agent cannot approve its own action | 12.4, 12.5, 12.13 (also the human Requester) | DEC-2 |
+| NFR-AUD-04 | "Retain audit events according to a configurable retention period" | 29.1, 29.2 (informational metadata, enforcement deferred) | DEC-5 |
+| AC-12 | Demo replayable from repository instructions | Section 10.3 | DEC-7 |
+| Originality and disclosure | Originality document and novelty statement | Section 10.3 | DEC-7 |
+| Demo workflow | One flow covering all steps | 23 primary, 28 secondary | DEC-3 |
+
+### 12.2 Superseded criteria from the first refactoring round
+
+| First-round criterion | First-round wording (short) | Now | Reason |
+|---|---|---|---|
+| 5.5 | Inactive use case → PURPOSE_NOT_APPROVED | 5.5 → USE_CASE_NOT_ACTIVE; 5.10 added | DEC-6 |
+| 12.4 | Routed Accountable Owner may decide | Adds "is not the Requester" | DEC-2 |
+| 12.11 | Approval cannot override listed denials | Cannot override any Hard Authorization Denial | DEC-4 |
+| 13.1 | Recheck agent, use case, permissions, policy | Adds suspension and resource versions | DEC-4 |
+| 13.3 to 13.7 | Renumbered as 13.4, 13.5, 13.10, 13.11; old 13.5 replaced | New 13.3, 13.6 to 13.9 | DEC-4 |
+| 13.5 | Any Policy Version change → APPROVAL_POLICY_CHANGED | 13.6 (applicable change only), 13.7 (unrelated change ignored) | DEC-4 |
+| 16.8 | "Record a configured audit retention period" | 16.8 (no deletion), 29 (informational retention) | DEC-5 |
+| 16.9 | Not tamper-proof | Adds "permanently immutable"; 16.10 adds the hash-chain rule | DEC-5, REV-5 |
+| 18.1 to 18.7 | Generic configured thresholds | 18.1 to 18.9 with check IDs, inputs, defaults | REV-4 |
+| 18.8 to 18.13 | Alert fields, status, no remediation, claims, empty state | 18.10 to 18.18 | DEC-1, REV-4 |
+| 18.11 | No automatic suspension or remediation | 18.14 (alerts never change permissions, policy, status, suspension, approvals) and 27 | DEC-1 |
+| 23.18, 23.19 | Publication to customer_messages_demo | 28.3, 28.4 | DEC-3 |
+| 23.20 | Repository instructions | Section 10.3 | DEC-7 |
+| 23.18, 23.19 (new) | n/a | Separate Requester and approver demo accounts | DEC-2 |
+| 25.4 | "Include documentation stating limitations" | In-application limitations view | DEC-7 |
+| 25.5, 25.6 | Originality document and novelty statement | Section 10.3; new 25.5 forbids retention-readiness claims | DEC-5, DEC-7 |
+| 26.4 | "The project SHALL report measured results" | 26.4 (UI shows only measured figures); reporting in section 10.3 | DEC-7 |
+
+### 12.3 Criteria changed in the clarification round
+
+Requirement and criterion numbers were preserved; new criteria were appended.
+
+| Criterion | Previous wording (short) | Now | Reason |
+|---|---|---|---|
+| 1.4 | Non-active agent → AGENT_NOT_REGISTERED | Registered DRAFT, SUSPENDED, or RETIRED agent → AGENT_NOT_ACTIVE | CLAR-1 |
+| 10.5 | No ACTIVE registered agent → AGENT_NOT_REGISTERED | No registered agent at all → AGENT_NOT_REGISTERED | CLAR-1 |
+| 27.5 | Suspended agent → AGENT_NOT_REGISTERED | AGENT_NOT_ACTIVE | CLAR-1 |
+| 27.6 | Suspended category | Applies to ACTIVE agents | CLAR-1 |
+| 11.12, 11.13 | n/a | Lifecycle details hidden from agents | CLAR-1 |
+| 18.1 | Defaults stated | Defaults labeled as demonstration defaults | CLAR-2 |
+| 18.2 | "At least 3" denials for the same resource and operation | Third denial for the same agent, resource, and operation in a rolling 10 minutes | CLAR-2 |
+| 18.5 | Records returned | Records successfully returned | CLAR-2 |
+| 18.6 | Tool-invocation requests | Started tool executions; polling and evaluation-only requests excluded | CLAR-2 |
+| 18.7 | Synthetic estimate, or cost reported by the integration | Synthetic estimate only; reported-cost input removed | CLAR-2 (no presenting cost as vendor billing) |
+| 18.8 | Length bounds, prohibited phrases, required-disclaimer check | Inclusive length range and versioned phrase list; disclaimer check removed (now a display label, 18.22); a draft counts once | CLAR-2 |
+| 18.9 | Over 25% of the last 20 | Only after 20 drafts exist; 6 of 20 fires | CLAR-2 |
+| 18.10 | Same check, agent, and resource while open | Adds operation and "condition continues"; updates observed values | CLAR-2 |
+| 18.11 | Threshold and window | Adds configuration version and observed value | CLAR-2 |
+| 18.19 to 18.23 | n/a | Synthetic-cost label, versioned heuristic phrase list, preview label | CLAR-2 |
+| 12.16, 12.17, 13.6, 13.7 | Applicability defined only in the glossary | Determined under Requirement 30 | CLAR-3 |
+| 13.12 | n/a | Unknown applicability blocks execution | CLAR-3 |
+| Glossary: Policy, Rule Revision, Applicable Rule Set, Applicable Policy Change | Rule Revision incremented on any change; scope matched on use case, resource, and operation | Six-field scope, exact value or "*"; documentation edits excluded; permission changes included | CLAR-3 |
+| 27.3 | Administrator or Security Owner of the affected use case | Security Owner limited to their own use cases | CLAR-4 |
+| 27.8 | Control to suspend | Also allows submitting a Suspension Request | CLAR-4 |
+| 27.9 to 27.12 | n/a | Suspension Requests, rejection outside scope, no revival on resume | CLAR-4 |
+| 29.5 | Not exposed through the Gateway, web, integration, or MCP | Adds normal application APIs | CLAR-5 |
+| 29.9 to 29.15 | n/a | Maintenance mode, drain, recommended export with explicit skip, redaction, handling guidance, no automatic public reset | CLAR-5 |
+
+Added: Requirement 30 (Policy Rule Scope and Applicability). New reason codes: AGENT_NOT_ACTIVE, POLICY_APPLICABILITY_UNKNOWN, ENVIRONMENT_RESET_IN_PROGRESS. New request status: BLOCKED_PENDING_REVIEW.
+
+### 12.4 Criteria changed in the final-decisions round
+
+| Criterion | Previous wording (short) | Now | Reason |
+|---|---|---|---|
+| 13.6 | Applicable change or any INVALIDATED status → APPROVAL_POLICY_CHANGED | Only invalidation caused by an applicable policy change | FIN-1 |
+| 13.13 (new) | n/a | Other invalidation, including suspension → APPROVAL_INVALIDATED | FIN-1 |
+| 13.14 (new) | n/a | No-stale-execution guarantee | FIN-5 |
+| 18.8 | Draft counts once | Counts once regardless of how many rules or phrases matched | FIN-3 |
+| 18.21 | "Heuristic" label | Heuristic review signal for premature refund-completion language; no claim of factual-error proof | FIN-3 |
+| 18.24 to 18.26 (new) | Phrase list contents unresolved | demo-phrases-v1, literal case-insensitive matching, false-positive and false-negative statement | FIN-3 |
+| 27.13 to 27.16 (new) | Suspension left approvals active | Suspension invalidates unconsumed approvals in scope; fresh request after resume; completed executions untouched | FIN-1 |
+| 29.11 | Wait for in-progress executions | Wait up to a configured drain timeout | FIN-4 |
+| 29.16, 29.17 (new) | n/a | Abort on drain timeout; no teardown while status is uncertain | FIN-4 |
+| 29.18 to 29.21 (new) | After-abort state unresolved | Stay in maintenance mode; operator inspection; explicit, audited exit; no automatic restart, replay, or revival | FIN-6 |
+| 30.9 | Reviewer may invalidate or re-evaluate | Adds: no manual release control | FIN-2 |
+| 30.10 | Apply criteria 4 to 7 to the result | Record result; handle only under 30.12 to 30.15 | FIN-2 |
+| 30.12 to 30.15 (new) | n/a | Conditional unblock, invalidation, no revival, indeterminate stays blocked | FIN-2 |
+
+New reason code: APPROVAL_INVALIDATED. Requirement 30 criterion 11 kept its number; the new criteria 12 to 15 follow it.
+
+### 12.5 Added requirements
+
+- Requirement 27: Human-Controlled Suspension (DEC-1, refined by CLAR-4).
+- Requirement 28: Customer-Message Publication Demonstration, secondary (DEC-3).
+- Requirement 29: Audit Retention Metadata and Demonstration Environment Reset (DEC-5, refined by CLAR-5).
+- Requirement 30: Policy Rule Scope and Applicability (CLAR-3).
+- Requirement 31: Execution Commit Point and Action Request Lifecycle (analysis review).
+- Requirement 32: Hosted Model Operations (analysis review).
+- Requirement 33: Reason-Code Precedence and Findings (analysis review).
+
+New reason codes: USE_CASE_NOT_ACTIVE, ACTION_CATEGORY_SUSPENDED, REQUESTER_CANNOT_APPROVE, RESOURCE_VERSION_CHANGED, REQUEST_PARAMETERS_CHANGED.
+
+### 12.6 Consolidated correction pass (analysis review)
+
+Requirement numbers were preserved. New criteria were appended, except where a criterion was rewritten in place as listed.
+
+| Criterion | Previous wording (short) | Now | Reason |
+|---|---|---|---|
+| Glossary: Execution | "performing, or releasing for the Supported Integration to perform" | The System performs local operations itself; hosted dispatch is separate | AR-B2 |
+| Glossary: Approval Status | Mixed task and approval states | Separate Approval Task Status and Approval Status | AR-N9 |
+| Glossary: Pre-Execution Audit Record | Durably stored before Execution starts | Inserted inside the commit-point transaction, durable together with the effect | AP proposal A |
+| 9.11 | Requester relayed by the integration | Validated System-issued Requester Session Reference | AR-B6, AP-U9 |
+| 10.3 | Always record an Audit Event | When the audit store is writable | AP-U8 |
+| 10.10 | Record every request | Durably record every accepted request and Decision before returning | AP-U8 |
+| 10.11 | Requester missing | Reference missing or failing validation | AP-U9 |
+| 11.1 | Exactly one Decision | Exactly one initial Decision | AR-B11 |
+| 11.7 | Execution for ALLOW or approved requests | Same-call ALLOW, or AUTHORIZED through commit point or reservation | AP-U1 |
+| 11.9, 11.10 | All fields always | "Except as limited by criterion 12" | AR-B10 |
+| 12.1 | Create the task | Also set AWAITING_APPROVAL in the same transaction | AR-B1 |
+| 12.3 | Show Material Parameters | Redacted; refund amount, currency, and target ID shown | AP-U6 |
+| 12.4 | Routed role holder, not the Requester | Also task PENDING, request not blocked, current role holder | AR-B5, AR-C4 |
+| 12.5 | Reject non-routed submitters | APPROVER_NOT_ELIGIBLE | AP-U2 |
+| 12.9 | Task EXPIRED | Request EXPIRED as well | AR-B1 |
+| 12.16 | Invalidate | Also close the request DENIED | AR-B1 |
+| 13.1 | Recheck listed conditions and hard denials only | Full re-evaluation; proceed only on ALLOW or REQUIRE_APPROVAL with a valid Approval | AR-B4 |
+| 13.2 | "Still holds" the role | "Currently holds" the role | AR-C4 |
+| 13.4 | DENY with the failed check's code | Re-evaluation Record with all Findings; close under 31.10 with the Primary Reason Code | AR-C1 |
+| 13.10 | Approval Task creation failure | Approver no longer holds the role → APPROVAL_INVALIDATED (old content moved to 12.23) | AR-N10, AR-C4 |
+| 13.11 | Outcome event, EXECUTED or FAILED | Local commit sets EXECUTED with its evidence | AR-B3 |
+| 13.14 | "Committed before committed to start" | One serialization order | AP-E8 |
+| 14.1 | Execute each request at most once | At most one committed local effect per request ID | AP proposal A |
+| 14.2 | Consume in the operation that commits Execution | Consume inside the commit point or reservation | AR-B3 |
+| 14.3, 14.4 | DENY | DENY, attempt rejected, target request unchanged | AR-C1 |
+| 14.5 | "Already executing or executed" → ACTION_ALREADY_EXECUTED | Confirmed committed success only | AR-C3 |
+| 14.6 | Losers get ACTION_ALREADY_EXECUTED | ACTION_IN_PROGRESS, response only | AR-C3 |
+| 14.7 | Reject later decisions | With APPROVAL_TASK_NOT_PENDING | AP-U2 |
+| 15.1 | Audit event list | Adds Re-evaluation Records, reservations, hosted results, release or withhold, Quiescence checks; authoritative ledger | AP-U8 |
+| 15.3 | Actor from Trusted Context | Or the configured Operator identity | AR-C7 |
+| 16.4, 16.5 | Write before Execution starts; AUDIT_WRITE_FAILED | Insert inside the commit-point transaction; rollback; response-only code | AP proposal A |
+| 16.7 | Alert when the outcome event fails | Hosted result unwritable → stays DISPATCHED, treated as unknown | AR-B9 |
+| 18.3, 18.4 | Trigger on the returned code | Trigger on recorded Findings | AP-MON |
+| 18.6 | Started tool executions | Recorded attempts that began a commit point or reservation | AR-B3 |
+| 18.7 | Synthetic cost | Counts every committed reservation, including unknown outcomes | AP-HOST |
+| 18.8 | "WHEN an Agent produces a drafted response" | Only from recorded successful hosted operations | AR-C13 |
+| 19.2 | Bundle contents | Adds initial Decision, Re-evaluation Records, Findings, reservation and hosted results | AR-B11, AP-MON |
+| 23.5 | ALLOW | ALLOW with records in the same call | AP-U1 |
+| 23.6 | Record drafting | Drafting is a Hosted Model Operation | AR-C13 |
+| 23.7 | HR request DENY | HR request with no PROHIBITED field; Primary Reason Code | AP-MON |
+| 23.9 | "Return ALLOW and execute" | Commit point passes; EXECUTED; ALLOW Re-evaluation Record linked to the initial Decision | AR-B11 |
+| 23.15 | Repeated requests until threshold | Third DENY within 10 minutes → MON-REPEATED-DENIAL | AR-C11 |
+| 23.18 | Two separate accounts | Pre-provisioned synthetic accounts | AR-C9 |
+| 24.4 | No messages to any external system | No customer communication; external data only through hosted operations | AR-C8 |
+| 25.4 | Limitations list | Adds atomicity scope, hosted-call limits, unrecorded rejections, per-account separation of duties | AP-U8, AP-HOST, AR-N5 |
+| 27.13, 27.14 | Invalidate approvals | Also close requests DENIED, in the suspension transaction | AR-B7 |
+| 27.16 | "Committed to start before" | Ordered before under 13.14 | AP-E8 |
+| 28.4 | Passes Revalidation | Passes its Execution Commit Point, as a Local Governed Write | AR-B3 |
+| 29.9 to 29.13 | Enter, reject list, drain, export | Audit-gated entry, wider reject list, Quiescence, export after Quiescence, unknown outcomes marked | AR-C6, AP-U4 |
+| 29.16, 29.17 | Outcome confirmation | Quiescence; OUTCOME_UNKNOWN is not proof that the provider stopped | AP-U4 |
+| 29.19 to 29.21 | Operator inspection, exit, no automatic restart | Configured Operator identity; no automatic output release | AR-C7, AP-U5 |
+| 12.8 | REJECT → DENIED | Only an accepted REJECT; also sets the task REJECTED | AR-B5 |
+| 18.2 | Third DENY Decision | Counts DENY Decisions and DENY Re-evaluation Records | AP-MON |
+| 32.2 | Revalidate and consume in the reservation | Also inserts the intent record and sets DISPATCHED before sending | AP-HOST |
+| 30.9 | Reviewer or Administrator | Adds the assigned Security Owner within scope | AR-C5 |
+| 30.12 to 30.14 | Unblock or close | Return to previous status; DENIED or INVALIDATED with explicit codes; expiry moved to 30.16 | AR-C5 |
+
+New criteria: 6.8; 9.12; 10.12; 11.14, 11.15; 12.19 to 12.24; 13.15; 31.19 (initial DENY and INCOMPLETE states); 14.8, 14.9; 15.11 to 15.13; 16.11, 16.12; 18.27, 18.28; 19.7; 23.20 (the number previously held the moved AC-12 walkthrough); 24.10; 27.17 to 27.20; 29.22 to 29.25; 30.16, 30.17.
+
+New requirements: 31 (Execution Commit Point and Action Request Lifecycle), 32 (Hosted Model Operations), 33 (Reason-Code Precedence and Findings).
+
+New reason codes: ACTION_IN_PROGRESS, APPROVER_NOT_ELIGIBLE, APPROVAL_TASK_NOT_PENDING, APPROVAL_PARAMETERS_NOT_VISIBLE.
+
+### 12.7 Idempotent-intake correction (AP-IDEM)
+
+| Criterion | Previous wording (short) | Now |
+|---|---|---|
+| Glossary: Correlation ID | Links all Audit Events for one request | Trace identifier only; not unique; never used for deduplication |
+| Glossary: Reason Code, Response-Only Result | (n/a) | Add IDEMPOTENCY_KEY_CONFLICT and ENVIRONMENT_GENERATION_MISMATCH |
+| 9.11 | Validate issuer, expiry, requester, integration binding | Also check issuance in the current Environment Generation |
+| 10.2 | Required request fields | Add Idempotency Key and Environment Generation identifier |
+| 31.4 | Same-call rollback persists nothing; new request required | Persists neither request nor mapping; a resubmission with the same key counts as a first submission |
+| 31.16 | Status query by request ID | Also by scoped Idempotency Key (34.14) |
+| 31.17 | Query status after timeout; resubmit only if no success | Query by request ID or key; resubmit only with the same key and identical parameters |
+| 33.1 | Intake precedence | Adds ENVIRONMENT_GENERATION_MISMATCH, IDEMPOTENCY_KEY_CONFLICT, and matching-retry resolution before evaluation |
+| 33.3 | Attempt precedence | Adds ENVIRONMENT_GENERATION_MISMATCH |
+
+New criteria: 29.26; Requirement 34 (criteria 1 to 21). New proposed tests: TC-015 to TC-023 (section 9.5).
+
+## 13. Design handoff preferences (proposed design, not mandatory architecture)
+
+These preferences come from the final review (FIN-5). They are inputs for `design.md`, not requirements. `design.md` may choose differently if it states why and still meets the binding guarantees below.
+
+**Binding guarantees that any design must preserve (from the requirements):**
+
+- No stale execution: one serialization order between governance mutations and Execution Commit Points or Dispatch Reservations, established by explicit concurrency controls, not by the existence of a transaction alone (Requirements 13.14 and 13.15).
+- At most one committed local effect per request ID, single-use approvals, `ACTION_IN_PROGRESS` for concurrent ownership, and `ACTION_ALREADY_EXECUTED` only for confirmed success (Requirements 14 and 31).
+- The pre-execution audit record is inserted inside the Execution Commit Point transaction before the local effect (Requirement 16.4).
+- Hosted calls: at most one application-initiated dispatch attempt per request, no automatic redispatch, no hidden SDK or transport retries, and a recheck before output release (Requirement 32).
+- Fail closed when applicability can't be determined (Requirements 13.12 and 30.8).
+- Evidence exports are redacted JSON (Requirements 19.1, 19.4 and 29.13).
+
+**Proposed preferences:**
+
+1. **Synchronous checks with transactional coordination.** For the MVP, prefer running revalidation synchronously inside the Execution Commit Point transaction, which consumes the approval, inserts the pre-execution audit record, applies the local effect, and records `EXECUTED`. Prefer running policy-applicability evaluation and suspension-driven invalidation synchronously in the transaction that saves the rule or suspension, so no window exists in which a stale approval looks valid. A queued or asynchronous approach is not preferred for the MVP. If chosen, it must block affected executions until processing finishes.
+2. **Versioned, redacted JSON evidence export.** Prefer one JSON document per Evidence Bundle, with a top-level `schema_version` (for example `"evidence-bundle/1"`), the label "synthetic internal governance evidence record", and redaction applied before serialization. The Pre-Reset Evidence Export can be a JSON array or JSON Lines file of such bundles plus redacted audit events, with its own `schema_version`. The exact schema is a design decision.
+3. **No automatic upload and no public storage.** Exports are never uploaded automatically to any external service. They are never written to public, static, or web-served directories, including the web app's public or asset folders and anything served by the demo host. They are written only to an operator-specified local path outside the repository.
+4. **Concurrency controls must be shown, not assumed (Requirement 13.15).** `design.md` must name the mechanism, such as a per-request row lock or serializable isolation with retry, used by both governance mutations and the commit point. It must explain how a suspension or policy change that races an execution ends up strictly before or after it. A suspension that affects many requests may lock each affected request, or take a broader lock that the commit point also takes.
+5. **Provider client configuration (Requirement 32.5).** Turn off automatic retries in the provider SDK and HTTP client. Use one request timeout equal to the configured model timeout. Enable a retry only if the provider documents an idempotency key contract and the System uses it.
+6. **Keyed request digest (AR-N2).** Prefer an HMAC-style keyed digest for the Request Digest, and never export the key. Evidence exports should state that the digest cannot be recomputed from the redacted content.
+7. **Deterministic explanation templates (Requirement 11.14).** Keep one template per Primary Reason Code. AI-generated text, if any, is a separate labeled field.
+8. **Seeded configuration (AR-N6).** Thresholds, phrase lists, policy rules, demo accounts, and fixtures can be seeded from versioned configuration and applied by an audited Administrator action. Full administration editors aren't required.
+9. **Separation of duties is per authenticated account (AR-N5).** One person holding two accounts can't be detected without SSO, which is out of scope. The limitations view says so (Requirement 25.4).
+10. **Bundled criteria (AR-N8).** Criteria were split only where needed for clear testing. 13.1, 22.1, and 29.10 remain bundled lists and can be tested as one table-driven case each.
+11. **Idempotency enforcement (Requirement 34).**
+    - Use a database unique constraint on the scoped key, inserted in the same transaction as the request and any same-call effect. A pre-insert status check alone does not satisfy Requirement 34.4.
+    - Store the current Environment Generation in server state that is recreated on reset, and bind Requester Session References to it.
+    - The demo agent should generate keys as random UUIDs or ULIDs, store each key with its pending intent until the outcome is known, and never derive keys from Correlation IDs.
+
+## 14. Derived state transition tables (reference, not design)
+
+These tables are derived from the requirements so that reviewers and test authors can check them. The "Criteria" column cites the authoritative requirement criteria; where a table and a criterion differ, the criterion wins.
+
+### 14.1 Action Request transitions
+
+| # | From | Trigger and guard | To | Primary code | Criteria |
+|---|---|---|---|---|---|
+| T1 | (none) | Credential, schema, or identity failure; maintenance; storage unavailable | No request persisted | Response-Only Result or CALLER_IDENTITY_MISMATCH | 9.4, 9.5, 10.3, 10.12, 29.10 |
+| T1a | (none) | Old Environment Generation | No request persisted | ENVIRONMENT_GENERATION_MISMATCH | 34.19 |
+| T1b | (none) | Scoped key already mapped, but the digest differs | No new request; original unchanged | IDEMPOTENCY_KEY_CONFLICT | 34.5 |
+| T1c | (none) | Scoped key already mapped with the same digest | No new request; resolves to the original, whose status is unchanged | Original's status, per 34.7 to 34.12 | 34.6 |
+| T1d | (none) | Mapping existence can't be determined | No request persisted | Response-Only Result | 34.13 |
+| T2 | (none) | Context or Requester Session Reference missing or invalid; evaluation failed | INCOMPLETE | GOVERNANCE_CONTEXT_INCOMPLETE, POLICY_EVALUATION_FAILED | 10.4, 10.11, 11.8, 31.19 |
+| T3 | (none) | A deny rule matches | DENIED | First match in 33.1 | 11.3, 11.4, 33.1, 31.19 |
+| T4 | (none) | High-Impact Action | AWAITING_APPROVAL (task PENDING) | HUMAN_APPROVAL_REQUIRED | 12.1 |
+| T4a | (none) | Task creation fails | No request persisted | Response-Only Result | 12.23 |
+| T5 | (none) | ALLOW, local read or write, same call | EXECUTED | (none) | 31.3, 13.11 |
+| T5a | (none) | Same-call transient or storage rollback | No request persisted | Response-Only Result | 31.4 |
+| T5b | (none) | Same-call deterministic failure | FAILED | (outcome detail) | 31.5 |
+| T6 | (none) | ALLOW, hosted, same call | DISPATCHED | (none) | 32.1 |
+| T7 | AWAITING_APPROVAL | Accepted APPROVE | AUTHORIZED | (none) | 12.4, 12.24 |
+| T8 | AWAITING_APPROVAL | Accepted REJECT | DENIED | APPROVAL_NOT_GRANTED | 12.8 |
+| T9 | AWAITING_APPROVAL or BLOCKED | Task period passes (server time) | EXPIRED | APPROVAL_EXPIRED | 12.9, 30.16, 31.13 |
+| T10 | AWAITING_APPROVAL, AUTHORIZED or BLOCKED | Suspension, or Agent or Use Case leaves ACTIVE | DENIED | AGENT_NOT_ACTIVE, ACTION_CATEGORY_SUSPENDED, USE_CASE_NOT_ACTIVE | 27.13, 27.14, 27.17, 27.19 |
+| T11 | AWAITING_APPROVAL or AUTHORIZED | Applicable Policy Change | DENIED | APPROVAL_POLICY_CHANGED | 12.16 |
+| T12 | AWAITING_APPROVAL or AUTHORIZED | Required owner role reassigned | DENIED | APPROVAL_INVALIDATED | 12.22 |
+| T13 | AWAITING_APPROVAL or AUTHORIZED | Applicability can't be determined | BLOCKED_PENDING_REVIEW | POLICY_APPLICABILITY_UNKNOWN | 30.8, 13.12 |
+| T14 | BLOCKED | Complete clean re-evaluation; task or approval still valid | Previous status | (none) | 30.12 |
+| T15 | BLOCKED | Re-evaluation finds an applicable change | DENIED | APPROVAL_POLICY_CHANGED | 30.13 |
+| T16 | BLOCKED | Re-evaluation incomplete or undetermined | BLOCKED_PENDING_REVIEW | POLICY_APPLICABILITY_UNKNOWN | 30.15 |
+| T17 | BLOCKED | Authorized user invalidates | DENIED | APPROVAL_INVALIDATED | 30.9, 30.17 |
+| T17a | BLOCKED | Already invalidated when re-evaluation completes | DENIED | APPROVAL_INVALIDATED | 30.14 |
+| T18 | AUTHORIZED or BLOCKED | Approval validity passes | EXPIRED | APPROVAL_EXPIRED | 30.16, 31.13 |
+| T19 | AUTHORIZED | Local commit point commits | EXECUTED | (none) | 31.6, 13.11, 14.2 |
+| T19a | AUTHORIZED | Hosted reservation commits | DISPATCHED | (none) | 32.2 |
+| T20 | AUTHORIZED | Revalidation fails (rollback) | DENIED, or EXPIRED for approval expiry | First match in 33.3 | 13.4, 31.10 |
+| T21 | AUTHORIZED | Deterministic operation failure (rollback) | FAILED | (outcome detail) | 31.11 |
+| T22 | AUTHORIZED | Confirmed transient rollback, or the closing record of T20 or T21 can't be written | AUTHORIZED | Response-Only Result | 31.9, 31.12, 16.5 |
+| T22a | AUTHORIZED | Commit outcome unconfirmed | Whatever committed status is read; no further attempt until it is confirmed | (none) | 31.8 |
+| T23 | AUTHORIZED | Another attempt holds the boundary | Unchanged | ACTION_IN_PROGRESS | 14.6 |
+| T24 | EXECUTED | Repeat attempt | Unchanged | ACTION_ALREADY_EXECUTED; status only for reads | 14.5, 14.8, 14.9 |
+| T25 | Other terminal state | Any attempt | Unchanged | Recorded terminal code | 31.2, 33.3 |
+| T26 | DISPATCHED | Provider success recorded | RESULT_RECORDED | (none) | 32.6 |
+| T27 | DISPATCHED | Provider-reported error | FAILED | (outcome detail) | 32.6 |
+| T28 | DISPATCHED | Model timeout passes | OUTCOME_UNKNOWN (or DISPATCHED treated as unknown if unwritable) | (none) | 32.7, 32.8, 16.7 |
+| T29 | RESULT_RECORDED | Release recheck passes | EXECUTED | (none) | 32.10, 33.4 |
+| T30 | RESULT_RECORDED | Release recheck fails | OUTPUT_WITHHELD | First match in 33.4 | 32.10, 33.4 |
+| T31 | OUTCOME_UNKNOWN | Late result | OUTCOME_UNKNOWN, never released | (none) | 32.9 |
+| T32 | DISPATCHED or RESULT_RECORDED | Suspension or leaving ACTIVE | Unchanged; output withheld at recheck | (none) | 27.18 |
+
+Linked changes: entering any terminal state other than EXECUTED invalidates any unconsumed Approval or PENDING task (31.14). Expiry is time-derived (31.13). During maintenance only the operations in 29.22 run (T9, T18, T26 to T28).
+
+### 14.2 Approval Task transitions
+
+| From | Trigger | To | Criteria |
+|---|---|---|---|
+| PENDING | Accepted APPROVE | APPROVED | 12.4, 12.24 |
+| PENDING | Accepted REJECT | REJECTED | 12.4, 12.8 |
+| PENDING | Period passes | EXPIRED | 12.9, 31.13 |
+| PENDING | Policy change, owner change, suspension, lifecycle exit, re-evaluation, reviewer invalidation, request terminal | INVALIDATED | 12.16, 12.22, 27.13, 27.14, 30.13, 30.17, 31.14 |
+| Not PENDING | Any decision | Unchanged; rejected | 12.20, 14.7 |
+
+### 14.3 Approval transitions
+
+| From | Trigger | To | Criteria |
+|---|---|---|---|
+| APPROVED | Commit point or reservation commits | CONSUMED | 14.2, 31.6, 32.2 |
+| APPROVED | Validity passes | EXPIRED | 31.13, 31.10 |
+| APPROVED | Policy change, owner change, suspension, lifecycle exit, re-evaluation, reviewer invalidation, failed revalidation, deterministic failure, request terminal | INVALIDATED | 12.16, 12.22, 27.13, 27.14, 30.13, 30.17, 31.10, 31.11, 31.14 |
+| Terminal | Resume, maintenance exit, or any other trigger | Unchanged | 27.12, 29.21, 30.14 |
