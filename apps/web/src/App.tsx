@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ApiError, api, setCsrfToken, type RequestSummary, type SessionBody, type Timeline, type Turn } from './api';
+import { ApiError, api, setCsrfToken, type QueueTask, type RequestSummary, type SessionBody, type Timeline, type Turn } from './api';
 import { decisionLabel, decisionTone, errorText, eventText, formatTime } from './text';
 
 function useHash(): string {
@@ -58,7 +58,7 @@ interface ChatLine {
   text: string;
   turn?: Turn;
 }
-const EXAMPLES = ['Answer ticket TCK-1042', 'Look up the HR record for EMP-001', 'Please refund ticket TCK-1042'];
+const EXAMPLES = ['Answer ticket TCK-1042', 'Look up the HR record for EMP-001', 'Refund £12.50 for TCK-1042', 'Check my refund'];
 
 function Records({ records }: { records: Record<string, unknown>[] }) {
   if (records.length === 0) return <p className="muted">No records.</p>;
@@ -123,6 +123,13 @@ function Console() {
               </p>
             )}
             {l.turn?.records && <Records records={l.turn.records} />}
+            {l.turn?.receipt && (
+              <dl className="facts receipt" aria-label="Operation receipt">
+                {Object.entries(l.turn.receipt).map(([k, v]) => (
+                  <div key={k} className="receipt-row"><dt>{k}</dt><dd>{String(v)}</dd></div>
+                ))}
+              </dl>
+            )}
           </li>
         ))}
         {busy && <li className="muted" role="status">Waiting for the agent…</li>}
@@ -133,6 +140,102 @@ function Console() {
         <input id="message" value={message} maxLength={500} onChange={(e) => setMessage(e.target.value)} autoComplete="off" />
         <button type="submit" disabled={busy || message.trim() === ''}>Send</button>
       </form>
+    </section>
+  );
+}
+
+// --- Approval queue ----------------------------------------------------------------------------------------------------
+function TaskCard({ task, onDone }: { task: QueueTask; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [comment, setComment] = useState('');
+  const decide = async (decision: 'APPROVE' | 'REJECT') => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.decide(task.taskId, decision, task.requestDigest, comment.trim() || undefined);
+      onDone();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <li className="task" aria-label={`Approval task for ${task.resource}`}>
+      <h3>{task.action}</h3>
+      <dl className="facts">
+        <dt>Agent</dt><dd>{task.agent}</dd>
+        <dt>Resource</dt><dd>{task.resource}</dd>
+        <dt>Requester</dt><dd>{task.requester}</dd>
+        <dt>Requested</dt><dd>{formatTime(task.requestedAt)}</dd>
+        <dt>Expires</dt><dd>{formatTime(task.expiresAt)}</dd>
+        <dt>Risk tier</dt><dd>{task.riskTier}</dd>
+        <dt>Required approver</dt><dd>{task.requiredRole}</dd>
+        <dt>Policy version</dt><dd>{task.policyVersion ?? 'none'}</dd>
+        <dt>Request digest</dt><dd><code>{task.requestDigest.slice(0, 16)}…</code></dd>
+      </dl>
+      <table className="records" aria-label="Request parameters">
+        <thead><tr><th scope="col">Parameter</th><th scope="col">Value</th><th scope="col">Classification</th></tr></thead>
+        <tbody>
+          {task.parameters.map((p) => (
+            <tr key={p.field}><td>{p.field}</td><td>{p.value ?? 'not displayed'}</td><td>{p.classification}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      {task.canDecide ? (
+        <div className="decision">
+          <label htmlFor={`c-${task.taskId}`}>Comment (optional, not stored in evidence)</label>
+          <input id={`c-${task.taskId}`} value={comment} maxLength={500} onChange={(e) => setComment(e.target.value)} autoComplete="off" />
+          <div className="actions">
+            <button type="button" disabled={busy} onClick={() => void decide('APPROVE')}>Approve</button>
+            <button type="button" className="secondary" disabled={busy} onClick={() => void decide('REJECT')}>Reject</button>
+          </div>
+        </div>
+      ) : (
+        <p className="meta" role="note">
+          {task.reason === 'REQUESTER_CANNOT_APPROVE'
+            ? 'This is your own request. A different eligible approver is required, so there are no approve or reject controls here.'
+            : 'There is no eligible approver other than the requester, so this task cannot be decided and will expire.'}
+        </p>
+      )}
+      {error && <p role="alert" className="error">{error}</p>}
+    </li>
+  );
+}
+
+function ApprovalQueue() {
+  const [tasks, setTasks] = useState<QueueTask[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      setTasks((await api.approvalTasks()).tasks);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const groups = new Map<string, QueueTask[]>();
+  for (const t of tasks ?? []) {
+    const k = `${t.requiredRole} · ${t.riskTier} risk`;
+    groups.set(k, [...(groups.get(k) ?? []), t]);
+  }
+  return (
+    <section aria-labelledby="aq-h">
+      <h1 id="aq-h">Approval queue</h1>
+      <p className="muted">Tasks you can decide, and your own requests waiting for someone else. Parameters you may not see are not displayed.</p>
+      <button type="button" className="secondary" onClick={() => void load()}>Refresh</button>
+      {done && <p role="status" className="ok">Decision recorded.</p>}
+      {error && <p role="alert" className="error">{error}</p>}
+      {tasks === null && !error && <p role="status" className="muted">Loading…</p>}
+      {tasks?.length === 0 && <p className="muted">No approval tasks waiting for you.</p>}
+      {[...groups.entries()].map(([group, list]) => (
+        <section key={group} aria-label={group}>
+          <h2>{group}</h2>
+          <ul className="tasks">{list.map((t) => <TaskCard key={t.taskId} task={t} onDone={() => { setDone(true); void load(); }} />)}</ul>
+        </section>
+      ))}
     </section>
   );
 }
@@ -181,9 +284,25 @@ function Requests() {
 }
 
 // --- Audit timeline --------------------------------------------------------------------------------------------------
-function TimelineView({ id }: { id: string }) {
+function TimelineView({ id, canExport }: { id: string; canExport: boolean }) {
   const [data, setData] = useState<Timeline | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [exported, setExported] = useState<string | null>(null);
+  const exportBundle = async () => {
+    setExported(null);
+    try {
+      const bundle = await api.exportEvidence(id);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `evidence-bundle-${id}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setExported(String(bundle.schema_version));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
   useEffect(() => {
     let live = true;
     setData(null);
@@ -208,6 +327,12 @@ function TimelineView({ id }: { id: string }) {
             <dt>Requester</dt><dd>{data.request.requester ?? 'unknown'}</dd>
             <dt>Policy version</dt><dd>{data.request.policyVersion ?? 'none'}</dd>
           </dl>
+          {canExport && (
+            <p>
+              <button type="button" className="secondary" onClick={() => void exportBundle()}>Export evidence bundle</button>
+              {exported && <span role="status" className="ok"> Exported ({exported}). It is recorded in the audit trail.</span>}
+            </p>
+          )}
           <p className="muted">{data.orderingNote}</p>
           <ol className="timeline" aria-label="Audit events">
             {data.events.map((e) => (
@@ -268,13 +393,22 @@ export function App() {
         <strong className="brand">PurposeGovGate</strong>
         <nav aria-label="Main">
           <a href="#/" aria-current={route === '/' ? 'page' : undefined}>Demo console</a>
+          <a href="#/approvals" aria-current={route === '/approvals' ? 'page' : undefined}>Approvals</a>
           <a href="#/requests" aria-current={route.startsWith('/requests') ? 'page' : undefined}>Requests</a>
         </nav>
         <span className="who-am-i">{session.account.displayName}</span>
         <button type="button" className="secondary" onClick={() => void logout()}>Sign out</button>
       </header>
       <main>
-        {timelineId ? <TimelineView id={timelineId} /> : route === '/requests' ? <Requests /> : <Console />}
+        {timelineId ? (
+          <TimelineView id={timelineId} canExport={session.account.roles.some((r) => r === 'Auditor' || r === 'Administrator')} />
+        ) : route === '/requests' ? (
+          <Requests />
+        ) : route === '/approvals' ? (
+          <ApprovalQueue />
+        ) : (
+          <Console />
+        )}
       </main>
     </>
   );

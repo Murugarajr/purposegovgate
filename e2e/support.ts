@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Browser, type Page } from '@playwright/test';
+import pg from 'pg';
 
 export interface E2eSecrets {
   integrationKey: string;
   agentInboundKey: string;
   digestKey: string;
   sessionSecret: string;
+  handleSecret: string;
   passwords: Record<string, string>;
 }
 
@@ -23,3 +25,36 @@ export async function signIn(page: Page, username = 'demo-requester') {
 
 /** Strings that exist only as protected fixture values. */
 export const PROTECTED = ['PROHIBITED-MARKER', 'RESTRICTED-MARKER', 'alex.synthetic', 'sam.synthetic', 'robin.synthetic', 'kim.synthetic'];
+
+/** Counts rows in the e2e database only. It refuses any other database name, and reads credentials from the git-ignored .env. */
+export async function e2eCount(sqlText: string): Promise<number> {
+  const env: Record<string, string> = {};
+  for (const line of readFileSync(path.join(process.cwd(), '.env'), 'utf8').split('\n')) {
+    const m = /^([A-Z0-9_]+)=(.*)$/.exec(line);
+    if (m) env[m[1]!] = m[2]!;
+  }
+  const db = 'pgg_e2e';
+  const url = `postgres://pgg_owner:${encodeURIComponent(env.PGG_OWNER_PASSWORD!)}@127.0.0.1:${env.PGG_DB_PORT ?? '55432'}/${db}`;
+  if (!url.endsWith('/pgg_e2e')) throw new Error('e2e helpers only read the e2e database');
+  const c = new pg.Client({ connectionString: url });
+  await c.connect();
+  try {
+    await c.query('SET search_path TO pgg');
+    return Number((await c.query(sqlText)).rows[0].n);
+  } finally {
+    await c.end();
+  }
+}
+
+/** A second signed-in person in their own browser context, as a separate human would be. */
+export async function personAs(browser: Browser, username: string): Promise<Page> {
+  const ctx = await browser.newContext({ baseURL: 'http://localhost:4010' });
+  const page = await ctx.newPage();
+  await signIn(page, username);
+  return page;
+}
+
+export async function say(page: Page, message: string) {
+  await page.getByRole('textbox', { name: 'Message' }).fill(message);
+  await page.getByRole('button', { name: 'Send' }).click();
+}

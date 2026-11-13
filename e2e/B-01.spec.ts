@@ -1,10 +1,11 @@
 import { expect, test, type Response } from '@playwright/test';
+import { requesterHandle } from '../apps/server/src/security/handle';
 import { secrets, signIn } from './support';
 
 // B-01: nothing the browser can read holds an integration key, a Requester Session Reference, an agent key or a signing secret.
 test('B-01 browser credential exposure', async ({ page, context }) => {
   const s = secrets();
-  const forbidden = [s.integrationKey, s.agentInboundKey, s.sessionSecret, s.digestKey, ...Object.values(s.passwords)];
+  const forbidden = [s.integrationKey, s.agentInboundKey, s.sessionSecret, s.digestKey, s.handleSecret, ...Object.values(s.passwords)];
   const bodies: { url: string; text: string }[] = [];
   const requestHeaders: string[] = [];
   page.on('request', (r) => requestHeaders.push(JSON.stringify(r.headers())));
@@ -23,6 +24,13 @@ test('B-01 browser credential exposure', async ({ page, context }) => {
   await expect(page.getByText('DATASET_ACCESS_NOT_APPROVED')).toBeVisible();
   await page.getByRole('link', { name: 'Requests' }).click();
   await expect(page.getByRole('table', { name: 'Action requests' })).toBeVisible();
+
+  // The requester handle is correlation metadata on the server-to-agent hop. Compute the value this account's handle really has, and
+  // require that it appears nowhere the browser can see.
+  const generation = await page.evaluate(async () => (await (await fetch('/api/v1/session')).json()).environmentGeneration as string);
+  const handle = requesterHandle(s.handleSecret, { generation, integrationId: '00000000-0000-4000-8000-0000000000e1', accountId: '00000000-0000-4000-8000-0000000000a2' });
+  forbidden.push(handle);
+  expect(handle).toMatch(/^[0-9a-f]{64}$/);
 
   // 1. Session cookie flags (production shape: __Host- prefix, Secure, HttpOnly, SameSite=Strict, Path=/).
   const cookies = await context.cookies();
@@ -62,6 +70,7 @@ test('B-01 browser credential exposure', async ({ page, context }) => {
   const sent = requestHeaders.join('\n');
   for (const f of forbidden) expect(sent.includes(f)).toBe(false);
   expect(sent).not.toMatch(/x-pgg-requester-session/i);
+  expect(sent + bodies.map((b) => b.text).join('\n') + pageHtml).not.toMatch(/requester_handle/);
   expect(bodies.every((b) => !/\/gw\/v1\/|\/agent\/v1\//.test(b.url))).toBe(true);
 
   // 5. Security headers on the application shell.

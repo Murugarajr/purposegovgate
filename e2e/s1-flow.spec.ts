@@ -32,15 +32,15 @@ test.describe('S1 flow: allowed read, denied read, audit timeline', () => {
     const text = await page.locator('body').innerText();
     for (const marker of [...PROTECTED, 'Finance (synthetic)', 'EMP-001 ']) expect(text).not.toContain(marker);
 
-    // Refund is a later slice: the agent says so and sends nothing.
-    await page.getByRole('button', { name: 'Please refund ticket TCK-1042' }).click();
-    await expect(page.getByText('arrives in a later slice')).toBeVisible();
+    // A refund message without an amount and a ticket asks for them and sends nothing (the full refund flow is in s2-refund).
+    await page.getByRole('textbox', { name: 'Message' }).fill('Please refund ticket TCK-1042');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(page.getByText('I need the amount and the ticket')).toBeVisible();
 
-    // The request list shows both governed requests with text outcomes.
     // The newest requests come first. Earlier tests share this database, so assert on the top rows, not on a total.
     await page.getByRole('link', { name: 'Requests' }).click();
     const rows = page.getByRole('table', { name: 'Action requests' }).getByRole('row');
-    await expect(rows.nth(1)).toContainText('Denied'); // the HR lookup; the refund message made no gateway call
+    await expect(rows.nth(1)).toContainText('Denied'); // the HR lookup; the incomplete refund message made no gateway call
     await expect(rows.nth(2)).toContainText('Allowed and completed');
     await expect(rows.nth(1)).toContainText('hr_records_demo');
     await expect(rows.nth(2)).toContainText('support_tickets_demo');

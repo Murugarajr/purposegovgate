@@ -23,6 +23,24 @@ export interface Turn {
   outcome: string;
   action?: TurnAction;
   records?: Record<string, unknown>[];
+  receipt?: Record<string, unknown>;
+}
+export interface QueueTask {
+  taskId: string;
+  requestId: string;
+  agent: string;
+  action: string;
+  resource: string;
+  riskTier: string;
+  requester: string;
+  requestedAt: string;
+  expiresAt: string;
+  requiredRole: string;
+  policyVersion: string | null;
+  requestDigest: string;
+  parameters: { field: string; value: string | null; classification: string }[];
+  canDecide: boolean;
+  reason: 'REQUESTER_CANNOT_APPROVE' | 'NO_ELIGIBLE_APPROVER' | null;
 }
 export interface RequestSummary {
   id: string;
@@ -94,4 +112,12 @@ export const api = {
   chat: (message: string) => request<{ turn: Turn }>('POST', '/demo/chat', { message }),
   requests: () => request<{ requests: RequestSummary[] }>('GET', '/requests'),
   timeline: (id: string) => request<Timeline>('GET', `/requests/${encodeURIComponent(id)}/timeline`),
+  approvalTasks: () => request<{ tasks: QueueTask[] }>('GET', '/approval-tasks'),
+  decide: (taskId: string, decision: 'APPROVE' | 'REJECT', requestDigest: string, comment?: string) =>
+    request<{ decision: string; request_status: string }>('POST', `/approval-tasks/${encodeURIComponent(taskId)}/decision`, {
+      decision,
+      request_digest: requestDigest,
+      ...(comment ? { comment } : {}),
+    }),
+  exportEvidence: (id: string) => request<Record<string, unknown>>('POST', `/requests/${encodeURIComponent(id)}/export`, {}),
 };

@@ -30,6 +30,7 @@ const secrets = {
   agentInboundKey: rand(32),
   digestKey: rand(32),
   sessionSecret: rand(32),
+  handleSecret: rand(32),
   passwords: {} as Record<string, string>,
   origin: `http://localhost:${SERVER_PORT}`,
 };
@@ -62,6 +63,7 @@ const base = {
   AGENT_INBOUND_KEY: secrets.agentInboundKey,
   DIGEST_KEY: secrets.digestKey,
   SESSION_SECRET: secrets.sessionSecret,
+  REQUESTER_HANDLE_SECRET: secrets.handleSecret,
   PUBLIC_ORIGINS: secrets.origin,
   SERVER_PORT: String(SERVER_PORT),
   AGENT_PORT: String(AGENT_PORT),
