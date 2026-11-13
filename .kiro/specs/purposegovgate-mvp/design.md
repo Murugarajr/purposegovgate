@@ -487,16 +487,25 @@ The same T_release procedure serves the original call (when the provider answere
 2. Begin `withExecutionTx('release')`: take shared L1 and check `mode` and the generation. In MAINTENANCE, return ENVIRONMENT_RESET_IN_PROGRESS with no output (R29.10).
 3. Lock the request row (L2, wait with timeout).
 4. **Status gate.** Continue only if the status is RESULT_RECORDED or EXECUTED **and** a `model_outputs` row exists. Every other case returns status with **no output**: DISPATCHED, OUTCOME_UNKNOWN (including requests with an appended late result), FAILED, OUTPUT_WITHHELD, or a missing output. Nothing is fabricated or substituted (R32.9, R32.15).
-5. **Fresh recheck.** Apply the R33.4 conditions (AGENT_NOT_ACTIVE through POLICY_APPLICABILITY_UNKNOWN) against current state, and record a `REEVAL_RELEASE` Re-evaluation Record with all Findings. Undetermined applicability withholds the output.
+5. **Fresh recheck.** Apply the R33.4 conditions (AGENT_NOT_ACTIVE through TOOL_ACCESS_NOT_APPROVED) against current state, and record a `REEVAL_RELEASE` Re-evaluation Record with all Findings. The recheck has three possible results:
+   - **Passes:** no Hard Authorization Denial and applicability is determinable.
+   - **Confirmed denial:** at least one Hard Authorization Denial Finding is true. A confirmed denial always takes precedence over undetermined applicability.
+   - **Undetermined applicability:** no denial is confirmed, but Rule Applicability can't be evaluated safely (R33.4).
+
+   Infrastructure failures, Policy Engine exceptions and audit-write failures are **not** recheck results (R32.19). They abort the transaction before any status change (section 3.2.6).
 6. **Outcome:**
 
    | Status | Recheck | Result | Status after | Output in response |
    |---|---|---|---|---|
    | RESULT_RECORDED | Passes | Released | EXECUTED | Yes |
-   | RESULT_RECORDED | Fails | Withheld | OUTPUT_WITHHELD (terminal) | No (R32.10) |
+   | RESULT_RECORDED | Confirmed denial | Withheld permanently | OUTPUT_WITHHELD (terminal) | No (R32.10) |
+   | RESULT_RECORDED | Undetermined applicability | Withheld for this attempt only; `POLICY_APPLICABILITY_UNKNOWN`; finding recorded and routed for review | RESULT_RECORDED (unchanged, still pending release) | No (R33.4) |
    | EXECUTED | Passes | Released again | EXECUTED (unchanged) | Yes, the **same** stored bytes (R32.13) |
-   | EXECUTED | Fails (for example revocation or suspension since the last release) | Withheld for this attempt | EXECUTED (unchanged) | No (R32.13) |
+   | EXECUTED | Confirmed denial (for example revocation or suspension since the last release) | Withheld for this attempt | EXECUTED (unchanged) | No (R32.13) |
+   | EXECUTED | Undetermined applicability | Withheld for this attempt; `POLICY_APPLICABILITY_UNKNOWN` | EXECUTED (unchanged) | No (R33.4) |
+   | Either | Infrastructure failure, Policy Engine failure, or audit-write failure | Whole transaction rolled back; Response-Only Result | Unchanged | No (R32.16, R32.19) |
 
+   **Undetermined applicability: routing.** In a separate best-effort transaction (when the audit store is writable), the server records an `OUTPUT_RELEASE_REVIEW_NEEDED` audit event carrying the Finding. The Governance actions view lists these events for the Use Case's Security Owner and Administrators. No new request state and no release control exist. The next explicit Output Release Request performs the complete recheck again; nothing is released or redispatched automatically, and no manual bypass exists (R32.11, R32.14).
 7. **Evidence.** Insert an `OUTPUT_RELEASE_ATTEMPT` audit event in the same transaction, with the decision (RELEASED, WITHHELD or NOT_AVAILABLE), the primary code, the attempt ID and `output_sha256`, but never the output itself. Read the stored output inside the transaction.
 8. **Commit, then respond.** The response body is written only after the commit succeeds. If the commit fails or its outcome is uncertain, no output is returned, only a Response-Only Result (R32.16).
 9. **Headers.** Every response containing output, data records or an Operation Receipt carries `Cache-Control: no-store` and `Pragma: no-cache` (R32.18).
@@ -1124,11 +1133,11 @@ Checked by: H-01, H-02, H-09.
 
 ### Property 9: Same stored output on every authorized release
 
-Every successful Output Release Request for a request returns bytes equal to its stored `model_outputs` row. Every release attempt that reaches the server has a durably recorded decision before any output is returned. No release succeeds during maintenance or after a current authorization failure.
+Every successful Output Release Request for a request returns bytes equal to its stored `model_outputs` row. Every release attempt that reaches the server has a durably recorded decision before any output is returned. No release succeeds during maintenance or after a current authorization failure. Only a confirmed Hard Authorization Denial on the first release permanently withholds a result; indeterminate applicability withholds one attempt, and infrastructure or Policy Engine failure changes nothing.
 
-**Validates: Requirements 29.10, 32.13, 32.16, 32.18, 33.4**
+**Validates: Requirements 29.10, 32.10, 32.13, 32.16, 32.18, 32.19, 33.4**
 
-Checked by: H-05, H-06, H-07, H-08.
+Checked by: H-05, H-06, H-07, H-08, H-11, H-12, H-13, H-14.
 
 ### Property 10: Receipt replay without effect
 
@@ -1165,6 +1174,7 @@ Checked by: H-03, H-04.
 | Scoped, expiring, revocable MCP tokens; stdio server without database access | R22.2, R22.3, R17.1 |
 | Monitor processed-event table instead of a `seq` cursor | R15.8, R18.27 |
 | Risk-downgrade proposal bound to digest and base revision, with an approver different from the proposer | R7.6, R7.7 |
+| Release recheck with three distinct outcomes: confirmed denial (first release permanent, later per attempt), indeterminate applicability (per attempt, review routed), infrastructure failure (rollback, no change) | R32.10, R32.13, R32.19, R33.4 |
 
 ### 10.2 Deterministic tests
 
@@ -1226,6 +1236,10 @@ All of these run against a real PostgreSQL 16 in CI, using the fake model provid
 | H-07 | Release during maintenance (test 5) | `reset start`, then `/release` | ENVIRONMENT_RESET_IN_PROGRESS, no output; after `maintenance exit`, nothing is released until an explicit `/release` call | R29.10, R29.21, R32.11 |
 | H-08 | Release evidence (test 6) | Release attempts that are released, withheld, unavailable, unauthenticated, during maintenance, and with an injected audit-insert failure | Every attempt that reaches the server has an audit event when the store is writable. With the audit insert failing, no output is returned. No event claims client receipt. | R32.16, R32.17, R15.13 |
 | H-09 | Unknown outcome (test 7) | A hosted request becomes OUTCOME_UNKNOWN, then a late provider result arrives; the caller retries intake and calls `/release` | Intake retry: `outcome_unknown`, no dispatch. `/release`: status only, no output. The late result stays in `late_results`. Provider call count unchanged. | R32.8, R32.9, R32.15, R34.12 |
+| H-11 | First release, confirmed denial | The agent is suspended after RESULT_RECORDED; the first `/release` is called; the agent is then resumed; `/release` is called again | First call: OUTPUT_WITHHELD with AGENT_NOT_ACTIVE, no output. Second call after resume: still OUTPUT_WITHHELD, no output (permanent). | R32.10, R33.4 |
+| H-12 | Later release, denial affects one attempt | Release succeeds; the Permission is revoked; `/release`; the Permission is restored; `/release` | Revoked: withheld for that attempt, status stays EXECUTED. Restored: the same stored bytes (same SHA-256). | R32.13, R33.4 |
+| H-13 | Infrastructure failure at first release | Inject a lock timeout, a deadlock, a policy-engine exception and an audit-insert failure, one at a time, on the first `/release` | Response-Only Result each time; status stays RESULT_RECORDED; no output; no OUTPUT_WITHHELD; a later authorized release succeeds | R32.16, R32.19, C-06 handling |
+| H-14 | Undetermined applicability at release | Force applicability evaluation to be undeterminable on the first `/release`, then on a later one after the fault is cleared | First: `POLICY_APPLICABILITY_UNKNOWN`, no output, status stays RESULT_RECORDED, finding recorded and review event present (when audit writable). Later: complete recheck; output released. No provider call; no status change in between. With a confirmed denial present as well, the result is the confirmed denial (OUTPUT_WITHHELD). | R32.10, R33.4 |
 | H-10 | Dataset-read retry (test 8) | A completed `support_tickets_demo` read is retried with the same key, looked up by key, and retried through `/execute` | Status and outcome reference only, with no records, in every case; no release endpoint exists for reads | R14.8, R34.8 |
 | T-01 | MCP tokens | Expired, revoked, wrong-scope and deactivated-account tokens; logs inspected | All rejected; per-call role check enforced; no raw token in logs; `apps/mcp` dependency tree contains no database driver | R22.2, R22.3, R17.1 |
 | M-02 | Monitor and D5 ordering | Two concurrent transactions commit in the opposite order to their `seq` values | Both events are processed exactly once; no alert is missed or duplicated | R15.8, R18.10 |
@@ -1294,9 +1308,9 @@ Each item cites the exact criterion. Three requirement changes were applied, all
 No blocking contradiction was found. Three notes:
 
 - **Receipts come only from retries.** Lookups never return a receipt (R34.16). A caller that lost the response and wants the receipt must resubmit with the same key and parameters, which is the R34.7 path. This follows R34.7 and R34.16 as written.
-- **First-release and later-release withholding differ (inherent in R32.10 and R32.13; optional to change).**
-  - A failed recheck on the *first* release of a RESULT_RECORDED request makes it OUTPUT_WITHHELD, which is terminal, so the output stays unavailable even if authorization later returns (for example after a resume).
-  - A failed recheck on a *later* release of an EXECUTED request withholds only that attempt.
-
-  Both behaviors fail closed. If you want the first case to be per-attempt too, the smallest change is to amend R32.10 so that a failed first recheck leaves the request RESULT_RECORDED rather than OUTPUT_WITHHELD. The design doesn't make that change.
+- **Intentional asymmetry (approved; documented and tested).**
+  - A *confirmed* Hard Authorization Denial on the *first* release of a RESULT_RECORDED request makes it OUTPUT_WITHHELD, which is terminal, so that result stays withheld even if authorization later returns (R32.10). Test H-11.
+  - A denial on a *later* release of an EXECUTED request withholds only that attempt (R32.13). Test H-12.
+  - *Indeterminate* applicability withholds only the current attempt on either path, returns POLICY_APPLICABILITY_UNKNOWN, leaves the status unchanged, and routes the finding for review (R33.4). Test H-14. This resolves planning blocker B1 (option a, recorded as DES-B1).
+  - Infrastructure, Policy Engine and audit-write failures never change the committed result state (R32.19). Test H-13.
 - **Nothing has been executed.** All tests in section 10.2 are planned only. No code exists yet, so no runtime test has run.

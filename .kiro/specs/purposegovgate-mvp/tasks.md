@@ -10,13 +10,13 @@
 - **Test status:** every test named here is *planned*. No test has been executed, and none is marked passing.
 - **Test IDs:** design tests use their design §10.2 IDs. Tests added during planning are marked *(planning addition)*. The full mapping is in the Test Coverage Map at the end.
 - **Tests that need PostgreSQL** run against a local `postgres:16` container started by `docker compose up -d db`. CI uses a PostgreSQL service container. Deterministic tests always use the fake model provider. Live-model runs are optional manual demonstrations (task 4.8).
-- **Blocked work:** one item depends on an unresolved requirement distinction (Blocker B1). The affected branch in task 4.3 is marked **BLOCKED** and must not be implemented until you decide it.
+- **Open decisions:** only the license choice (D-LIC) remains open. It doesn't block S1 to S5. Planning blocker B1 was resolved (option a, DES-B1) and is folded into the requirements, design and tasks 18.2 and 18.3.
 
 ### Intentional behaviors carried into implementation
 
 1. **Status lookups versus retries.** Status lookups by request ID or idempotency key return permitted status metadata only. A matching retry of a committed local write may return the authorized, redacted Operation Receipt, with no second effect. _Requirements: 14.5, 34.7, 34.14 to 34.16, 34.22_
-2. **First release versus later release.** A *confirmed authorization failure* on the first release of a model result sets the request to OUTPUT_WITHHELD, which is terminal, so that result is withheld permanently. A denial on a *later* retrieval of an EXECUTED result withholds only that attempt; the status stays EXECUTED. _Requirements: 32.10, 32.13_
-3. **Infrastructure failure is not authorization denial.** Lock timeouts, deadlocks, serialization failures, statement timeouts, connection loss, audit-write failure, and policy-engine exceptions roll back the release transaction. They return a Response-Only Result and leave the status unchanged (RESULT_RECORDED or EXECUTED). They never set OUTPUT_WITHHELD. _Requirements: 16.5, 16.12, 32.16; Design: §3.2.6, §3.7_
+2. **First release versus later release.** A *confirmed Hard Authorization Denial* on the first release of a model result sets the request to OUTPUT_WITHHELD, which is terminal, so that result is withheld permanently. A denial on a *later* retrieval of an EXECUTED result withholds only that attempt; the status stays EXECUTED. *Indeterminate* applicability withholds only the current attempt on either path, returns POLICY_APPLICABILITY_UNKNOWN, keeps the result pending release (RESULT_RECORDED), and routes the finding for review. _Requirements: 32.10, 32.13, 33.4_
+3. **Infrastructure failure is not authorization denial.** Lock timeouts, deadlocks, serialization failures, statement timeouts, connection loss, audit-write failure, and policy-engine exceptions roll back the release transaction. They return a Response-Only Result and leave the status unchanged (RESULT_RECORDED or EXECUTED). They never set OUTPUT_WITHHELD. _Requirements: 16.5, 16.12, 32.16, 32.19; Design: §3.2.6, §3.7_
 
 ---
 
@@ -50,9 +50,9 @@ flowchart TD
     T14_2 & T14_4 & T14_5 --> T14_6[14.6 A-02] --> T15[15 governance UI] --> C3{{16 Checkpoint S3}}
   end
   subgraph S4[S4: hosted calls and release]
-    C3 --> T17[17 adapter + fake] --> T18_1[18.1 reservation/result] --> T18_2[18.2 release classifier<br/>B1 branch BLOCKED] --> T18_3[18.3 release endpoints]
+    C3 --> T17[17 adapter + fake] --> T18_1[18.1 reservation/result] --> T18_2[18.2 release classifier] --> T18_3[18.3 release endpoints]
     T18_3 --> T19_1[19.1 drafting] --> T19_2[19.2 outbox] & T20[20 optional live demo]
-    T19_2 --> C4{{21 Checkpoint S4<br/>requires B1 decision}}
+    T19_2 --> C4{{21 Checkpoint S4}}
   end
   subgraph S5[S5: monitoring, MCP, views]
     C4 --> T22_1[22.1 monitor] --> T22_2[22.2 monitoring UI]
@@ -526,18 +526,18 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Accept:** K-03, K-04, C-09, H-09 and the hosted cases of H-02 are implemented, plus draft-check unit cases for the phrase list.
     - _Requirements: 15.7, 16.7, 17.3, 18.8, 18.24 to 18.26, 18.28, 32.1 to 32.9, 34.12; Design: §6.1, §6.2_
   - [ ] 18.2 Distinguish confirmed authorization denial from infrastructure failure in T_release
-    - **Deliverable:** a typed release-outcome classifier used by T_release, with three outcome classes:
+    - **Deliverable:** a typed release-outcome classifier used by T_release. It has no new request state; it only chooses among existing statuses.
 
       | Outcome class | Condition | Effect |
       |---|---|---|
-      | Confirmed authorization denial | One of the R33.4 Hard Authorization Denial conditions AGENT_NOT_ACTIVE through TOOL_ACCESS_NOT_APPROVED evaluated as true against current state | First release: OUTPUT_WITHHELD (terminal). Later release: withheld for this attempt only; status stays EXECUTED. |
-      | Infrastructure failure | Any condition in design §3.2.6, an audit-write failure, or a policy-engine exception | Rollback; Response-Only Result; status unchanged; no output |
-      | Undetermined applicability | POLICY_APPLICABILITY_UNKNOWN at release | **BLOCKED.** See Blocker B1. Implement only a fail-closed placeholder that returns no output **and leaves status unchanged**, raising a `BLOCKED_DECISION_B1` marker in code and tests. Don't ship the S4 checkpoint with this unresolved. |
+      | Confirmed authorization denial | One of the R33.4 Hard Authorization Denial conditions AGENT_NOT_ACTIVE through TOOL_ACCESS_NOT_APPROVED is true against current state. It takes precedence over undetermined applicability. | First release (RESULT_RECORDED): OUTPUT_WITHHELD (terminal) with the primary code. Later release (EXECUTED): withheld for this attempt only; status stays EXECUTED. |
+      | Undetermined applicability | No denial is confirmed, but Rule Applicability can't be evaluated safely | Withheld for this attempt only on either path; return POLICY_APPLICABILITY_UNKNOWN; status unchanged (RESULT_RECORDED stays pending release); in a separate best-effort transaction (when the audit store is writable) record an `OUTPUT_RELEASE_REVIEW_NEEDED` audit event with the Finding for the Security Owner and Administrators. No output, no automatic release, no redispatch, no manual bypass. |
+      | Infrastructure failure | Any condition in design §3.2.6, an audit-write failure, or a policy-engine exception | Rollback; Response-Only Result; status unchanged; no output; never OUTPUT_WITHHELD |
 
     - **Dependencies:** 18.1
     - **Verify:** `npm test -w apps/server -- release.classifier` (planning addition)
-    - **Accept:** every §3.2.6 error class maps to "infrastructure failure"; only R33.4 hard-denial Findings map to "confirmed denial".
-    - _Requirements: 16.5, 16.12, 32.10, 32.13, 32.16, 33.4; Design: §3.2.6, §3.7_
+    - **Accept:** every §3.2.6 error class maps to "infrastructure failure"; only R33.4 hard-denial Findings map to "confirmed denial"; undetermined applicability maps to its own class; a case with both a confirmed denial and undetermined applicability maps to "confirmed denial".
+    - _Requirements: 16.5, 16.12, 32.10, 32.13, 32.16, 32.19, 33.4; Design: §3.2.6, §3.7_
   - [ ] 18.3 Output Release Request endpoints (T_release)
     - **Deliverable:**
       - `POST /gw/v1/actions/{id}/release`, plus `POST /api/v1/requests/{id}/release` for the Requester's own preview, following design §3.7: full authentication and scope; maintenance check; status gate; fresh recheck; durable Re-evaluation Record and release-attempt audit event before the response; output read inside the transaction and returned only after commit.
@@ -547,12 +547,13 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
       - No import path to the model adapter.
       - The asymmetry (behavior 2) documented in `docs/DEMO.md` and in the limitations text.
     - **Dependencies:** 18.2
-    - **Verify:** `npm run test:db -- H-05 H-06 H-08 S-03 H-11 H-12 H-13`
-    - **Accept:** H-05, H-06, H-08 and S-03 are implemented, plus *(planning additions)*:
-      - **H-11:** a confirmed authorization failure on the *first* release makes it OUTPUT_WITHHELD; a later resume and retrieval still return no output.
+    - **Verify:** `npm run test:db -- H-05 H-06 H-08 H-11 H-12 H-13 H-14 S-03`
+    - **Accept:** H-05, H-06, H-08, S-03 and the design tests H-11 to H-14 are implemented:
+      - **H-11:** a confirmed denial on the *first* release makes it OUTPUT_WITHHELD; a later resume and retrieval still return no output.
       - **H-12:** after a successful first release, revocation withholds one retrieval and the status stays EXECUTED; once authorization is restored, retrieval returns the same bytes.
       - **H-13:** an injected lock timeout, deadlock, audit-insert failure or policy-engine exception during the *first* release returns a Response-Only Result, leaves the status RESULT_RECORDED, and a later authorized release succeeds.
-    - _Requirements: 25.4, 29.10, 29.21, 32.10 to 32.18, 33.4; Design: §3.7, §6.3, §12.3_
+      - **H-14:** undetermined applicability returns POLICY_APPLICABILITY_UNKNOWN, withholds only that attempt, keeps RESULT_RECORDED, records and routes the finding, and a later complete recheck can release the output. No provider call occurs.
+    - _Requirements: 25.4, 29.10, 29.21, 32.10 to 32.19, 33.4; Design: §3.7, §6.3, §12.3_
 
 - [ ] 19. Drafting and outbox scenarios
   - [ ] 19.1 Agent drafting flow and draft preview
@@ -576,7 +577,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
   - _Requirements: 32.5; Design: §10.3_
 
 - [ ] 21. **Checkpoint S4: human review**
-  - Review: the drafting, release and outbox flows; tests H-01, H-05, H-06, H-08, H-09, H-11 to H-13, K-03, K-04, C-09 and S-03 implemented; **Blocker B1 decided and task 18.2's undetermined-applicability branch implemented accordingly** before approval.
+  - Review: the drafting, release and outbox flows; tests H-01, H-05, H-06, H-08, H-09, H-11 to H-14, K-03, K-04, C-09 and S-03 implemented.
   - Stop for your approval before S5.
 
 ---
@@ -732,40 +733,24 @@ Every design test (§10.2) and every planning-added test is mapped to the task t
 | Test | Task | Purpose |
 |---|---|---|
 | N-01 | 5.2 | Authentication failures |
-| H-11 | 18.3 | First-release confirmed denial is permanent |
-| H-12 | 18.3 | Later-release denial affects one attempt only |
-| H-13 | 18.3 | Infrastructure failure at first release isn't treated as a denial |
+| H-11 to H-14 | 18.3 | Now design tests: first-release confirmed denial is permanent; later-release denial affects one attempt; infrastructure failure isn't a denial; undetermined applicability withholds one attempt |
 | release.classifier | 18.2 | Release-outcome classification |
 | Lookup-no-receipt assertion | 11.3 | Behavior 1 |
 | db.roles, operator.seed, tx.helpers, logger.redaction, admission, export.contract | 2.1, 4.2, 6.1, 1.3, 27.1, 12.2 | Supporting checks |
 | s1-flow, s2-approval, s2-refund, s3-governance, s4-draft, s4-outbox, s5-monitoring, s5-views | 7.2, 10.2, 12.1, 15, 19.1, 19.2, 22.2, 24 | Slice end-to-end flows |
 | docs:check | 30 | Submission documentation |
 
-All 58 design tests are mapped. TC-001 to TC-031 in `docs/implementation-notes.md` are covered by these tests and the slice end-to-end flows.
+All 62 design tests are mapped. TC-001 to TC-031 in `docs/implementation-notes.md` are covered by these tests and the slice end-to-end flows.
 
 ---
 
 ### Blockers and decisions
 
-#### Blocker B1: undetermined applicability at the first output release (decide before task 18.2 is completed)
+#### Resolved: B1 (undetermined applicability at release)
 
-**Conflict.**
+Resolved with option (a) and recorded as DES-B1: a confirmed denial on first release permanently withholds the result; indeterminate applicability withholds only the current attempt, returns POLICY_APPLICABILITY_UNKNOWN, keeps the result pending release and routes the finding for review; infrastructure and policy-engine failures preserve the committed state. No new request state was added. See R32.10, R32.19, R33.4, design §3.7 and tests H-11 to H-14.
 
-- R33.4 says the release recheck "SHALL withhold the output when applicability cannot be determined".
-- R32.10 says that if the release recheck "fails", the request becomes OUTPUT_WITHHELD, which is terminal.
-- Design §3.7, step 5 and its outcome table, combine the two: undetermined applicability on the first release permanently withholds the result.
-
-That treats an *indeterminate* evaluation the same as a *confirmed* authorization denial, which you asked not to do. It is also inconsistent with execution-time handling, where undetermined applicability gives a recoverable BLOCKED_PENDING_REVIEW (R13.12, R30.8 to R30.15).
-
-**Already distinct (no conflict):** infrastructure failures (design §3.2.6, R16.5, R32.16) and policy-engine exceptions roll back as Response-Only Results and never set OUTPUT_WITHHELD. Task 18.2 implements that.
-
-**Smallest resolutions. Choose one; I haven't chosen.**
-
-- **(a) Per-attempt withhold.** Amend R32.10 to "…set it to OUTPUT_WITHHELD … if the recheck finds a confirmed Hard Authorization Denial", and amend R33.4 so that undetermined applicability withholds only that attempt and leaves the request RESULT_RECORDED. Later release attempts recheck again.
-- **(b) Recoverable block.** Undetermined applicability at release sets BLOCKED_PENDING_REVIEW (with the previous status RESULT_RECORDED), recoverable only by a complete re-evaluation, mirroring R30.12. This needs amendments to R32.10 and R33.4, plus a release case in R30.12.
-- **(c) Keep the literal reading.** Undetermined applicability on first release is terminal OUTPUT_WITHHELD. This contradicts your "don't conflate" instruction, so it would need your explicit confirmation.
-
-#### Decision D-LIC: license choice (needed before task 30)
+#### Decision D-LIC: license choice (needed before task 30; does not block S1 to S5)
 
 The submission requires a visible open-source license. I won't choose one on your behalf.
 

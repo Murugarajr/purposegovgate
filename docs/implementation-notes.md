@@ -743,6 +743,9 @@ The binding constraints are in Requirement 21. The label mapping itself is desig
 | `TC-029` (proposed) | Every release attempt | Audit evidence recorded before any output; no client-receipt claim | 32.16, 32.17 |
 | `TC-030` (proposed) | Unknown model outcome, retried and retrieved | No redispatch; no output | 32.8, 32.15, 34.12 |
 | `TC-031` (proposed) | Completed dataset read retried | Status only | 14.8, 34.8 |
+| `TC-032` (proposed) | Confirmed denial on first model-output release, then authorization restored | OUTPUT_WITHHELD stays permanent; no output | 32.10, 33.4 |
+| `TC-033` (proposed) | Undetermined applicability at release | POLICY_APPLICABILITY_UNKNOWN; one attempt withheld; status unchanged; finding routed; later complete recheck can release | 33.4 |
+| `TC-034` (proposed) | Lock timeout, deadlock, policy-engine or audit-write failure during release | Rollback; no output; status and stored output unchanged | 32.16, 32.19 |
 
 ## 10. Project delivery checklists
 
@@ -1011,6 +1014,7 @@ Review decisions:
 | DES-D1 Material Parameters clarification | Glossary (Material Parameters) |
 | DES-M1 Operation Receipt on retries | Glossary (Operation Receipt), 14.5, 34.7, 34.22 |
 | DES-M2 Repeatable stored-output release | Glossary (Output Release Request), 25.4, 32.11, 32.13 to 32.18, 34.12 |
+| DES-B1 Release recheck outcomes (planning blocker B1, option a) | 32.10, 32.19, 33.4; tests H-11 to H-14, TC-032 to TC-034 |
 | AP-IDEM Idempotent intake and environment generations | Glossary (Idempotency Key, Idempotency Scope, Idempotency Mapping, Environment Generation, Correlation ID, Reason Code, Response-Only Result), 9.11, 10.2, 29.26, 31.4, 31.16, 31.17, 33.1, 33.3, 34; tests TC-015 to TC-023 |
 
 ## 12. Change log and superseded criteria
@@ -1219,6 +1223,16 @@ New criteria: 29.26; Requirement 34 (criteria 1 to 21). New proposed tests: TC-0
 
 Ordinary completed dataset reads remain status-only on retry (14.8 and 34.8 are unchanged). No retrieval counter exists. Retrieval never reruns inference. New design tests H-03 to H-10 are listed in `design.md` section 10.2.
 
+### 12.10 Release recheck outcomes (DES-B1)
+
+| Item | Previous wording (short) | Now | Decision |
+|---|---|---|---|
+| 32.10 | A failed recheck sets OUTPUT_WITHHELD | Only a *confirmed Hard Authorization Denial* sets OUTPUT_WITHHELD; the recheck is the complete release recheck on every attempt | DES-B1 |
+| 33.4 | Withhold the output when applicability cannot be determined (range through POLICY_APPLICABILITY_UNKNOWN) | Range AGENT_NOT_ACTIVE through TOOL_ACCESS_NOT_APPROVED confirms a denial. If none is confirmed but applicability is undetermined: withhold that attempt only, return POLICY_APPLICABILITY_UNKNOWN, leave the status unchanged, and record and route the finding when the audit store is writable. Applies to 32.10 and 32.13. | DES-B1 |
+| 32.19 (new) | (n/a) | Infrastructure, Policy Engine and release-evidence failures roll back, return a Response-Only Result with no output, leave status and stored output unchanged, and never set OUTPUT_WITHHELD | DES-B1 |
+
+No new request state was added. Design section 3.7 and design tests H-11 to H-14 reflect the decision. Planning blocker B1 is closed.
+
 ## 13. Design handoff preferences (proposed design, not mandatory architecture)
 
 These preferences come from the final review (FIN-5). They are inputs for `design.md`, not requirements. `design.md` may choose differently if it states why and still meets the binding guarantees below.
@@ -1296,9 +1310,11 @@ These tables are derived from the requirements so that reviewers and test author
 | T27 | DISPATCHED | Provider-reported error | FAILED | (outcome detail) | 32.6 |
 | T28 | DISPATCHED | Model timeout passes | OUTCOME_UNKNOWN (or DISPATCHED treated as unknown if unwritable) | (none) | 32.7, 32.8, 16.7 |
 | T29 | RESULT_RECORDED | Release recheck passes | EXECUTED | (none) | 32.10, 33.4 |
-| T30 | RESULT_RECORDED | Release recheck fails | OUTPUT_WITHHELD | First match in 33.4 | 32.10, 33.4 |
+| T30 | RESULT_RECORDED | Release recheck confirms a Hard Authorization Denial | OUTPUT_WITHHELD | First match in 33.4 | 32.10, 33.4 |
+| T30c | RESULT_RECORDED or EXECUTED (hosted) | Release recheck: applicability undetermined, no denial confirmed | Unchanged; output withheld for this attempt; finding recorded and routed | POLICY_APPLICABILITY_UNKNOWN | 33.4 |
+| T30d | RESULT_RECORDED or EXECUTED (hosted) | Infrastructure, Policy Engine or release-evidence failure | Unchanged; rollback; no output | (Response-Only Result) | 32.16, 32.19 |
 | T30a | EXECUTED (hosted) | Output Release Request; fresh recheck passes | EXECUTED (same stored output returned) | (none) | 32.13, 32.14 |
-| T30b | EXECUTED (hosted) | Output Release Request; fresh recheck fails or maintenance | EXECUTED (output withheld for this attempt) | First match in 33.4, or ENVIRONMENT_RESET_IN_PROGRESS | 32.13, 29.10 |
+| T30b | EXECUTED (hosted) | Output Release Request; fresh recheck confirms a denial, or maintenance | EXECUTED (output withheld for this attempt) | First match in 33.4, or ENVIRONMENT_RESET_IN_PROGRESS | 32.13, 29.10 |
 | T31 | OUTCOME_UNKNOWN | Late result | OUTCOME_UNKNOWN, never released | (none) | 32.9, 32.15 |
 | T32 | DISPATCHED or RESULT_RECORDED | Suspension or leaving ACTIVE | Unchanged; output withheld at recheck | (none) | 27.18 |
 
