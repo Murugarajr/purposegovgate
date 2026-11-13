@@ -436,6 +436,8 @@ ALLOW requests for local reads and writes execute in the same `POST /actions` ca
 
 `GET /api/v1/governance/actions/{request_id}/status` returns the committed status, Primary Reason Code, and outcome reference (Requirement 31.16).
 
+Hosted output is retrieved through a separate, repeatable Output Release Request endpoint. It performs a fresh authorization recheck on every call and never invokes the model (Requirements 32.11 and 32.13 to 32.18). Status endpoints never return output or receipts. Matching write retries return the Operation Receipt (Requirements 34.7 and 34.22).
+
 `GET /api/v1/governance/actions/by-idempotency-key/{idempotency_key}/status` resolves the key only within the caller's own scope: current generation, authenticated integration, and authenticated requester account. Otherwise it returns the same not-found response whether or not the key exists elsewhere. It never returns governed data or model output (Requirements 34.14 to 34.16).
 
 After a timeout, the demo agent queries status by request ID or by its retained idempotency key. It resubmits only with the same key and identical parameters (Requirements 31.17 and 34.21).
@@ -733,6 +735,14 @@ The binding constraints are in Requirement 21. The label mapping itself is desig
 | `TC-021` (proposed) | A hosted model call has an unknown outcome and is retried with the same key | `OUTCOME_UNKNOWN` reported as uncertain; no second dispatch | 34.12, 32.4, 32.8 |
 | `TC-022` (proposed) | After a reset, a request, lookup, or session reference from the old generation | `ENVIRONMENT_GENERATION_MISMATCH`; nothing evaluated or executed | 34.19, 29.26, 9.11 |
 | `TC-023` (proposed) | Mapping storage is unavailable or its state uncertain at submission | Response-only rejection; no request, no effect | 34.13 |
+| `TC-024` (proposed) | Refund commits; matching retry repeated | Same redacted Operation Receipt; one fixture row | 34.7, 14.5 |
+| `TC-025` (proposed) | Matching write retry after the Permission is revoked | Status metadata only; no receipt | 34.22 |
+| `TC-026` (proposed) | Release response lost, then authorized retrieval | Same stored output; no new provider dispatch | 32.13, 32.14 |
+| `TC-027` (proposed) | Retrieval after revocation or suspension | Output withheld | 32.13, 33.4 |
+| `TC-028` (proposed) | Retrieval during maintenance | Blocked; no output | 29.10, 32.11 |
+| `TC-029` (proposed) | Every release attempt | Audit evidence recorded before any output; no client-receipt claim | 32.16, 32.17 |
+| `TC-030` (proposed) | Unknown model outcome, retried and retrieved | No redispatch; no output | 32.8, 32.15, 34.12 |
+| `TC-031` (proposed) | Completed dataset read retried | Status only | 14.8, 34.8 |
 
 ## 10. Project delivery checklists
 
@@ -998,6 +1008,9 @@ Review decisions:
 | AP-E8 Serialization order | 13.14, 13.15, 27.16 |
 | AP-HOST Hosted-call corrections | 32.1 to 32.12, 25.4 |
 | AP-MON Monitoring on Findings | 15.12, 18.3, 18.4, 18.27, 33.6, 33.7 |
+| DES-D1 Material Parameters clarification | Glossary (Material Parameters) |
+| DES-M1 Operation Receipt on retries | Glossary (Operation Receipt), 14.5, 34.7, 34.22 |
+| DES-M2 Repeatable stored-output release | Glossary (Output Release Request), 25.4, 32.11, 32.13 to 32.18, 34.12 |
 | AP-IDEM Idempotent intake and environment generations | Glossary (Idempotency Key, Idempotency Scope, Idempotency Mapping, Environment Generation, Correlation ID, Reason Code, Response-Only Result), 9.11, 10.2, 29.26, 31.4, 31.16, 31.17, 33.1, 33.3, 34; tests TC-015 to TC-023 |
 
 ## 12. Change log and superseded criteria
@@ -1185,6 +1198,27 @@ New reason codes: ACTION_IN_PROGRESS, APPROVER_NOT_ELIGIBLE, APPROVAL_TASK_NOT_P
 
 New criteria: 29.26; Requirement 34 (criteria 1 to 21). New proposed tests: TC-015 to TC-023 (section 9.5).
 
+### 12.8 Design-review clarification (DES-D1)
+
+| Item | Previous wording (short) | Now | Reason |
+|---|---|---|---|
+| Glossary: Material Parameters | "… environment, Trusted Context, and action-specific values …" | Immutable business parameters plus the stable, resolved authorization context (authenticated integration and Requester account). Raw credentials, tokens, Requester Session References, client timestamps, Correlation IDs, the Idempotency Key, and retry-variant transport metadata are excluded from the Request Digest, but are still authenticated and validated on every submission. | Design found that including session references or timestamps in the digest would make a retry after a session refresh conflict, contradicting Requirement 34.2 and TC-019. No acceptance criterion changed. |
+
+### 12.9 Design-review decisions on retry content (DES-M1, DES-M2)
+
+| Item | Previous wording (short) | Now | Decision |
+|---|---|---|---|
+| Glossary | (n/a) | Adds "Operation Receipt" (minimal redacted record: request ID, outcome reference, operation type, completion timestamp, completion status, optional authorized synthetic target ID) and "Output Release Request" | DES-M1, DES-M2 |
+| 14.5 | ACTION_ALREADY_EXECUTED with outcome reference | Adds the Operation Receipt for writes, subject to 34.22 | DES-M1 |
+| 34.7 | Recorded status and outcome reference | Adds the redacted Operation Receipt recorded at commit, subject to 34.22 | DES-M1 |
+| 34.22 (new) | (n/a) | If no longer authorized, return only permitted status metadata; no receipt; never repeat the effect | DES-M1 |
+| 32.11 | Release in the original call or on explicit retrieval | Through an Output Release Request within scope; repeated release allowed under 32.13; never automatic | DES-M2 |
+| 32.13 to 32.18 (new) | (n/a) | Repeatable stored-output release with a fresh recheck; never invokes the provider; no output for DISPATCHED, unknown, failed or withheld requests; durable evidence before returning output; no client-receipt claim; `Cache-Control: no-store` | DES-M2 |
+| 34.12 | DISPATCHED, RESULT_RECORDED, OUTCOME_UNKNOWN | Hosted intake retries return status only for DISPATCHED, RESULT_RECORDED, EXECUTED, or OUTCOME_UNKNOWN; output only through an Output Release Request | DES-M2 |
+| 25.4 | Limitations list | Adds: delivered output, receipts or data can't be recalled; a recorded release doesn't prove client receipt | DES-M2 |
+
+Ordinary completed dataset reads remain status-only on retry (14.8 and 34.8 are unchanged). No retrieval counter exists. Retrieval never reruns inference. New design tests H-03 to H-10 are listed in `design.md` section 10.2.
+
 ## 13. Design handoff preferences (proposed design, not mandatory architecture)
 
 These preferences come from the final review (FIN-5). They are inputs for `design.md`, not requirements. `design.md` may choose differently if it states why and still meets the binding guarantees below.
@@ -1263,7 +1297,9 @@ These tables are derived from the requirements so that reviewers and test author
 | T28 | DISPATCHED | Model timeout passes | OUTCOME_UNKNOWN (or DISPATCHED treated as unknown if unwritable) | (none) | 32.7, 32.8, 16.7 |
 | T29 | RESULT_RECORDED | Release recheck passes | EXECUTED | (none) | 32.10, 33.4 |
 | T30 | RESULT_RECORDED | Release recheck fails | OUTPUT_WITHHELD | First match in 33.4 | 32.10, 33.4 |
-| T31 | OUTCOME_UNKNOWN | Late result | OUTCOME_UNKNOWN, never released | (none) | 32.9 |
+| T30a | EXECUTED (hosted) | Output Release Request; fresh recheck passes | EXECUTED (same stored output returned) | (none) | 32.13, 32.14 |
+| T30b | EXECUTED (hosted) | Output Release Request; fresh recheck fails or maintenance | EXECUTED (output withheld for this attempt) | First match in 33.4, or ENVIRONMENT_RESET_IN_PROGRESS | 32.13, 29.10 |
+| T31 | OUTCOME_UNKNOWN | Late result | OUTCOME_UNKNOWN, never released | (none) | 32.9, 32.15 |
 | T32 | DISPATCHED or RESULT_RECORDED | Suspension or leaving ACTIVE | Unchanged; output withheld at recheck | (none) | 27.18 |
 
 Linked changes: entering any terminal state other than EXECUTED invalidates any unconsumed Approval or PENDING task (31.14). Expiry is time-derived (31.13). During maintenance only the operations in 29.22 run (T9, T18, T26 to T28).
