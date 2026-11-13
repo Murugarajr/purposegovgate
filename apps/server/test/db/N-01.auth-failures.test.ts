@@ -54,9 +54,11 @@ describe('N-01 gateway authentication', () => {
     expect(s.statusCode).toBe(401);
   });
 
-  it('the integration key is stored only as a hash', async () => {
-    const rows = await h.owner<{ key_hash: string }>('select key_hash from integrations');
-    expect(rows.every((x) => x.key_hash === hashKey(h.secrets.integrationKey))).toBe(true);
+  it('integration keys are stored only as SHA-256 hashes, never as the key itself', async () => {
+    const rows = await h.owner<{ id: string; key_hash: string }>('select id, key_hash from integrations');
+    expect(rows.every((x) => /^[0-9a-f]{64}$/.test(x.key_hash))).toBe(true); // every integration, including any added by other tests
+    const seeded = rows.find((x) => x.id === IDS.integration)!;
+    expect(seeded.key_hash).toBe(hashKey(h.secrets.integrationKey));
     expect(JSON.stringify(rows)).not.toContain(h.secrets.integrationKey);
   });
 });

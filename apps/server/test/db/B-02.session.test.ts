@@ -49,7 +49,7 @@ describe('B-02 session cookie attributes', () => {
   it('the production configuration loader refuses insecure cookies or non-HTTPS origins', async () => {
     const { loadConfig } = await import('../../src/config/env');
     const env = {
-      NODE_ENV: 'production', AGENT_INBOUND_KEY: 'a'.repeat(32), DIGEST_KEY: 'b'.repeat(32), SESSION_SECRET: 'c'.repeat(32),
+      NODE_ENV: 'production', AGENT_INBOUND_KEY: 'a'.repeat(32), DIGEST_KEY: 'b'.repeat(32), SESSION_SECRET: 'c'.repeat(32), REQUESTER_HANDLE_SECRET: 'd'.repeat(32),
       PGG_APP_PASSWORD: 'x', PUBLIC_ORIGINS: 'http://example.test',
     };
     expect(() => loadConfig(env)).toThrow(/HTTPS/);
@@ -209,6 +209,47 @@ describe('demo chat relay never exposes the Requester Session Reference to the b
       expect(res.body).not.toContain(seen[0]!.body.requester_session_reference);
       expect(res.body).not.toContain(h.secrets.agentInboundKey);
       expect(res.body).not.toContain(h.secrets.integrationKey);
+    } finally {
+      await h.close();
+    }
+  });
+});
+
+describe('requester handle on the internal hop (S2, task 12.1)', () => {
+  it('is derived server-side from generation, integration and account, differs per account, survives a refreshed session, and never reaches the browser', async () => {
+    const { requesterHandle } = await import('../../src/security/handle');
+    const relayed: { handle: string; ref: string }[] = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      relayed.push({ handle: body.requester_handle, ref: body.requester_session_reference });
+      // A misbehaving agent that echoes everything it was given: the server must still not pass it on.
+      return new Response(JSON.stringify({ reply: 'ok', echo: { requester_handle: body.requester_handle, handle: body.requester_handle }, requester_handle: body.requester_handle }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const h = await startHarness({ fetchImpl });
+    try {
+      const chat = async (username: string) => {
+        const { cookie, body } = await login(h, username);
+        const res = await h.app.inject({ method: 'POST', url: '/api/v1/demo/chat', headers: { origin: ORIGIN, ...json, cookie, 'x-csrf-token': body.csrfToken }, payload: JSON.stringify({ message: 'hi' }) });
+        expect(res.statusCode).toBe(200);
+        return res.body;
+      };
+      const body1 = await chat('demo-requester');
+      const body2 = await chat('demo-requester'); // a refreshed session: a new login, a new reference
+      const bodyAdmin = await chat('demo-admin');
+      const acct = async (u: string) => (await h.owner<{ id: string }>('select id from accounts where username = $1', [u]))[0]!.id;
+      const expected = (id: string) => requesterHandle(h.secrets.handleSecret, { generation: h.generation, integrationId: '00000000-0000-4000-8000-0000000000e1', accountId: id });
+
+      expect(relayed[0]!.handle).toBe(expected(await acct('demo-requester')));
+      expect(relayed[1]!.handle).toBe(relayed[0]!.handle); // same account, same handle, even though the reference changed
+      expect(relayed[1]!.ref).not.toBe(relayed[0]!.ref);
+      expect(relayed[2]!.handle).toBe(expected(await acct('demo-admin')));
+      expect(relayed[2]!.handle).not.toBe(relayed[0]!.handle);
+      for (const text of [body1, body2, bodyAdmin]) {
+        for (const secret of relayed.flatMap((r) => [r.handle, r.ref])) expect(text).not.toContain(secret);
+        expect(text).not.toMatch(/requester_handle|"handle"/);
+      }
+      expect(h.logs.join('\n')).not.toContain(relayed[0]!.handle);
+      expect(JSON.stringify(h.config)).not.toContain(relayed[0]!.handle);
     } finally {
       await h.close();
     }

@@ -6,6 +6,8 @@ const expectations = {
   'lint-fixtures/apps/agent/src/bad-imports-kysely.ts': 'no-restricted-imports',
   'lint-fixtures/apps/server/src/release/bad-imports-model.ts': 'no-restricted-imports',
   'lint-fixtures/apps/server/src/bad-session-lock.ts': 'no-restricted-syntax',
+  'lint-fixtures/apps/server/src/bad-imports-test-faults.ts': 'no-restricted-imports',
+  'lint-fixtures/apps/agent/src/bad-imports-test-faults.ts': 'no-restricted-imports',
 };
 
 const eslint = new ESLint({ ignore: false });

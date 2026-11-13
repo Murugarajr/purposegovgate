@@ -2,6 +2,9 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 const SESSION_ADVISORY = /pg_(try_)?advisory_(lock|unlock)/;
+// Test-only code (fault injection, child-process helpers) must never reach a production artifact. Any production source file that
+// imports from a test directory is an error, and so is a relative import that climbs into one.
+const TEST_ONLY = { group: ['**/test/**', '**/test', '**/*.test', '**/faults', '**/fixtures/test-*'], message: 'Production code must not import test-only code (fault injection and helpers live under test/).' };
 
 export default tseslint.config(
   {
@@ -58,6 +61,7 @@ export default tseslint.config(
               group: ['pg', 'pg/*', 'kysely', 'kysely/*', '**/apps/server/**'],
               message: 'apps/mcp and apps/agent must not import a database driver or server internals.',
             },
+            TEST_ONLY,
           ],
         },
       ],
@@ -75,9 +79,17 @@ export default tseslint.config(
               group: ['**/model', '**/model/*', '**/model/**'],
               message: 'The release module must not import the model adapter.',
             },
+            TEST_ONLY,
           ],
         },
       ],
     },
+  },
+  // Rule 4: no production source imports test-only code. (Blocks 2 and 3 above carry the same pattern for their own files, because a
+  // later block replaces an earlier one for the same rule.)
+  {
+    files: ['**/apps/*/src/**/*.{ts,tsx}', '**/packages/*/src/**/*.ts'],
+    ignores: ['**/apps/agent/src/**', '**/apps/mcp/src/**', '**/apps/server/src/release/**'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [TEST_ONLY] }] },
   },
 );

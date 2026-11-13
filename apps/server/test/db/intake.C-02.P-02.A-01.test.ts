@@ -57,11 +57,9 @@ describe('integration flows: allowed read and denials', () => {
   });
 
   it('an unpermitted tool gives TOOL_ACCESS_NOT_APPROVED and nothing executes', async () => {
+    // The refund tool holds a Permission since S2, so a registered tool without one is used here.
     const r = await h.post(
-      h.body({
-        action_type: 'TOOL_INVOCATION', resource_type: 'TOOL', resource_id: IDS.refundTool, operation: 'FINANCIAL',
-        requested_fields: [], params: { amount_minor: '1250', currency: 'GBP', target_id: 'TCK-1042' },
-      }),
+      h.body({ action_type: 'TOOL_INVOCATION', resource_type: 'TOOL', resource_id: IDS.draftTool, operation: 'WRITE', requested_fields: [], params: { note: 'x' } }),
       { ref },
     );
     expect(r.json).toMatchObject({ decision: 'DENY', status: 'DENIED', primary_reason_code: 'TOOL_ACCESS_NOT_APPROVED' });

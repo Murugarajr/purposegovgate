@@ -35,6 +35,7 @@ export default async function setup() {
     agentInboundKey: rand(32),
     digestKey: rand(32),
     sessionSecret: rand(32),
+    handleSecret: rand(32),
     passwords: {} as Record<string, string>,
   };
   const documentText = readFileSync(path.join(REPO_ROOT, 'config', 'governance.seed.json'), 'utf8');

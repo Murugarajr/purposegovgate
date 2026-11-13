@@ -16,6 +16,7 @@ export const IDS = {
   kbDataset: '00000000-0000-4000-8000-0000000000f2',
   hrDataset: '00000000-0000-4000-8000-0000000000f3',
   refundTool: '00000000-0000-4000-8000-000000000101',
+  draftTool: '00000000-0000-4000-8000-000000000102', // registered and linked, but holds no Permission
   agent: '00000000-0000-4000-8000-0000000000d1',
   integration: '00000000-0000-4000-8000-0000000000e1',
 } as const;
@@ -31,6 +32,7 @@ interface TestSecrets {
   agentInboundKey: string;
   digestKey: string;
   sessionSecret: string;
+  handleSecret: string;
   passwords: Record<string, string>;
   generation: string;
 }
@@ -56,7 +58,11 @@ export interface PostOpts {
   headers?: Record<string, string>;
 }
 
-export async function startHarness(extra: Partial<AppDeps> = {}, configOverrides: Partial<AppConfig> = {}): Promise<Harness> {
+export async function startHarness(
+  extra: Partial<AppDeps> = {},
+  configOverrides: Partial<AppConfig> = {},
+  opts: { makeDb?: (url: string) => Db } = {},
+): Promise<Harness> {
   loadClusterEnv();
   assertTestDatabaseName(process.env.PGG_DB_NAME ?? '');
   const secrets = JSON.parse(readFileSync(TEST_ENV_FILE, 'utf8')) as TestSecrets;
@@ -68,12 +74,13 @@ export async function startHarness(extra: Partial<AppDeps> = {}, configOverrides
       AGENT_INBOUND_KEY: secrets.agentInboundKey,
       DIGEST_KEY: secrets.digestKey,
       SESSION_SECRET: secrets.sessionSecret,
+      REQUESTER_HANDLE_SECRET: secrets.handleSecret,
       PUBLIC_ORIGINS: 'http://localhost:4000',
     },
     configOverrides,
   );
   if (!config.databaseUrl.endsWith(`/${TEST_DB_NAME}`)) throw new Error('harness is not pointed at the test database');
-  const db = createDb(config.databaseUrl, { max: 30 });
+  const db = opts.makeDb ? opts.makeDb(config.databaseUrl) : createDb(config.databaseUrl, { max: 30 });
   const logs: string[] = [];
   const logStream = { write: (s: string) => void logs.push(String(s)) } as unknown as NodeJS.WritableStream;
   const app = await buildServer({ config, db, logStream, ...extra });
