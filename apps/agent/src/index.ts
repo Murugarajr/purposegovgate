@@ -5,7 +5,10 @@ import { buildAgent } from './server';
 
 const need = (name: string, min = 1): string => {
   const v = process.env[name];
-  if (!v || v.length < min) throw new Error(`${name} is required`);
+  if (!v || v.length < min) {
+    console.error(`agent cannot start: ${name} is required (at least ${min} characters). See .env.example, or run \`npm run gen:secrets\`.`);
+    process.exit(1);
+  }
   return v;
 };
 

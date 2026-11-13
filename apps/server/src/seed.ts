@@ -52,7 +52,9 @@ export async function seedEnvironment(operatorDb: Db, input: SeedInput): Promise
   const hashes = new Map<string, string>();
   for (const a of cfg.accounts) {
     const pw = input.passwords[a.username];
-    if (!pw || pw.length < 12) throw new SeedError(`password for ${a.username} is missing or shorter than 12 characters`);
+    if (!pw || pw.length < 12) {
+      throw new SeedError(`${passwordVarName(a.username)} is missing or shorter than 12 characters (password for ${a.username})`);
+    }
     hashes.set(a.username, await hashPassword(pw));
   }
 

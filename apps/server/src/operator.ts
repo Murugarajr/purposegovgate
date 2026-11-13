@@ -28,7 +28,14 @@ async function main(): Promise<number> {
     const v = process.env[passwordVarName(a.username)];
     if (v) passwords[a.username] = v;
   }
-  const db = createDb(dbUrl('pgg_operator', process.env.PGG_DB_NAME ?? 'pgg_dev'), { max: 2 });
+  let url: string;
+  try {
+    url = dbUrl('pgg_operator', process.env.PGG_DB_NAME ?? 'pgg_dev'); // the operator credential only, never the app or owner one
+  } catch (err) {
+    console.error(`seed refused: ${(err as Error).message}`);
+    return 1;
+  }
+  const db = createDb(url, { max: 2 });
   try {
     const { generation } = await seedEnvironment(db, {
       documentText,
