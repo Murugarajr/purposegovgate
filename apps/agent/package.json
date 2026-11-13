@@ -1,0 +1,14 @@
+{
+  "name": "@pgg/agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@pgg/core": "*",
+    "fastify": "^5.12.8"
+  }
+}
