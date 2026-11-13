@@ -76,6 +76,10 @@ export interface RecordResult {
  */
 export async function recordAuditModificationRejected(db: Db, attempt: RejectedAttempt, transactionKind: string): Promise<RecordResult> {
   try {
+    // Attribution: an internal attempt has no authenticated human actor, so it is recorded as the application itself. No user
+    // identity is ever guessed or filled in. A future path that lets a user originate a modification attempt (R16.1 says the
+    // System offers none) must pass that user's TRUSTED, authenticated identity (never one taken from request input) into this
+    // function, and the event must then name that actor. Until then, `application` is the only truthful value.
     await insertAudit(db, {
       actorId: 'application',
       actorType: 'SYSTEM',
