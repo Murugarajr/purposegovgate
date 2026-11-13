@@ -120,6 +120,7 @@ export async function loadRegistrySnapshot(
         environment: r.scope_environment,
       },
       effect: (r.enforcement as { effect: 'REQUIRE_APPROVAL' | 'DENY' }).effect,
+      approverRole: (r.enforcement as { approver_role?: 'BUSINESS_OWNER' | 'DATA_OWNER' | 'SECURITY_OWNER' | 'LEGAL_OWNER' }).approver_role,
     })),
   };
   return { snapshot, integration: integration ? { id: integration.id, agentId: integration.agent_id } : null };

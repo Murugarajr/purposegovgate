@@ -41,6 +41,16 @@ export const LoginBodySchema = z.strictObject({
   password: z.string().min(1).max(256),
 });
 
+/** POST /api/v1/approval-tasks/{id}/decision. The approver is never named in the body: it comes from the session (R12.7). */
+export const ApprovalDecisionBodySchema = z.strictObject({
+  decision: z.enum(['APPROVE', 'REJECT']),
+  request_digest: z.string().regex(/^[0-9a-f]{64}$/, 'must be the 64-character digest shown with the task'),
+  comment: z.string().max(500).optional(),
+});
+
+/** POST /gw/v1/actions/{id}/execute. No business parameters are accepted at execution time. approval_id is only ever checked. */
+export const ExecuteBodySchema = z.strictObject({ approval_id: z.uuid().optional() });
+
 export const DemoChatBodySchema = z.strictObject({ message: z.string().min(1).max(500) });
 
 /** Turn the Zod issues into field-level errors that never echo submitted values (R10.3). */

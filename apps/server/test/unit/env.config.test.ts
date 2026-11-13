@@ -17,6 +17,7 @@ const base: NodeJS.ProcessEnv = {
   AGENT_INBOUND_KEY: 'a'.repeat(40),
   DIGEST_KEY: 'd'.repeat(40),
   SESSION_SECRET: 's'.repeat(40),
+  REQUESTER_HANDLE_SECRET: 'h'.repeat(40),
   PUBLIC_ORIGINS: 'http://localhost:4000',
 };
 
@@ -59,11 +60,11 @@ describe('env.config: separate credentials per database role', () => {
 });
 
 describe('env.config: required secrets fail clearly', () => {
-  it.each(['AGENT_INBOUND_KEY', 'DIGEST_KEY', 'SESSION_SECRET'])('missing %s stops startup and names the variable', (name) => {
+  it.each(['AGENT_INBOUND_KEY', 'DIGEST_KEY', 'SESSION_SECRET', 'REQUESTER_HANDLE_SECRET'])('missing %s stops startup and names the variable', (name) => {
     expect(() => loadConfig({ ...base, [name]: undefined })).toThrow(new RegExp(name));
   });
 
-  it.each(['AGENT_INBOUND_KEY', 'DIGEST_KEY', 'SESSION_SECRET'])('a short %s is rejected without echoing the value', (name) => {
+  it.each(['AGENT_INBOUND_KEY', 'DIGEST_KEY', 'SESSION_SECRET', 'REQUESTER_HANDLE_SECRET'])('a short %s is rejected without echoing the value', (name) => {
     const short = 'too-short-value';
     let message = '';
     try {

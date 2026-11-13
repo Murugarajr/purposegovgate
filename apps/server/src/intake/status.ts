@@ -66,14 +66,25 @@ export async function describeRequest(q: Db, requestId: string): Promise<Request
  */
 export function statusBody(d: RequestDescription, replay: boolean): Record<string, unknown> {
   const completed = d.status === 'EXECUTED';
+  const write = d.actionClass === 'LOCAL_WRITE';
+  let explanation: string;
+  if (completed) {
+    explanation = write
+      ? 'Allowed and completed. The redacted receipt is returned only on an authenticated matching retry, never by a status lookup.'
+      : 'Allowed under configured policy. The completed result is not delivered again; submit a new governed request to read it again.';
+  } else if (d.status === 'AWAITING_APPROVAL') {
+    explanation = explain('HUMAN_APPROVAL_REQUIRED');
+  } else if (d.status === 'AUTHORIZED') {
+    explanation = 'Approved by the accountable owner. It runs only when the agent calls execute.';
+  } else {
+    explanation = explain(d.primaryReasonCode, { resourceName: d.resourceName ?? undefined }, 'agent');
+  }
   return {
     request_id: d.requestId,
     decision: d.decision,
     status: d.status,
     primary_reason_code: d.primaryReasonCode,
-    explanation: completed
-      ? 'Allowed under configured policy. The completed result is not delivered again; submit a new governed request to read it again.'
-      : explain(d.primaryReasonCode, { resourceName: d.resourceName ?? undefined }, 'agent'),
+    explanation,
     policy_version: d.policyVersion,
     audit_event_id: d.auditEventId,
     outcome_reference: d.outcomeReference,

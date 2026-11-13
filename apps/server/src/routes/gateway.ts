@@ -1,9 +1,10 @@
-import { ActionRequestBodySchema, fieldErrors } from '@pgg/core';
+import { ActionRequestBodySchema, ExecuteBodySchema, fieldErrors } from '@pgg/core';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { authenticateIntegration, type IntegrationIdentity } from '../auth/auth';
 import { bestEffortAudit } from '../audit/audit';
 import type { AppConfig } from '../config/env';
 import type { Db } from '../db/pool';
+import { runExecute, type ExecuteDeps } from '../execute/execute';
 import { runIntake, type IntakeDeps, type IntakeResult } from '../intake/intake';
 import { lookupStatus } from '../intake/status';
 
@@ -17,7 +18,7 @@ const REQUESTER_HEADER = 'x-pgg-requester-session';
 
 const header = (v: string | string[] | undefined): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
 
-function sendResult(reply: FastifyReply, result: IntakeResult) {
+function sendResult(reply: FastifyReply, result: IntakeResult | Awaited<ReturnType<typeof runExecute>>) {
   if (result.kind === 'response-only') {
     if (result.retryAfter) reply.header('Retry-After', String(result.retryAfter));
     return reply.code(result.httpStatus).send(result.body);
@@ -29,7 +30,7 @@ function sendResult(reply: FastifyReply, result: IntakeResult) {
  * Gateway routes (/gw/v1). They accept only the integration credential and a Requester Session Reference. A human session
  * cookie never authenticates here (R1.6, R8.10, R9.5). Every response is `no-store` (R32.18).
  */
-export async function gatewayRoutes(app: FastifyInstance, opts: { db: Db; config: AppConfig; intake: IntakeDeps }) {
+export async function gatewayRoutes(app: FastifyInstance, opts: { db: Db; config: AppConfig; intake: IntakeDeps; execute: ExecuteDeps }) {
   const { db } = opts;
 
   app.addHook('onRequest', async (req, reply) => {
@@ -70,6 +71,20 @@ export async function gatewayRoutes(app: FastifyInstance, opts: { db: Db; config
       integration,
       requesterRef: header(req.headers[REQUESTER_HEADER]),
       body: parsed.data,
+    });
+    if (result.kind === 'response-only' && result.audit) await bestEffortAudit(db, result.audit);
+    return sendResult(reply, result);
+  });
+
+  app.post<{ Params: { id: string } }>('/actions/:id/execute', async (req, reply) => {
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return reply.code(404).send({ error: 'not_found' });
+    const parsed = ExecuteBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: 'validation_error', details: fieldErrors(parsed.error) }); // no business parameters are accepted here
+    const result = await runExecute(opts.execute, {
+      integration: req.integration!,
+      requesterRef: header(req.headers[REQUESTER_HEADER]),
+      requestId: req.params.id,
+      approvalId: parsed.data.approval_id,
     });
     if (result.kind === 'response-only' && result.audit) await bestEffortAudit(db, result.audit);
     return sendResult(reply, result);

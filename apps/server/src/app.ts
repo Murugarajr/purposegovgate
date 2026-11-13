@@ -10,7 +10,7 @@ import { createLogger } from './logger';
 import { gatewayRoutes } from './routes/gateway';
 import { humanRoutes } from './routes/human';
 
-export interface AppDeps extends Pick<IntakeDeps, 'evaluate' | 'readFixture'> {
+export interface AppDeps extends Pick<IntakeDeps, 'evaluate' | 'readFixture' | 'recheckMs'> {
   config: AppConfig;
   db: Db;
   /** Tests capture operational logs here to prove nothing sensitive is logged. */
@@ -57,8 +57,9 @@ export async function buildServer(deps: AppDeps): Promise<FastifyInstance> {
 
   app.get('/healthz', async () => ({ ok: true }));
 
-  const intake: IntakeDeps = { db, config, evaluate: deps.evaluate, readFixture: deps.readFixture };
-  await app.register(gatewayRoutes, { prefix: '/gw/v1', db, config, intake });
+  const intake: IntakeDeps = { db, config, evaluate: deps.evaluate, readFixture: deps.readFixture, recheckMs: deps.recheckMs };
+  const execute = { db, config, evaluate: deps.evaluate, recheckMs: deps.recheckMs };
+  await app.register(gatewayRoutes, { prefix: '/gw/v1', db, config, intake, execute });
   await app.register(humanRoutes, { prefix: '/api/v1', db, config, fetchImpl: deps.fetchImpl ?? fetch });
 
   // The built single-page app, when present. It contains no secrets (R17.1).

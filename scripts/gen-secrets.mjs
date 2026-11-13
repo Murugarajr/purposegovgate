@@ -16,6 +16,7 @@ const generators = {
   AGENT_INBOUND_KEY: () => `pgg_inb_${b64(32)}`,
   DIGEST_KEY: () => randomBytes(32).toString('hex'),
   SESSION_SECRET: () => randomBytes(32).toString('hex'),
+  REQUESTER_HANDLE_SECRET: () => randomBytes(32).toString('hex'),
 };
 const out = readFileSync('.env.example', 'utf8')
   .split('\n')

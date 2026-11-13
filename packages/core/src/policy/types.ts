@@ -65,6 +65,8 @@ export interface PolicyRuleRow {
   revision: number;
   scope: RuleScope;
   effect: 'REQUIRE_APPROVAL' | 'DENY';
+  /** The Accountable Owner role that must approve (REQUIRE_APPROVAL rules). Absent means the default, BUSINESS_OWNER. */
+  approverRole?: 'BUSINESS_OWNER' | 'DATA_OWNER' | 'SECURITY_OWNER' | 'LEGAL_OWNER';
 }
 
 /** Everything the pure engine may look at. Built by the server after the governance lock was taken. */

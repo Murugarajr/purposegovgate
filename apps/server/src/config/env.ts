@@ -9,6 +9,8 @@ export interface AppConfig {
   digestKey: string;
   digestKeyId: string;
   sessionSecret: string;
+  /** Keys the requester handle on the server-to-agent hop. Server only; never an integration credential. */
+  handleSecret: string;
   databaseUrl: string;
   /** Production-style cookies: __Host- prefix, Secure. Only local development may turn this off (design 2.5). */
   secureCookies: boolean;
@@ -38,6 +40,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     digestKey: need(env, 'DIGEST_KEY', 32),
     digestKeyId: DIGEST_KEY_ID,
     sessionSecret: need(env, 'SESSION_SECRET', 32),
+    handleSecret: need(env, 'REQUESTER_HANDLE_SECRET', 32),
     databaseUrl: env.DATABASE_URL ?? dbUrl('pgg_app', env.PGG_DB_NAME ?? 'pgg_dev', env),
     secureCookies,
     cookieName: secureCookies ? '__Host-pgg_session' : 'pgg_session',

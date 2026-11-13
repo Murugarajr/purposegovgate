@@ -1,8 +1,14 @@
-import { DemoChatBodySchema, LoginBodySchema, fieldErrors, redactSecrets } from '@pgg/core';
+import { ApprovalDecisionBodySchema, DemoChatBodySchema, LoginBodySchema, fieldErrors, redactSecrets } from '@pgg/core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { sql } from 'kysely';
+import { decideApproval, listApprovalTasks } from '../approvals/approvals';
+import { AuditWriteError } from '../audit/audit';
+import { EXPORT_ROLES, exportEvidence } from '../export/evidence';
+import { bestEffortAudit } from '../audit/audit';
+import { requesterHandle } from '../security/handle';
 import {
   SESSION_ABSOLUTE_HOURS,
+  authenticateIntegration,
   createSession,
   deleteSession,
   deleteSessionByCookie,
@@ -36,6 +42,12 @@ const VIEW_FINDINGS_ROLES = new Set(['Administrator', 'Auditor', 'Reviewer']);
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const LOGIN_WINDOW_MS = 5 * 60_000;
 const LOGIN_MAX_FAILURES = 10;
+/** Defense in depth: the requester handle is correlation metadata and must never reach the browser, even if the agent echoed it. */
+function stripHandle(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(stripHandle);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'requester_handle' && k !== 'handle').map(([k, x]) => [k, stripHandle(x)]));
+  return v;
+}
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface HumanRouteDeps {
@@ -56,6 +68,9 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
   app.addHook('onRequest', async (req, reply) => {
     reply.header('Cache-Control', 'no-store');
     if (!MUTATING.has(req.method)) return;
+    // An integration credential (no session cookie) at the decision endpoint is an Agent principal. The handler refuses and
+    // records it (R12.5), so the Origin check, which protects cookie sessions, must not hide it behind a generic 403.
+    if (req.headers.authorization && !req.cookies?.[config.cookieName] && /\/approval-tasks\/[^/]+\/decision$/.test(req.url.split('?')[0]!)) return;
     const origin = req.headers.origin;
     if (!origin || !config.publicOrigins.includes(origin)) {
       return reply.code(403).send({ error: 'origin_not_allowed' });
@@ -171,14 +186,68 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
           message: parsed.data.message,
           requester_session_reference: requesterRef,
           environment_generation: sys.environment_generation,
+          // Correlation only (never authorization). It stays on this internal hop and is not part of any digest.
+          requester_handle: requesterHandle(config.handleSecret, { generation: sys.environment_generation, integrationId: integration.id, accountId: s.account.id }),
         }),
         signal: AbortSignal.timeout(20_000),
       });
       const turn = (await res.json()) as unknown;
       if (!res.ok) return reply.code(502).send({ error: 'agent_error' });
-      return reply.code(200).send({ turn: redactSecrets(turn) });
+      return reply.code(200).send({ turn: stripHandle(redactSecrets(turn)) });
     } catch {
       return reply.code(502).send({ error: 'agent_unreachable' });
+    }
+  });
+
+  // --- approval queue and decisions (S2) -----------------------------------------------------------------------------
+  app.get('/approval-tasks', async (req, reply) => {
+    const s = await requireSession(req, reply, { csrf: false });
+    if (!s) return;
+    return reply.code(200).send({ tasks: await listApprovalTasks(db, s.account) });
+  });
+
+  app.post<{ Params: { id: string } }>('/approval-tasks/:id/decision', async (req, reply) => {
+    const session = await loadSession(db, config.sessionSecret, req.cookies[config.cookieName]);
+    if (!session) {
+      // R12.5: an Agent principal can never approve. A valid integration credential here is recognised and refused, and recorded.
+      const agent = await authenticateIntegration(db, req.headers.authorization);
+      if (agent) {
+        await bestEffortAudit(db, {
+          actorId: agent.agentId, actorType: 'AGENT', action: 'APPROVAL_DECISION_REJECTED', resourceType: 'APPROVAL_TASK', resourceId: req.params.id,
+          reasonCode: 'APPROVER_NOT_ELIGIBLE', payload: { reason: 'agent principal' },
+        });
+        return reply.code(403).send({ error: 'APPROVER_NOT_ELIGIBLE' });
+      }
+      return reply.code(401).send({ error: 'unauthenticated' });
+    }
+    const token = req.headers['x-csrf-token'];
+    if (typeof token !== 'string' || !safeEqual(token, session.csrfSecret)) return reply.code(403).send({ error: 'csrf_token_invalid' });
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: 'not_found' });
+    const parsed = ApprovalDecisionBodySchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'validation_error', details: fieldErrors(parsed.error) });
+    const result = await decideApproval(
+      { db, config },
+      { actor: session.account, taskId: req.params.id, decision: parsed.data.decision, requestDigestHex: parsed.data.request_digest, hasComment: !!parsed.data.comment },
+    );
+    if (result.retryAfter) reply.header('Retry-After', String(result.retryAfter));
+    return reply.code(result.httpStatus).send(result.body);
+  });
+
+  // --- per-request evidence export (R19) -----------------------------------------------------------------------------------
+  app.post<{ Params: { id: string } }>('/requests/:id/export', async (req, reply) => {
+    const s = await requireSession(req, reply, { csrf: true });
+    if (!s) return;
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: 'not_found' });
+    if (!s.account.roles.some((r) => EXPORT_ROLES.has(r))) {
+      await bestEffortAudit(db, { actorId: s.account.id, actorType: 'USER', action: 'EVIDENCE_EXPORT_REJECTED', resourceType: 'ACTION_REQUEST', resourceId: req.params.id, requestId: req.params.id, payload: { reason: 'role' } });
+      return reply.code(403).send({ error: 'export_forbidden' });
+    }
+    try {
+      const out = await exportEvidence(db, req.params.id, { id: s.account.id, displayName: s.account.displayName, roles: s.account.roles });
+      return reply.code(out.httpStatus).header('Content-Disposition', 'attachment; filename="evidence-bundle.json"').send(out.body);
+    } catch (err) {
+      if (err instanceof AuditWriteError) return reply.code(503).send({ error: 'AUDIT_WRITE_FAILED' }); // no audit record, no bundle
+      throw err;
     }
   });
 

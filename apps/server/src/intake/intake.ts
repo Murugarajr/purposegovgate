@@ -23,7 +23,10 @@ import { AuditWriteError, insertAudit, type AuditInput } from '../audit/audit';
 import type { AppConfig } from '../config/env';
 import { classifyDbError, DeterministicOperationError, NotImplementedInSliceError } from '../db/errors';
 import type { Db } from '../db/pool';
+import { confirmCommit, intakeAttemptCommitted } from '../db/reconcile';
 import { withExecutionTx, type Trx } from '../db/tx';
+import { createApprovalTask, type OwnerRole } from '../approvals/approvals';
+import { RecheckFailure, executedWriteRetryBody } from '../execute/receipt';
 import { readFixture as defaultReadFixture, type FixtureReader } from './fixtures';
 import { loadRegistrySnapshot } from './snapshot';
 import { describeRequest, statusBody } from './status';
@@ -35,6 +38,8 @@ export interface IntakeDeps {
   evaluate?: typeof defaultEvaluate;
   /** Injectable so tests can simulate a deterministic local operation failure (R31.5). */
   readFixture?: FixtureReader;
+  /** Pause before the single bounded re-check after an uncertain commit (design 3.6). Tests shorten it. */
+  recheckMs?: number;
 }
 
 export interface IntakeInput {
@@ -96,6 +101,8 @@ const rejectWith = (
 export async function runIntake(deps: IntakeDeps, input: IntakeInput): Promise<IntakeResult> {
   const ids = { requestId: uuidv7(), attemptId: uuidv7() };
   const stage: Stage = { current: 'lock' };
+  const settle = (err: unknown, st: Stage): Promise<IntakeResult> | IntakeResult =>
+    classifyDbError(err).kind === 'CONNECTION_LOST' ? reconcileIntake(deps, ids.attemptId) : mapIntakeError(input, err, st);
   try {
     return await withExecutionTx(deps.db, 'intake', (trx) => intakeTx(deps, trx, input, ids, stage, undefined));
   } catch (err) {
@@ -105,17 +112,36 @@ export async function runIntake(deps: IntakeDeps, input: IntakeInput): Promise<I
         const failedStage: Stage = { current: 'lock' };
         return await withExecutionTx(deps.db, 'intake', (trx) => intakeTx(deps, trx, input, ids, failedStage, err.message));
       } catch (err2) {
-        return mapIntakeError(input, err2, stage);
+        return settle(err2, stage);
       }
     }
-    return mapIntakeError(input, err, stage);
+    return settle(err, stage);
   }
 }
 
+/**
+ * After a connection failure the commit may or may not have happened (R31.8, design 3.6). A missing attempt row right after the
+ * failure is not proof of rollback, so: look the attempt up on another connection, re-check once after a bounded wait, and if it
+ * was committed return the committed state (status only: a lost read result is never re-sent). Otherwise report the outcome as
+ * unconfirmed. Nothing is ever repeated here, and success is never reported without finding the durable attempt row.
+ */
+async function reconcileIntake(deps: IntakeDeps, attemptId: string): Promise<IntakeResult> {
+  const outcome = await confirmCommit(intakeAttemptCommitted(deps.db, attemptId), { recheckMs: deps.recheckMs });
+  if (outcome === 'COMMITTED') {
+    const row = await deps.db.selectFrom('action_requests').select('id').where('intake_attempt_id', '=', attemptId).executeTakeFirst();
+    const d = row ? await describeRequest(deps.db, row.id) : null;
+    if (d) return { kind: 'business', httpStatus: 200, body: statusBody(d, true) };
+  }
+  return {
+    kind: 'response-only', httpStatus: 504, code: 'outcome_unconfirmed',
+    body: { error: 'outcome_unconfirmed', explanation: 'The outcome could not be confirmed. Query the request status by request ID or idempotency key before any further attempt.' },
+  };
+}
 function mapIntakeError(input: IntakeInput, err: unknown, stage: Stage): ResponseOnly {
   if (err instanceof AuditWriteError) {
     return rejectWith(input, null, 503, 'AUDIT_WRITE_FAILED'); // R16.5: nothing was executed
   }
+  if (err instanceof RecheckFailure) return transient('POLICY_EVALUATION_FAILED');
   if (err instanceof NotImplementedInSliceError) {
     return {
       kind: 'response-only',
@@ -244,6 +270,15 @@ async function intakeTx(
       }
       const d = await describeRequest(trx, m.request_id);
       if (!d) throw new Error('mapped request is missing');
+      if (d.status === 'EXECUTED' && d.actionClass === 'LOCAL_WRITE') {
+        // R34.7 and R34.22: the redacted Operation Receipt, only after a fresh authorization recheck. No second effect.
+        const orig = await trx.selectFrom('action_requests').selectAll().where('id', '=', m.request_id).executeTakeFirstOrThrow();
+        const body = await executedWriteRetryBody(trx, {
+          request: { id: orig.id, integration_id: orig.integration_id, correlation_id: orig.correlation_id, environment_generation: generation, material_params: orig.material_params as MaterialParams },
+          evaluate: deps.evaluate, actorId: integration.agentId, now, via: 'matching-retry',
+        });
+        return { kind: 'business', httpStatus: 200, body };
+      }
       return { kind: 'business', httpStatus: 200, body: statusBody(d, true) }; // R34.6: resolve to the original, no re-evaluation
     }
   }
@@ -276,7 +311,7 @@ async function intakeTx(
       primary = ev.primaryCode;
       if (decision === 'DENY') status = 'DENIED';
       else if (decision === 'UNKNOWN_OR_INCOMPLETE') status = 'INCOMPLETE';
-      else if (decision === 'REQUIRE_APPROVAL') throw new NotImplementedInSliceError('Human approval');
+      else if (decision === 'REQUIRE_APPROVAL') status = 'AWAITING_APPROVAL';
       else if (b.action_type !== 'DATA_ACCESS') throw new NotImplementedInSliceError('Tool execution');
       else status = forceFailure ? 'FAILED' : 'EXECUTED';
     }
@@ -373,6 +408,18 @@ async function intakeTx(
     replay: false,
   };
 
+  if (decision === 'REQUIRE_APPROVAL') {
+    // R12.1, R12.2: one PENDING task, bound to this request and digest, routed to the named owner for the role the Policy assigns.
+    const applicable = new Set((ev?.applicableRuleSet ?? []).map((r) => r.ruleId));
+    const role: OwnerRole = snapshot.rules.filter((r) => applicable.has(r.ruleId) && r.effect === 'REQUIRE_APPROVAL' && r.approverRole)
+      .map((r) => r.approverRole!)[0] ?? 'BUSINESS_OWNER';
+    const task = await createApprovalTask(trx, { requestId: ids.requestId, useCaseId: snapshot.agent!.useCaseId, role, digest, now });
+    await insertAudit(trx, {
+      ...common, actorId: 'policy-engine', actorType: 'SYSTEM', action: 'APPROVAL_TASK_CREATED', resourceType: 'APPROVAL_TASK', resourceId: task.taskId,
+      decision, policyVersion, payload: { required_role: role, expires_at: task.expiresAt.toISOString() },
+    });
+    body.next_action = 'AWAIT_APPROVAL';
+  }
   if (decision === 'ALLOW') {
     const ds = snapshot.dataset!;
     // R16.4: the authorization and intent record is inserted before the local operation is attempted.
