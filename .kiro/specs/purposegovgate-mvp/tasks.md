@@ -7,9 +7,9 @@
 - **Authority:** `requirements.md` and `design.md` (approved baseline, commit `7e30a33`). Requirement references use `_Requirements: N.M_`; design references use `_Design: §x.y_`.
 - **Stack:** TypeScript on Node 22, Fastify, React with Vite, PostgreSQL 16 and Kysely, plus Vitest, fast-check and Playwright with axe-core. No Python and no `.venv`.
 - **Structure:** six vertical slices from design §11. Every slice ends at a working end-to-end flow and a **human-review checkpoint**.
-- **Test status:** every test named here is *planned*. No test has been executed, and none is marked passing.
+- **Test status:** S1 tests were implemented and run; their results are recorded at the S1 checkpoint (task 9). Tests for S2 and later slices are *planned* until a checkpoint records them as run. A test is never marked passing without an actual run.
 - **Test IDs:** design tests use their design §10.2 IDs. Tests added during planning are marked *(planning addition)*. The full mapping is in the Test Coverage Map at the end.
-- **Tests that need PostgreSQL** run against a local `postgres:16` container started by `docker compose up -d db`. CI uses a PostgreSQL service container. Deterministic tests always use the fake model provider. Live-model runs are optional manual demonstrations (task 4.8).
+- **Tests that need PostgreSQL** run against a project-local PostgreSQL cluster on `127.0.0.1:55432` (`node scripts/db-local.mjs init` and `start`, see the README), using separate guarded databases: `pgg_dev` (development), `pgg_test` (`npm run test:db`) and `pgg_e2e` (`npm run test:e2e`). The Docker Compose path (`docker compose up -d db`) is written but **NOT RUN** (V-01), and CI uses a PostgreSQL service container that has **NOT RUN** remotely (V-02). Deterministic tests always use the fake model provider. Live-model runs are optional manual demonstrations (task 4.8).
 - **Open decisions:** only the license choice (D-LIC) remains open. It doesn't block S1 to S5. Planning blocker B1 was resolved (option a, DES-B1) and is folded into the requirements, design and tasks 18.2 and 18.3.
 
 ### Intentional behaviors carried into implementation
@@ -395,6 +395,12 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - **Dependencies:** S1
     - **Verify:** `npm run test:db -- C-05 approval`
     - **Accept:** C-05 is implemented: concurrent APPROVE decisions, and APPROVE racing an invalidation, produce exactly one winner, and the loser gets APPROVAL_TASK_NOT_PENDING or APPROVAL_INVALIDATED. Integration cases cover REQUESTER_CANNOT_APPROVE, APPROVER_NOT_ELIGIBLE, REJECT leading to DENIED, and an expired task.
+    - **S2 amendments (approved at S2 start):**
+      - Migration `0003` adds the four tables and the minimum grants (the app role gets INSERT and SELECT on `refund_requests_demo` only). The seed gains the minimum Permission for `refund_request_tool`; `pgg_dev` is then reset, migrated and seeded, guarded to `127.0.0.1:55432/pgg_dev`.
+      - `GET /api/v1/approval-tasks`: fresh session authorization, bounded results (at most 50), only the fields the queue needs, filtered by the caller's current eligibility. Task access and every decision are authorized independently of the list.
+      - The decision order follows the R33.2 text: agent principal, expiry, invalidation, not pending, blocked, requester, role, digest, parameter visibility.
+      - Audit-failure test: with audit INSERT revoked, a decision leaves the task PENDING, the request AWAITING_APPROVAL, and returns no success.
+      - C-05's "racing an invalidation" uses a test helper that follows the T_govern lock protocol. S3's endpoints, fan-out and sweeper are not built.
     - _Requirements: 6.6, 6.7, 12.1 to 12.15, 12.19 to 12.21, 12.23, 12.24, 14.7, 33.2; Design: §4.2, §4.3, Data Models_
   - [ ] 10.2 Approval queue UI
     - **Deliverable:** an approval queue grouped by owner and risk tier, showing redacted INTERNAL refund parameters, the Requester and the expiry. Approve and reject controls are hidden for the Requester, with the reason shown. The next required action is shown on REQUIRE_APPROVAL decisions.
@@ -415,12 +421,17 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - **Dependencies:** 10.1
     - **Verify:** `npm run test:db -- C-01 C-06 C-07 K-01 R-01 R-02 P-01`
     - **Accept:** C-01, C-06, C-07, K-01, R-01, R-02 and P-01 are implemented.
+    - **S2 amendments (approved at S2 start):**
+      - `/execute` derives the applicable Approval from the stored request and accepts no business parameters. An optional `approval_id` is accepted only because R14.3, R14.4 and test P-01 need it: it is validated against its exact request binding and is never authority by itself.
+      - Audit-failure test: with audit INSERT revoked, `/execute` rolls back the effect and the approval consumption, leaves the request AUTHORIZED with no refund row, and returns neither success nor a receipt.
+      - Fault injection is test-only (a Kysely driver wrapper and child processes under `apps/server/test/`), with no production failpoints, and lint forbids production code from importing it. K-01 stops the child before COMMIT is forwarded and checks that in PostgreSQL. The committed-but-response-lost case (K-02) is separate. C-06 and C-07 use real PostgreSQL contention. The governance-mutation half of C-07 belongs to S3.
     - _Requirements: 13.1 to 13.11, 14.1 to 14.6, 14.9, 16.4, 16.5, 23.9 to 23.11, 24.3, 24.5, 28.4 (reused in S4), 31.6, 31.7, 31.9 to 31.14, 33.3; Design: §3.4, §3.5, §3.2.6_
   - [ ] 11.2 Uncertain-commit reconciliation
     - **Deliverable:** after an ambiguous COMMIT error, the server looks up `attempt_id` on a fresh connection, re-checks once with a bound, and otherwise returns `outcome_unconfirmed` (504). There is no further attempt until a status read confirms the committed state. The agent's timeout path queries status by ID or key.
     - **Dependencies:** 11.1, 7.1
     - **Verify:** `npm run test:db -- K-02`
     - **Accept:** K-02 is implemented: a commit whose response is dropped is followed by a same-key resubmission and a key lookup; both give ACTION_ALREADY_EXECUTED, and there is still one fixture row.
+    - **S2 amendment (approved at S2 start):** the reconciliation also covers T_intake (R31.8, design §3.6), which S1 did not do: it returned `outcome_unconfirmed` straight away. A missing `attempt_id` right after a connection failure is not proof of rollback, so an unresolved result stays `outcome_unconfirmed` with bounded waits, never reports success without durable evidence, and never repeats an effect. Regression tests: committed-but-unacknowledged intake, and an outcome that cannot yet be resolved. No hosted-model reservation work (S4).
     - _Requirements: 31.8, 31.17, 34.6, 34.7; Design: §3.6_
   - [ ] 11.3 Retry contract for local writes
     - **Deliverable:**
@@ -430,6 +441,7 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - **Dependencies:** 11.1, 6.3
     - **Verify:** `npm run test:db -- H-03 H-04 H-10 H-02.write P-03 P-04`
     - **Accept:** H-03, H-04, H-10, the write cases of H-02, P-03 and P-04 are implemented. One added assertion *(planning addition)*: the status lookup for the same EXECUTED write returns no receipt body, which documents behavior 1 above.
+    - **S2 amendment (approved at S2 start):** a matching retry or `/execute` retry returns the redacted receipt only after fresh authentication and the R33.4 recheck. "No new evidence" in H-03 means no new Execution Evidence and no second effect. It does not skip the authorization check or the Audit Event that R14.5 requires.
     - _Requirements: 14.5, 14.8, 32.18, 34.2, 34.7, 34.8, 34.11, 34.14 to 34.16, 34.22; Design: §5.4, §12.3_
 
 - [ ] 12. Agent refund flow and evidence export
@@ -438,6 +450,7 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - **Dependencies:** 11.2
     - **Verify:** `npm test -w apps/agent -- refund`; `npm run test:e2e -- s2-refund` *(planning addition)* covering R23 steps 4 to 6 (one row in `refund_requests_demo`, EXECUTED with an ALLOW Re-evaluation Record).
     - **Accept:** the refund completes once, end to end.
+    - **S2 amendment (approved at S2 start): pending-refund correlation.** The server adds `requester_handle` to the internal server-to-agent hop: an HMAC over the environment generation, the integration and the requester account, keyed by a dedicated `REQUESTER_HANDLE_SECRET` that only the server holds. It is correlation metadata only: never an authorization token, never sent to the browser or in a public response, and not part of the Material Parameters digest (D1). Every poll, execute and receipt retry still authenticates with a fresh Requester Session Reference. The agent keys each pending operation by handle **and** its original request ID and idempotency key. "Check my refund" with several pending operations asks the user to choose. A retry reuses the original key and parameters and never creates a replacement refund.
     - _Requirements: 15.10, 23.8, 23.9, 23.17, 31.17; Design: §9.2_
   - [ ] 12.2 Per-request evidence export
     - **Deliverable:** `POST /api/v1/requests/{id}/export` (Auditor or Administrator). Its output:

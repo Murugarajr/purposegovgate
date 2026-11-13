@@ -1377,3 +1377,16 @@ The implemented `PGG_*` names are accepted: `PGG_OWNER_PASSWORD`, `PGG_APP_PASSW
 This is a documentation-only amendment. It changes no requirement, behavior or test. `design.md` §2.4 (Secrets) and §8.2 (Operator CLI) named `DATABASE_URL` and `OPERATOR_DATABASE_URL`. The implementation has separate fields and one credential per database role, so there is no one-to-one replacement. They now read:
 - §2.4 lists `PGG_APP_PASSWORD` (server process), `PGG_OPERATOR_DB_PASSWORD` (operator CLI only) and `PGG_OWNER_PASSWORD` (migrations and database creation only) as three separate rows. The database location comes from `PGG_DB_HOST`, `PGG_DB_PORT` and `PGG_DB_NAME`. `DATABASE_URL` is noted as an optional override of the application connection only.
 - §8.2 says the CLI requires `PGG_OPERATOR_DB_PASSWORD` (with the same location variables) and `PGG_OPERATOR_ID`.
+
+## S2 pre-implementation amendments (approved at S2 start)
+
+These are narrow clarifications recorded before any S2 code. They change no requirement text.
+1. **Seed and reset.** The seed gains the minimum Permission for `refund_request_tool` (operation FINANCIAL, environment DEV, the approved purpose, version 1.0). `pgg_dev` is reset, migrated and seeded, only after checking that the target resolves to `127.0.0.1:55432/pgg_dev` and refusing otherwise (including an inherited `DATABASE_URL`).
+2. **Intake reconciliation (R31.8).** T_intake now follows design §3.6 like T_commit. See task 11.2.
+3. **Requester handle.** New internal-hop field and a dedicated secret, `REQUESTER_HANDLE_SECRET`. See task 12.1 and design §2.1 and §2.4.
+4. **Interfaces.** `GET /api/v1/approval-tasks` and an optional `approval_id` on `/execute` (justified by R14.3, R14.4, P-01).
+5. **Approval periods.** R12.9 and R12.10 say "configured". Defaults: a task expires 24 hours after creation, an approval is valid for 60 minutes after APPROVE. Both are checked against server time (R31.13).
+6. **R33.2 order.** The requirement text puts REQUESTER_CANNOT_APPROVE before APPROVER_NOT_ELIGIBLE for a user without the role. `APPROVAL_DECISION_PRECEDENCE` in `@pgg/core` lists APPROVER_NOT_ELIGIBLE twice, and its first position would rank the role check above the requester check. S2 implements the order from the text and does not use `selectPrimary` for decisions.
+7. **Agent principal on the decision endpoint.** A request that carries a valid integration key instead of a session is rejected with APPROVER_NOT_ELIGIBLE and audited (R12.5).
+8. **Fault injection.** Test-only, under `apps/server/test/`. Production code may not import it (lint rule).
+

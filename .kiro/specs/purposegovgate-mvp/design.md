@@ -133,7 +133,8 @@ A request that presents the wrong credential type for its route group is rejecte
 | Interface | Method and path | Caller | Notes |
 |---|---|---|---|
 | Action intake | `POST /gw/v1/actions` | Agent | Body: action fields, `idempotency_key`, `environment_generation`, `correlation_id`. Header: requester session reference. Section 3.3. |
-| Execute | `POST /gw/v1/actions/{id}/execute` | Agent | AUTHORIZED requests only. Section 3.4. |
+| Execute | `POST /gw/v1/actions/{id}/execute` | Agent | AUTHORIZED requests only. Section 3.4. Body: optional `approval_id` only (R14.3, R14.4); no business parameters. |
+| Approval queue | `GET /api/v1/approval-tasks` | Browser (owner) | Fresh session; at most 50 PENDING tasks the caller is currently eligible to decide, with only the queue fields. Each decision is authorized independently. |
 | Output Release Request | `POST /gw/v1/actions/{id}/release` (agent); `POST /api/v1/requests/{id}/release` (the Requester's own account in the UI draft preview) | Agent, or Requester | Same scope; fresh recheck on every call; may be repeated while the stored output exists; never calls the provider; `Cache-Control: no-store`. Section 3.7. |
 | Status | `GET /gw/v1/actions/{id}/status`, `GET /gw/v1/actions/by-key/{key}/status` | Agent | Status DTO only. Section 5.4. |
 | Session | `POST /api/v1/login`, `POST /api/v1/logout`, `GET /api/v1/session` | Browser | Section 2.5 |
@@ -185,7 +186,7 @@ PostgreSQL schema `pgg`. Every status column has a CHECK constraint matching the
 
 1. A logged-in human sends a chat message to `/api/v1/demo/chat`.
 2. The server issues a reference bound to that account, the demo integration, and the current generation, and stores only its hash.
-3. The server forwards `{message, reference, generation}` to the agent process over the internal network, authenticated by `AGENT_INBOUND_KEY`.
+3. The server forwards `{message, reference, generation, requester_handle}` to the agent process over the internal network, authenticated by `AGENT_INBOUND_KEY`. `requester_handle` is an HMAC (keyed by `REQUESTER_HANDLE_SECRET`) over the generation, the integration and the requester account. It only lets the agent correlate its own pending operations across turns. It is not an authorization token, never reaches the browser, and is not part of the Material Parameters digest.
 4. The agent presents the reference to the Gateway.
 
 **What the browser holds.** The browser holds two things (section 2.5):
@@ -232,6 +233,7 @@ Agent-declared fields (Declared Purpose, requested fields, action parameters) ar
 | `PGG_OWNER_PASSWORD` | Migrations and database creation only | Password of the `pgg_owner` role. Server and agent code never read it. |
 | `INTEGRATION_KEY` | Agent process | The server stores only its hash. |
 | `AGENT_INBOUND_KEY` | Server and agent | Internal hop only. |
+| `REQUESTER_HANDLE_SECRET` | Server only | Key for the `requester_handle` HMAC. The agent receives handles, never the key. |
 | `DIGEST_KEY` | Server | HMAC key for Request Digests. Never exported (section 5.2). |
 | `SESSION_SECRET` | Server | Cookie signing. |
 | `MODEL_API_KEY` | Server | Used only by the model adapter. |
@@ -468,7 +470,7 @@ If T_close itself can't be written, the request stays AUTHORIZED and the next at
 
 ### 3.6 Uncertain commit responses (R31.8)
 
-Every T_commit, T_reserve and T_intake writes a unique `attempt_id` inside the transaction. If the driver reports an error during COMMIT that is not a definite rollback (connection reset, socket timeout):
+Every T_commit, T_reserve and T_intake writes a unique `attempt_id` inside the transaction (`action_requests.intake_attempt_id` for T_intake, `execution_attempts.attempt_id` for T_commit). A missing `attempt_id` immediately after a connection failure is not proof of rollback: the answer stays unconfirmed, and while the transaction may still commit, its row lock makes any retry get ACTION_IN_PROGRESS rather than a second effect. If the driver reports an error during COMMIT that is not a definite rollback (connection reset, socket timeout):
 
 1. The server doesn't retry. It opens a fresh connection and looks up `attempt_id`.
 2. **Found:** the transaction committed. Return the committed result.
