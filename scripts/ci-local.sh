@@ -3,6 +3,8 @@
 set -euo pipefail
 npm run check:secrets
 node scripts/check-secrets.mjs --selftest
+npm run check:mcp-deps
+node scripts/check-mcp-deps.mjs --selftest
 npm run lint
 npm run lint:selftest
 npm run typecheck
