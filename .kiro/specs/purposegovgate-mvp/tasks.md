@@ -1,0 +1,776 @@
+# Implementation Plan
+
+## Overview
+
+### How to read this plan
+
+- **Authority:** `requirements.md` and `design.md` (approved baseline, commit `7e30a33`). Requirement references use `_Requirements: N.M_`; design references use `_Design: §x.y_`.
+- **Stack:** TypeScript on Node 22, Fastify, React with Vite, PostgreSQL 16 and Kysely, plus Vitest, fast-check and Playwright with axe-core. No Python and no `.venv`.
+- **Structure:** six vertical slices from design §11. Every slice ends at a working end-to-end flow and a **human-review checkpoint**.
+- **Test status:** every test named here is *planned*. No test has been executed, and none is marked passing.
+- **Test IDs:** design tests use their design §10.2 IDs. Tests added during planning are marked *(planning addition)*. The full mapping is in the Test Coverage Map at the end.
+- **Tests that need PostgreSQL** run against a local `postgres:16` container started by `docker compose up -d db`. CI uses a PostgreSQL service container. Deterministic tests always use the fake model provider. Live-model runs are optional manual demonstrations (task 4.8).
+- **Blocked work:** one item depends on an unresolved requirement distinction (Blocker B1). The affected branch in task 4.3 is marked **BLOCKED** and must not be implemented until you decide it.
+
+### Intentional behaviors carried into implementation
+
+1. **Status lookups versus retries.** Status lookups by request ID or idempotency key return permitted status metadata only. A matching retry of a committed local write may return the authorized, redacted Operation Receipt, with no second effect. _Requirements: 14.5, 34.7, 34.14 to 34.16, 34.22_
+2. **First release versus later release.** A *confirmed authorization failure* on the first release of a model result sets the request to OUTPUT_WITHHELD, which is terminal, so that result is withheld permanently. A denial on a *later* retrieval of an EXECUTED result withholds only that attempt; the status stays EXECUTED. _Requirements: 32.10, 32.13_
+3. **Infrastructure failure is not authorization denial.** Lock timeouts, deadlocks, serialization failures, statement timeouts, connection loss, audit-write failure, and policy-engine exceptions roll back the release transaction. They return a Response-Only Result and leave the status unchanged (RESULT_RECORDED or EXECUTED). They never set OUTPUT_WITHHELD. _Requirements: 16.5, 16.12, 32.16; Design: §3.2.6, §3.7_
+
+---
+
+## Task Dependency Graph
+
+Slices run in order; each checkpoint gates the next slice. Within a slice, tasks follow the arrows.
+
+```mermaid
+flowchart TD
+  subgraph S1[S1: smallest vertical slice]
+    T1_1[1.1 workspace] --> T1_2[1.2 lint rules] & T1_3[1.3 secret hygiene]
+    T1_1 --> T2_1[2.1 roles] --> T2_2[2.2 schema]
+    T1_1 --> T3_1[3.1 core schemas] --> T3_2[3.2 digest] & T3_3[3.3 redaction] & T3_4[3.4 policy engine] & T4_1[4.1 seed]
+    T1_2 & T1_3 --> T1_4[1.4 CI]
+    T2_2 & T4_1 --> T4_2[4.2 seed CLI] --> T5_1[5.1 login/CSRF] --> T5_2[5.2 integration + requester ref]
+    T2_2 --> T6_1[6.1 tx helpers]
+    T3_2 & T3_4 & T5_2 & T6_1 --> T6_2[6.2 intake] --> T6_3[6.3 lookups]
+    T6_2 --> T7_1[7.1 agent] --> T7_2[7.2 web S1] --> T7_3[7.3 B-01]
+    T3_3 & T6_2 --> T7_4[7.4 HTTP redaction]
+    T4_2 & T7_2 --> T8[8 README/startup] --> C1{{9 Checkpoint S1}}
+  end
+  subgraph S2[S2: approval, commit point, receipts]
+    C1 --> T10_1[10.1 approvals] --> T10_2[10.2 queue UI]
+    T10_1 --> T11_1[11.1 commit point] --> T11_2[11.2 reconciliation] --> T12_1[12.1 agent refund]
+    T11_1 --> T11_3[11.3 receipts] & T12_2[12.2 export]
+    T10_2 & T11_3 & T12_1 & T12_2 --> C2{{13 Checkpoint S2}}
+  end
+  subgraph S3[S3: governance races]
+    C2 --> T14_1[14.1 suspension] --> T14_2[14.2 owners] & T14_3[14.3 config apply]
+    T14_3 --> T14_4[14.4 blocked + sweeper] & T14_5[14.5 risk downgrade]
+    T14_2 & T14_4 & T14_5 --> T14_6[14.6 A-02] --> T15[15 governance UI] --> C3{{16 Checkpoint S3}}
+  end
+  subgraph S4[S4: hosted calls and release]
+    C3 --> T17[17 adapter + fake] --> T18_1[18.1 reservation/result] --> T18_2[18.2 release classifier<br/>B1 branch BLOCKED] --> T18_3[18.3 release endpoints]
+    T18_3 --> T19_1[19.1 drafting] --> T19_2[19.2 outbox] & T20[20 optional live demo]
+    T19_2 --> C4{{21 Checkpoint S4<br/>requires B1 decision}}
+  end
+  subgraph S5[S5: monitoring, MCP, views]
+    C4 --> T22_1[22.1 monitor] --> T22_2[22.2 monitoring UI]
+    C4 --> T23[23 MCP]
+    T22_1 --> T24[24 views] --> T25[25 accessibility]
+    T22_2 & T23 & T25 --> C5{{26 Checkpoint S5}}
+  end
+  subgraph S6[S6: operations and submission]
+    C5 --> T27_1[27.1 admission] --> T27_2[27.2 reset CLI] --> T29[29 Dockerfile + runbook]
+    C5 --> T27_3[27.3 A-03] & T28[28 perf harness]
+    T27_2 & T27_3 & T28 & T29 --> T30[30 submission docs<br/>requires D-LIC] --> C6{{31 Final checkpoint}}
+  end
+```
+
+Execution waves. Tasks in the same wave can proceed in parallel; every checkpoint is its own wave and gates the next slice.
+
+```json
+{
+  "waves": [
+    { "id": 1,  "tasks": ["1.1"] },
+    { "id": 2,  "tasks": ["1.2", "1.3", "2.1", "3.1"] },
+    { "id": 3,  "tasks": ["1.4", "2.2", "3.2", "3.3", "3.4", "4.1"] },
+    { "id": 4,  "tasks": ["4.2", "6.1"] },
+    { "id": 5,  "tasks": ["5.1"] },
+    { "id": 6,  "tasks": ["5.2"] },
+    { "id": 7,  "tasks": ["6.2"] },
+    { "id": 8,  "tasks": ["6.3", "7.1", "7.4"] },
+    { "id": 9,  "tasks": ["7.2"] },
+    { "id": 10, "tasks": ["7.3", "8"] },
+    { "id": 11, "tasks": ["9"] },
+    { "id": 12, "tasks": ["10.1"] },
+    { "id": 13, "tasks": ["10.2", "11.1"] },
+    { "id": 14, "tasks": ["11.2", "11.3", "12.2"] },
+    { "id": 15, "tasks": ["12.1"] },
+    { "id": 16, "tasks": ["13"] },
+    { "id": 17, "tasks": ["14.1"] },
+    { "id": 18, "tasks": ["14.2", "14.3"] },
+    { "id": 19, "tasks": ["14.4", "14.5"] },
+    { "id": 20, "tasks": ["14.6"] },
+    { "id": 21, "tasks": ["15"] },
+    { "id": 22, "tasks": ["16"] },
+    { "id": 23, "tasks": ["17"] },
+    { "id": 24, "tasks": ["18.1"] },
+    { "id": 25, "tasks": ["18.2"] },
+    { "id": 26, "tasks": ["18.3"] },
+    { "id": 27, "tasks": ["19.1"] },
+    { "id": 28, "tasks": ["19.2", "20"] },
+    { "id": 29, "tasks": ["21"] },
+    { "id": 30, "tasks": ["22.1", "23"] },
+    { "id": 31, "tasks": ["22.2", "24"] },
+    { "id": 32, "tasks": ["25"] },
+    { "id": 33, "tasks": ["26"] },
+    { "id": 34, "tasks": ["27.1", "27.3", "28"] },
+    { "id": 35, "tasks": ["27.2"] },
+    { "id": 36, "tasks": ["29"] },
+    { "id": 37, "tasks": ["30"] },
+    { "id": 38, "tasks": ["31"] }
+  ]
+}
+```
+
+## Tasks
+
+### S1: Smallest vertical slice
+
+- [ ] 1. Workspace, tooling and secret hygiene
+  - [ ] 1.1 Create the npm-workspaces monorepo
+    - **Deliverable:**
+      - Root `package.json` with workspaces `apps/server`, `apps/agent`, `apps/web`, `apps/mcp` and `packages/core`; shared `tsconfig.base.json`; `.nvmrc` (Node 22); `"engines": {"node": ">=22"}`.
+      - Vitest, ESLint and Prettier configuration.
+      - Scripts: `typecheck`, `lint`, `test`, `test:db`, `test:e2e`, `dev`, `build`.
+      - No Python tooling.
+    - **Dependencies:** none
+    - **Verify:** `npm ci && npm run typecheck && npm run lint && npm run build`
+    - **Accept:** a clean checkout installs and builds; each workspace exposes one placeholder test that Vitest discovers.
+    - _Design: §1.1, §1.3_
+  - [ ] 1.2 Add project lint and boundary rules
+    - **Deliverable:**
+      - ESLint rules forbidding session-level advisory locks (`pg_advisory_lock(` and `pg_advisory_lock_shared(`).
+      - A boundary rule: the release module may not import the model adapter.
+      - A boundary rule: `apps/mcp` may not depend on `pg` or `kysely`.
+      - `scripts/check-mcp-deps.mjs`, which checks the dependency tree.
+    - **Dependencies:** 1.1
+    - **Verify:** `npm run lint`; `node scripts/check-mcp-deps.mjs`; a negative fixture file per rule must make lint fail (`npm run lint:selftest`).
+    - **Accept:** each rule rejects its negative fixture and passes on the real tree.
+    - _Requirements: 22.2, 32.14; Design: §3.2.1, §3.7, §2.6_
+  - [ ] 1.3 Secret hygiene and environment template
+    - **Deliverable:**
+      - `.env.example` with placeholder names only: `DATABASE_URL`, `OPERATOR_DATABASE_URL`, `INTEGRATION_KEY`, `AGENT_INBOUND_KEY`, `DIGEST_KEY`, `SESSION_SECRET`, `MODEL_API_KEY`, `MODEL_BASE_URL`, `MODEL_NAME`, `PGG_OPERATOR_ID`, and seed password variables.
+      - `scripts/check-secrets.mjs`, a repository-wide regex scan for key, token and private-key patterns, run by `npm run check:secrets`.
+      - A pino logger configuration with redaction paths for `authorization`, `cookie`, `set-cookie` and `x-pgg-requester-session`.
+      - `.gitignore` verified (already present).
+    - **Dependencies:** 1.1
+    - **Verify:** `npm run check:secrets`; unit test `logger.redaction` (planning addition) asserts that redacted headers never appear in output.
+    - **Accept:** the scan passes on the repository and fails on a planted fake key in a temporary fixture; `.env.example` contains no values.
+    - _Requirements: 17.1, 17.4; Design: §2.4_
+  - [ ] 1.4 CI workflow
+    - **Deliverable:** `.github/workflows/ci.yml` running `npm ci`, `check:secrets`, `lint`, `typecheck`, `test`, and `test:db` against a `postgres:16` service. It has no deploy step and no secrets.
+    - **Dependencies:** 1.1 to 1.3
+    - **Verify:** `act`-free local equivalent `npm run ci:local`
+    - **Accept:** the workflow file is valid YAML and `ci:local` runs the same steps locally.
+    - _Design: §10.2_
+
+- [ ] 2. Database, roles and migrations
+  - [ ] 2.1 Local PostgreSQL and least-privilege roles
+    - **Deliverable:**
+      - `docker-compose.yml` with a single `db` service (`postgres:16`). This is the only infrastructure.
+      - Migration `0001_roles.sql` creating three roles:
+        - an owner role, used for migrations only;
+        - `pgg_app`, with no DDL, and only INSERT and SELECT on `audit_events`;
+        - `pgg_operator`, for CLI use.
+      - Role defaults: READ COMMITTED isolation and `idle_in_transaction_session_timeout = 10s`.
+    - **Dependencies:** 1.1
+    - **Verify:** `docker compose up -d db && npm run db:migrate && npm run test:db -- db.roles` (planning addition: asserts the grants and defaults per role)
+    - **Accept:** `pgg_app` can't create tables or update or delete audit rows; the role defaults are visible in `pg_roles` and `pg_db_role_setting`.
+    - _Requirements: 16.1, 17.4; Design: §3.2.2, §3.2.5, §7.1_
+  - [ ] 2.2 Core schema migrations for S1
+    - **Deliverable:** migrations for:
+      - `system_state`;
+      - `accounts`, `sessions`, `integrations`, `requester_session_refs`;
+      - the registry and policy tables (marked (G));
+      - `action_requests` (status CHECK), `idempotency_mappings` (scoped primary key, deferred foreign key), `decisions`;
+      - `audit_events`, with an identity `seq` and a trigger rejecting UPDATE, DELETE and TRUNCATE;
+      - the fixture tables `support_tickets_demo`, `product_kb_demo`, `hr_records_demo`, `refund_requests_demo` (unique `request_id`) and `customer_messages_demo`;
+      - the exclusive-L1 protocol trigger on every (G) table;
+      - the transition-guard function for Action Request status.
+    - **Dependencies:** 2.1
+    - **Verify:** `npm run db:migrate && npm run db:migrate:down && npm run db:migrate`; `npm run test:db -- A-04`
+    - **Accept:** migrations run up, down and up cleanly; A-04 (UPDATE, DELETE or TRUNCATE on audit rows as the app role errors and the attempt is recorded) is implemented.
+    - _Requirements: 1.3, 15.2, 15.8, 16.1 to 16.3, 16.8, 31.1, 31.2, 34.4; Design: Data Models, §3.2.3, §5.1, §7.1_
+
+- [ ] 3. Core package: deterministic governance logic
+  - [ ] 3.1 Shared schemas, reason codes and precedence
+    - **Deliverable:** in `packages/core`:
+      - Zod schemas for the action-request body (unknown fields rejected) and for the seed configuration document;
+      - the reason-code enum, matching the glossary;
+      - the R33.1 to R33.4 precedence tables as ordered arrays;
+      - deterministic explanation templates keyed by primary code, with generic templates for lifecycle codes.
+    - **Dependencies:** 1.1
+    - **Verify:** `npm test -w packages/core -- precedence schemas`
+    - **Accept:** unit tests confirm each precedence array matches the requirement order, and that lifecycle templates contain no status values, reasons or timestamps.
+    - _Requirements: 10.3, 11.12, 11.14, 33.1 to 33.6; Design: §4.6_
+  - [ ] 3.2 Canonical Material Parameters and keyed digest
+    - **Deliverable:**
+      - RFC 8785 canonicalization of the Material Parameters object, following the DES-D1 inclusion and exclusion rules;
+      - `HMAC-SHA-256` digest with `digest_key_id`.
+    - **Dependencies:** 3.1
+    - **Verify:** `npm test -w packages/core -- digest`. This covers fast-check properties: canonical-form invariance under key order; excluded fields (session reference, timestamps, Correlation ID, idempotency key, transport metadata) don't change the digest; any change to an included field does.
+    - **Accept:** properties are implemented; NFC and minor-unit normalization are covered by unit cases.
+    - _Requirements: 10.7, 13.3, 34.5; glossary "Material Parameters"; Design: §5.2_
+  - [ ] 3.3 Redaction module
+    - **Deliverable:**
+      - A redaction module driven by an allowlist: only PUBLIC and INTERNAL values pass, SENSITIVE and RESTRICTED values become `{field, classification}`, and credentials and tokens are always dropped.
+      - Helpers for audit payloads, response DTOs, export and the logger.
+    - **Dependencies:** 3.1
+    - **Verify:** `npm test -w packages/core -- Q-02`
+    - **Accept:** Q-02 (property test: seeded SENSITIVE and RESTRICTED values never appear in outputs) is implemented at the module level. It is extended to HTTP, export and MCP surfaces in tasks 7.4, 16.2 and 18.3.
+    - _Requirements: 17.1, 17.2, 17.5, 17.6; Design: §7.3_
+  - [ ] 3.4 Policy engine for intake checks
+    - **Deliverable:**
+      - The pure function `evaluate(request, trustedContext, registrySnapshot, policySnapshot, now)`;
+      - Findings for: registration, lifecycle, version, use-case status, category suspension, purpose, PROHIBITED fields, dataset and tool linkage and Permission, and high-impact classification;
+      - Applicable Rule Set and Rule Scope values.
+    - **Dependencies:** 3.1
+    - **Verify:** `npm test -w packages/core -- Q-01 policy`
+    - **Accept:** Q-01 (random requests matching several deny rules: primary code is the first in R33 order, all Findings are recorded, results are deterministic) is implemented; table-driven unit cases cover each Finding.
+    - _Requirements: 5.10, 7.4, 7.5, 8.1 to 8.7, 8.12, 10.4 to 10.6, 11.2, 11.3, 24.8, 30.11, 33.7; Design: §4.6_
+
+- [ ] 4. Seed configuration and operator seed command
+  - [ ] 4.1 Synthetic governance seed
+    - **Deliverable:** `config/governance.seed.json`, synthetic and with no secrets, containing:
+      - the eight demo accounts (usernames and roles only);
+      - the SupportRefundAgent v1.0 agent, integration and use case, with all four owners;
+      - datasets with field classifications. `hr_records_demo` is not linked, and the demo HR request asks for no PROHIBITED field. The refund amount, currency and target ID are INTERNAL.
+      - tools with operation types and risk levels, Permissions, policy rules (exact or `*` scopes), and Recorded Inventory entries for model, vendor and integration;
+      - fixture rows labeled synthetic.
+    - **Dependencies:** 3.1
+    - **Verify:** `npm test -w packages/core -- seed.schema` validates the seed and rejects deliberately broken copies, including missing fields, an owner set to an agent principal, and partial-wildcard scopes.
+    - **Accept:** the seed validates, and each broken copy fails with field-level errors.
+    - _Requirements: 1.1, 1.2, 2.1 to 2.5, 2.8, 3.1 to 3.3, 4.1 to 4.4, 5.1 to 5.4, 5.9, 6.1 to 6.3, 23.1 to 23.3, 23.7, 23.20, 24.1, 24.2, 24.10, 30.1, 30.2; Design: §2.3, §9.1_
+  - [ ] 4.2 `operator seed` CLI command
+    - **Deliverable:** `apps/server/src/operator.ts seed --config …`. It:
+      - runs as `OPERATOR_DATABASE_URL` and refuses to run without `PGG_OPERATOR_ID`;
+      - reads passwords only from environment variables and hashes them with argon2id;
+      - stores only hashes of keys;
+      - creates the environment generation and digest key ID;
+      - writes the first audit event with the operator identity.
+    - **Dependencies:** 2.2, 4.1
+    - **Verify:** `npm run test:db -- operator.seed` (planning addition): no plaintext password or key in any table; the generation is set; the first audit event names the operator.
+    - **Accept:** a fresh database can be seeded reproducibly from `.env` values.
+    - _Requirements: 15.3, 17.4, 24.10, 29.26; Design: §2.3, §2.4, §8.2_
+
+- [ ] 5. Authentication and trusted context
+  - [ ] 5.1 Human login, session cookie and CSRF
+    - **Deliverable:**
+      - `POST /api/v1/login`, `POST /api/v1/logout` and `GET /api/v1/session`;
+      - the `__Host-pgg_session` cookie (HttpOnly, Secure, SameSite=Strict), with the localhost development exception only;
+      - session rotation at login, idle and absolute timeouts;
+      - CSRF synchronizer token plus Origin check; JSON-only state-changing endpoints;
+      - login rate limit with the IP held in memory only;
+      - CSP and security headers.
+    - **Dependencies:** 2.2, 4.2
+    - **Verify:** `npm run test:db -- B-02 session`
+    - **Accept:** B-02 (missing or wrong CSRF token, foreign Origin, or non-JSON content type is rejected with nothing changed) is implemented; cookie attributes are asserted on the response.
+    - _Requirements: 9.2, 9.6, 9.7, 9.9, 9.10, 17.5, 24.6, 24.7; Design: §2.5_
+  - [ ] 5.2 Integration key and Requester Session Reference
+    - **Deliverable:**
+      - Gateway authentication by integration bearer key, with only the hash stored;
+      - Requester Session Reference issuance in `/api/v1/demo/chat`, bound to the account, integration and generation, with a 15-minute expiry and only the hash stored;
+      - the server-to-agent relay over the internal route, authenticated by `AGENT_INBOUND_KEY`;
+      - validation of issuer, expiry, requester, integration binding and generation on every submission;
+      - body identity fields checked against authentication.
+    - **Dependencies:** 5.1
+    - **Verify:** `npm run test:db -- N-01` *(planning addition: authentication failures)* covering:
+      - no or wrong integration key gives 401, unevaluated and audited when writable;
+      - a body `agent_id` or `user_id` that mismatches gives CALLER_IDENTITY_MISMATCH;
+      - an expired, forged, wrongly bound or old-generation reference, or a bare user ID, gives GOVERNANCE_CONTEXT_INCOMPLETE with no idempotency mapping;
+      - a human session cookie presented to the Gateway is rejected.
+    - **Accept:** N-01 is implemented; the reference never appears in a browser-visible response.
+    - _Requirements: 1.6, 8.10, 9.1, 9.3 to 9.5, 9.8, 9.11, 9.12, 10.11, 34.17; Design: §1.4, §2.1_
+
+- [ ] 6. Idempotent action intake with same-call local read and denial
+  - [ ] 6.1 Transaction helpers and lock protocol foundation
+    - **Deliverable:**
+      - `withExecutionTx(kind, fn)` and `withGovernanceTx(fn)`: the first statement takes L1 in shared or exclusive mode; they set `SET LOCAL` timeouts per design §3.2.5; they track the mode in `AsyncLocalStorage`; nesting throws.
+      - A startup assertion that governed transactions run at READ COMMITTED.
+      - SQLSTATE-to-result mapping per design §3.2.6.
+    - **Dependencies:** 2.2
+    - **Verify:** `npm run test:db -- tx.helpers` (planning addition): nesting throws; the L1 mode is visible in `pg_locks`; the timeouts are applied; each error class maps correctly.
+    - **Accept:** the helpers are the only exported way to open a governed transaction.
+    - _Requirements: 13.15, 31.9; Design: §3.2.1 to §3.2.6_
+  - [ ] 6.2 `POST /gw/v1/actions` (T_intake)
+    - **Deliverable:** the intake transaction per design §3.3:
+      - checks maintenance and generation;
+      - inserts the idempotency mapping first with `ON CONFLICT DO NOTHING` (deferred foreign key), resolving a conflict by digest, or ACTION_IN_PROGRESS on lock timeout;
+      - evaluates, then inserts the request, initial Decision (all Findings) and audit events;
+      - DENY gives DENIED; UNKNOWN gives INCOMPLETE;
+      - a same-call ALLOW Local Governed Read returns the records only after commit, with data-access evidence and `Cache-Control: no-store`;
+      - the `attempt_id` is recorded.
+    - **Dependencies:** 3.2, 3.4, 5.2, 6.1
+    - **Verify:** `npm run test:db -- C-02 P-02 A-01 intake`
+    - **Accept:** C-02, P-02 and A-01 are implemented:
+      - C-02: 20 parallel same-key, same-parameter intakes give one request; the others resolve to it or get ACTION_IN_PROGRESS.
+      - P-02: the same key with changed parameters gives IDEMPOTENCY_KEY_CONFLICT with no evaluation.
+      - A-01: audit insert revoked during intake leaves no request, no mapping and no effect, and returns a response-only error.
+      - Integration cases: the ticket read returns records; the HR request returns DENY with primary code DATASET_ACCESS_NOT_APPROVED; an unpermitted tool gives TOOL_ACCESS_NOT_APPROVED; a PROHIBITED field gives PROHIBITED_FIELD_REQUESTED; missing governance context gives UNKNOWN_OR_INCOMPLETE; a policy-engine failure gives POLICY_EVALUATION_FAILED; an unregistered tool is denied.
+    - _Requirements: 10.1 to 10.10, 10.12, 11.1, 11.3 to 11.15, 15.1 to 15.6, 15.11 to 15.13, 16.4 to 16.6, 23.5, 23.7, 23.12 to 23.14, 31.3 to 31.5, 31.15, 31.19, 32.18, 34.1 to 34.6, 34.9, 34.20; Design: §3.3, §5.1 to §5.3_
+  - [ ] 6.3 Status lookups and matching-retry responses for reads
+    - **Deliverable:**
+      - `GET /gw/v1/actions/{id}/status` and `GET /gw/v1/actions/by-key/{key}/status`: integration plus requester authentication; scope isolation; status DTO only; identical not-found responses; lifecycle-detail limits.
+      - Matching-retry resolution for EXECUTED reads (status only) and terminal statuses.
+    - **Dependencies:** 6.2
+    - **Verify:** `npm run test:db -- P-05`
+    - **Accept:** P-05 (a completed read retried or looked up returns no records) is implemented.
+    - _Requirements: 14.8, 31.16, 34.8, 34.10, 34.14 to 34.16; Design: §5.4_
+
+- [ ] 7. Agent and browser for the S1 flow
+  - [ ] 7.1 Deterministic SupportRefundAgent v1.0 (read and deny paths)
+    - **Deliverable:** `apps/agent` with:
+      - a scripted intent router ("answer ticket", "look up HR record");
+      - idempotency-key generation (UUIDv7) retained per intended operation until its outcome is known;
+      - Gateway client;
+      - no database dependency.
+    - **Dependencies:** 6.2
+    - **Verify:** `npm test -w apps/agent`. Unit cases: the same intent retry reuses the key; a new intent gets a new key; a timeout leads to a status query instead of a blind resubmit.
+    - **Accept:** the agent has no `pg` or Kysely import, which lint (task 1.2 pattern) checks.
+    - _Requirements: 31.17, 34.21; Design: §2.1, Components_
+  - [ ] 7.2 Minimal web UI: login, demo console, request timeline
+    - **Deliverable:** a React and Vite SPA with:
+      - login page and demo console (as `demo-requester`);
+      - a per-request timeline list view ordered by `seq` (actor, action, decision, primary code, policy version);
+      - plain-language decision text;
+      - loading, empty and error states;
+      - dark theme baseline.
+    - **Dependencies:** 5.1, 6.2, 7.1
+    - **Verify:** `npm run test:e2e -- s1-flow` *(planning addition)*: log in, ask for the ticket (ALLOW, records shown), ask for the HR record (DENY with explanation), and open the timeline showing both requests.
+    - **Accept:** the S1 flow works end to end in a local browser.
+    - _Requirements: 11.10, 15.9, 20.2, 20.4, 20.5, 21.3; Design: §9.1, §9.2 steps 1 to 3_
+  - [ ] 7.3 Browser credential exposure check
+    - **Deliverable:** a Playwright test plus a bundle scan for secret patterns, cookie flags, and the absence of integration keys, Requester Session References, MCP tokens and provider keys in JavaScript-reachable data.
+    - **Dependencies:** 7.2
+    - **Verify:** `npm run test:e2e -- B-01`
+    - **Accept:** B-01 is implemented.
+    - _Requirements: 9.2, 9.9, 17.1; Design: §2.1, §2.5_
+  - [ ] 7.4 Redaction at HTTP surfaces (S1 scope)
+    - **Deliverable:** response DTO serializers for the Gateway and human API built on the 3.3 module.
+    - **Dependencies:** 3.3, 6.2
+    - **Verify:** `npm run test:db -- Q-02.http`
+    - **Accept:** Q-02 is extended to S1 endpoints and logs.
+    - _Requirements: 17.1, 17.2; Design: §7.3_
+
+- [ ] 8. Reproducible local startup and setup docs (S1)
+  - **Deliverable:**
+    - `README.md` setup section: prerequisites (Node 22, Docker for PostgreSQL), `cp .env.example .env`, how to generate local secrets (`npm run gen:secrets`, which writes to `.env` only), `docker compose up -d db`, `npm run db:migrate`, `npm run seed`, `npm run dev`.
+    - The demo accounts, with the note that passwords come from `.env`.
+    - A note that no Python is required.
+  - **Dependencies:** 4.2, 7.2
+  - **Verify:** follow the README on a clean clone: `npm ci && docker compose up -d db && npm run db:migrate && npm run seed && npm run dev`, then the manual S1 flow.
+  - **Accept:** a reviewer can reproduce the S1 flow from the README alone.
+  - _Requirements: 24.10; Design: §1.1, §8.2_
+
+- [ ] 9. **Checkpoint S1: human review**
+  - Review: the S1 browser flow; the timeline; tests C-02, P-02, P-05, A-01, A-04, Q-01, Q-02, B-01, B-02, N-01 implemented (not claimed passing until run); `check:secrets` clean; `.env.example` placeholders only.
+  - Stop for your approval before S2.
+
+---
+
+### S2: Refund approval, atomic local effect and receipts
+
+- [ ] 10. Approval tasks and decisions
+  - [ ] 10.1 Migrations and T_decide
+    - **Deliverable:**
+      - Migrations for `approval_tasks`, `approvals` (unique `request_id`; a trigger rejects approver = requester), `execution_attempts` and `operation_receipts`.
+      - The `REQUIRE_APPROVAL` branch of T_intake: AWAITING_APPROVAL plus a PENDING task; a task-creation failure rolls back the intake.
+      - `POST /api/v1/approval-tasks/{id}/decision` (T_decide, shared L1, then L2, then the task row), with the R33.2 precedence, current-role eligibility, redacted parameter display, digest echo, the PARAMETERS_NOT_VISIBLE block, and expiry from server time.
+    - **Dependencies:** S1
+    - **Verify:** `npm run test:db -- C-05 approval`
+    - **Accept:** C-05 is implemented: concurrent APPROVE decisions, and APPROVE racing an invalidation, produce exactly one winner, and the loser gets APPROVAL_TASK_NOT_PENDING or APPROVAL_INVALIDATED. Integration cases cover REQUESTER_CANNOT_APPROVE, APPROVER_NOT_ELIGIBLE, REJECT leading to DENIED, and an expired task.
+    - _Requirements: 6.6, 6.7, 12.1 to 12.15, 12.19 to 12.21, 12.23, 12.24, 14.7, 33.2; Design: §4.2, §4.3, Data Models_
+  - [ ] 10.2 Approval queue UI
+    - **Deliverable:** an approval queue grouped by owner and risk tier, showing redacted INTERNAL refund parameters, the Requester and the expiry. Approve and reject controls are hidden for the Requester, with the reason shown. The next required action is shown on REQUIRE_APPROVAL decisions.
+    - **Dependencies:** 10.1
+    - **Verify:** `npm run test:e2e -- s2-approval` *(planning addition)*: `demo-requester` can't approve (REQUESTER_CANNOT_APPROVE); `demo-business-owner` approves.
+    - **Accept:** R23 steps 4 and 5 work in the browser.
+    - _Requirements: 12.3, 12.12, 12.14, 20.3, 23.8, 23.18, 23.19; Design: §9.1, §9.2_
+
+- [ ] 11. Execution Commit Point and operation receipts
+  - [ ] 11.1 `POST /gw/v1/actions/{id}/execute` (T_commit and T_close)
+    - **Deliverable:** per design §3.4:
+      - L2 with `NOWAIT`, giving ACTION_IN_PROGRESS on conflict;
+      - eligibility checks in R33.3 order;
+      - full revalidation with a Re-evaluation Record;
+      - intent audit insert, approval consumption, fixture write, EXECUTED, Execution Evidence, attempt row, and the minimal Operation Receipt row, in one transaction;
+      - T_close for revalidation failure (DENIED or EXPIRED) and deterministic failure (FAILED, approval INVALIDATED and not consumed);
+      - transient rollback leaves the request AUTHORIZED.
+    - **Dependencies:** 10.1
+    - **Verify:** `npm run test:db -- C-01 C-06 C-07 K-01 R-01 R-02 P-01`
+    - **Accept:** C-01, C-06, C-07, K-01, R-01, R-02 and P-01 are implemented.
+    - _Requirements: 13.1 to 13.11, 14.1 to 14.6, 14.9, 16.4, 16.5, 23.9 to 23.11, 24.3, 24.5, 28.4 (reused in S4), 31.6, 31.7, 31.9 to 31.14, 33.3; Design: §3.4, §3.5, §3.2.6_
+  - [ ] 11.2 Uncertain-commit reconciliation
+    - **Deliverable:** after an ambiguous COMMIT error, the server looks up `attempt_id` on a fresh connection, re-checks once with a bound, and otherwise returns `outcome_unconfirmed` (504). There is no further attempt until a status read confirms the committed state. The agent's timeout path queries status by ID or key.
+    - **Dependencies:** 11.1, 7.1
+    - **Verify:** `npm run test:db -- K-02`
+    - **Accept:** K-02 is implemented: a commit whose response is dropped is followed by a same-key resubmission and a key lookup; both give ACTION_ALREADY_EXECUTED, and there is still one fixture row.
+    - _Requirements: 31.8, 31.17, 34.6, 34.7; Design: §3.6_
+  - [ ] 11.3 Retry contract for local writes
+    - **Deliverable:**
+      - Matching-retry and execute-retry responses for EXECUTED writes return the stored minimal Operation Receipt (request ID, outcome reference, operation type, completion timestamp, completion status, optional synthetic target ID) with `Cache-Control: no-store`, after the R33.4 recheck.
+      - If the caller is no longer authorized, only permitted status metadata is returned.
+      - Lookups never return the receipt.
+    - **Dependencies:** 11.1, 6.3
+    - **Verify:** `npm run test:db -- H-03 H-04 H-10 H-02.write P-03 P-04`
+    - **Accept:** H-03, H-04, H-10, the write cases of H-02, P-03 and P-04 are implemented. One added assertion *(planning addition)*: the status lookup for the same EXECUTED write returns no receipt body, which documents behavior 1 above.
+    - _Requirements: 14.5, 14.8, 32.18, 34.2, 34.7, 34.8, 34.11, 34.14 to 34.16, 34.22; Design: §5.4, §12.3_
+
+- [ ] 12. Agent refund flow and evidence export
+  - [ ] 12.1 Agent refund intent
+    - **Deliverable:** the "refund £12.50 for TCK-1042" intent: submit, poll status, call `/execute` after AUTHORIZED, and reconcile on timeout.
+    - **Dependencies:** 11.2
+    - **Verify:** `npm test -w apps/agent -- refund`; `npm run test:e2e -- s2-refund` *(planning addition)* covering R23 steps 4 to 6 (one row in `refund_requests_demo`, EXECUTED with an ALLOW Re-evaluation Record).
+    - **Accept:** the refund completes once, end to end.
+    - _Requirements: 15.10, 23.8, 23.9, 23.17, 31.17; Design: §9.2_
+  - [ ] 12.2 Per-request evidence export
+    - **Deliverable:** `POST /api/v1/requests/{id}/export` (Auditor or Administrator). Its output:
+      - versioned, redacted JSON (`schema_version: "evidence-bundle/1"`), labeled as a synthetic internal governance evidence record;
+      - the digest and key ID but never the key, with a note that the digest can't be recomputed from redacted content;
+      - all Findings, Re-evaluation Records and approvals;
+      - unknown or missing outcomes marked explicitly.
+
+      The export is audited, sent with `Cache-Control: no-store`, and never written to public or static paths.
+    - **Dependencies:** 11.1
+    - **Verify:** `npm run test:db -- export.contract` *(planning addition)*: role check, redaction, required fields, label, no key, audit event.
+    - **Accept:** R23 step 7 works.
+    - _Requirements: 19.1 to 19.7, 23.16, 25.1; Design: §5.2, §9.2, §13 notes items 2 and 3_
+
+- [ ] 13. **Checkpoint S2: human review**
+  - Review: the full refund flow with separated accounts; the receipt-retry behavior and the lookup status-only behavior; tests C-01, C-05 to C-07, K-01, K-02, R-01, R-02, P-01, P-03, P-04, H-02 (write), H-03, H-04 and H-10 implemented.
+  - Stop for your approval before S3.
+
+---
+
+### S3: Governance changes, races and invalidation
+
+- [ ] 14. Governance mutation paths
+  - [ ] 14.1 Suspension, resumption and Suspension Requests
+    - **Deliverable:**
+      - `withGovernanceTx` endpoints for suspend and resume of an agent or category (Administrator, or a Security Owner within their own use case), each with a reason. Every affected open request, task and approval is invalidated or closed in ascending ID order, in the same transaction. DISPATCHED and RESULT_RECORDED requests are left for the release recheck.
+      - Suspension Requests (other owners; shared L1; no enforcement effect).
+      - Lifecycle exits through configuration apply.
+    - **Dependencies:** S2
+    - **Verify:** `npm run test:db -- C-03 C-03a C-03b C-03c C-08 C-10 I-01`
+    - **Accept:** C-03, C-03a (governance first), C-03b (execution first), C-03c, C-08, C-10 and I-01 are implemented, using barrier hooks that are active only in `NODE_ENV=test`. Production builds refuse a fault configuration.
+    - _Requirements: 1.4, 5.5, 13.14, 13.15, 27.1 to 27.20; Design: §3.2, §4.5_
+  - [ ] 14.2 Owner reassignment
+    - **Deliverable:** atomic replacement, or rejection when a required owner would be removed from an ACTIVE use case; invalidation of tasks and approvals that need the role.
+    - **Dependencies:** 14.1
+    - **Verify:** `npm run test:db -- I-02 owners`
+    - **Accept:** I-02 is implemented; the removal-without-replacement rejection is tested.
+    - _Requirements: 6.2, 6.4, 6.8, 12.22, 13.10; Design: §3.2.4, §4.5_
+  - [ ] 14.3 Permission revoke and configuration apply with Rule Applicability
+    - **Deliverable:**
+      - `config/apply` (Administrator): schema validation, retire-not-delete for assets with audit events, version history, documentation-only edits that don't increment a revision, and per-approval applicability evaluation (exact or `*`).
+      - Applicable changes give DENIED with APPROVAL_POLICY_CHANGED; undetermined applicability gives BLOCKED_PENDING_REVIEW with the previous status kept.
+      - Permission revoke.
+    - **Dependencies:** 14.1
+    - **Verify:** `npm run test:db -- C-04 S-01 S-02 S-04`
+    - **Accept:** C-04, S-01, S-02 and S-04 are implemented.
+    - _Requirements: 1.5, 2.6, 3.4, 3.5, 4.5, 4.6, 5.6, 5.7, 8.8, 8.9, 12.16 to 12.18, 13.6, 13.7, 13.8, 13.12, 13.13, 30.1 to 30.8; Design: §3.2.4, §4.5, §9.1_
+  - [ ] 14.4 Blocked-request review, re-evaluation and expiry sweeper
+    - **Deliverable:**
+      - Re-evaluate and invalidate actions for blocked requests (Reviewer, Administrator, or own Security Owner), with no manual release control.
+      - An expiry sweeper (every 15 s; shared L1; `FOR UPDATE SKIP LOCKED LIMIT 50`) that persists EXPIRED for tasks, approvals and requests, including blocked ones.
+    - **Dependencies:** 14.3
+    - **Verify:** `npm run test:db -- I-03 sweeper`
+    - **Accept:** I-03 is implemented.
+    - _Requirements: 12.9, 30.9 to 30.17, 31.13; Design: §3.5, §4.5_
+  - [ ] 14.5 Risk-tier downgrade proposals
+    - **Deliverable:** a `risk_tier_proposals` migration; proposal creation through config apply; the Reviewer decision with digest echo; a recheck of status, expiry, role, proposer ≠ approver, digest and base revision in one exclusive-L1 transaction.
+    - **Dependencies:** 14.3
+    - **Verify:** `npm run test:db -- G-01`
+    - **Accept:** G-01 is implemented.
+    - _Requirements: 7.1 to 7.3, 7.6 to 7.9; Design: §4.7_
+  - [ ] 14.6 Audit-write failure for governance mutations
+    - **Deliverable:** every governance path writes its audit event inside T_govern; a failure gives AUDIT_WRITE_FAILED with state unchanged.
+    - **Dependencies:** 14.1 to 14.5
+    - **Verify:** `npm run test:db -- A-02`
+    - **Accept:** A-02 is implemented for every path listed in design §3.2.4.
+    - _Requirements: 16.11, 16.12; Design: §3.2.4, §7.2_
+
+- [ ] 15. Governance actions UI (minimal)
+  - **Deliverable:** a Governance actions view with:
+    - suspend and resume;
+    - Suspension Requests;
+    - owner reassignment;
+    - Permission revoke;
+    - configuration apply as a JSON editor with schema validation and a diff preview (no per-type CRUD editors);
+    - the risk-downgrade decision;
+    - blocked-request review.
+  - **Dependencies:** 14.1 to 14.5
+  - **Verify:** `npm run test:e2e -- s3-governance` *(planning addition)*: suspend the agent while a refund awaits approval; the request becomes DENIED with AGENT_NOT_ACTIVE; resuming doesn't revive it.
+  - **Accept:** each action is reachable by the authorized roles only.
+  - _Requirements: 6.1, 27.3, 27.8 to 27.10, 30.9; Design: §9.1_
+
+- [ ] 16. **Checkpoint S3: human review**
+  - Review: the race and serialization tests C-03, C-03a, C-03b, C-03c, C-04, C-08 and C-10; tests S-01, S-02, S-04, I-01 to I-03, A-02 and G-01 implemented; the governance UI; no shared-to-exclusive lock upgrade anywhere (lint plus the C-10 trigger).
+  - Stop for your approval before S4.
+
+---
+
+### S4: Hosted drafting, unknown outcomes, authorized release and outbox
+
+- [ ] 17. Model adapter and fake provider
+  - **Deliverable:**
+    - `apps/server/src/model/adapter.ts`: plain `fetch`, redirect set to error, an `AbortController` timeout equal to `model_timeout`, no retry wrapper or retrying agent, and an assertion that no governed transaction is active.
+    - The classification table from design §6.1.
+    - A deterministic fake provider, with scripted responses and a call counter, used by every automated test.
+  - **Dependencies:** S1
+  - **Verify:** `npm test -w apps/server -- H-01`
+  - **Accept:** H-01 is implemented: each scripted outcome maps to its class, with exactly one outbound call per request.
+  - _Requirements: 24.4, 32.3 to 32.7; Design: §6.1_
+
+- [ ] 18. Reservation, results, unknown outcomes and release
+  - [ ] 18.1 Dispatch Reservation, T_result and sweeper
+    - **Deliverable:**
+      - The ALLOW hosted branch of T_intake and the explicit T_reserve: DISPATCHED, dispatch lease and intent audit, with the provider called only after commit.
+      - T_result: RESULT_RECORDED with `model_outputs` (output and SHA-256), or FAILED, or OUTCOME_UNKNOWN; draft checks MON-OUTPUT-CHECK (length 20 to 2,000 inclusive; `demo-phrases-v1` literal, case-insensitive, counted once).
+      - The `late_results` table.
+      - A dispatch sweeper that marks DISPATCHED older than `model_timeout + 15 s` as OUTCOME_UNKNOWN and never redispatches.
+    - **Dependencies:** 17, 11.1
+    - **Verify:** `npm run test:db -- K-03 K-04 C-09 H-09 H-02.hosted drafts`
+    - **Accept:** K-03, K-04, C-09, H-09 and the hosted cases of H-02 are implemented, plus draft-check unit cases for the phrase list.
+    - _Requirements: 15.7, 16.7, 17.3, 18.8, 18.24 to 18.26, 18.28, 32.1 to 32.9, 34.12; Design: §6.1, §6.2_
+  - [ ] 18.2 Distinguish confirmed authorization denial from infrastructure failure in T_release
+    - **Deliverable:** a typed release-outcome classifier used by T_release, with three outcome classes:
+
+      | Outcome class | Condition | Effect |
+      |---|---|---|
+      | Confirmed authorization denial | One of the R33.4 Hard Authorization Denial conditions AGENT_NOT_ACTIVE through TOOL_ACCESS_NOT_APPROVED evaluated as true against current state | First release: OUTPUT_WITHHELD (terminal). Later release: withheld for this attempt only; status stays EXECUTED. |
+      | Infrastructure failure | Any condition in design §3.2.6, an audit-write failure, or a policy-engine exception | Rollback; Response-Only Result; status unchanged; no output |
+      | Undetermined applicability | POLICY_APPLICABILITY_UNKNOWN at release | **BLOCKED.** See Blocker B1. Implement only a fail-closed placeholder that returns no output **and leaves status unchanged**, raising a `BLOCKED_DECISION_B1` marker in code and tests. Don't ship the S4 checkpoint with this unresolved. |
+
+    - **Dependencies:** 18.1
+    - **Verify:** `npm test -w apps/server -- release.classifier` (planning addition)
+    - **Accept:** every §3.2.6 error class maps to "infrastructure failure"; only R33.4 hard-denial Findings map to "confirmed denial".
+    - _Requirements: 16.5, 16.12, 32.10, 32.13, 32.16, 33.4; Design: §3.2.6, §3.7_
+  - [ ] 18.3 Output Release Request endpoints (T_release)
+    - **Deliverable:**
+      - `POST /gw/v1/actions/{id}/release`, plus `POST /api/v1/requests/{id}/release` for the Requester's own preview, following design §3.7: full authentication and scope; maintenance check; status gate; fresh recheck; durable Re-evaluation Record and release-attempt audit event before the response; output read inside the transaction and returned only after commit.
+      - Repeatable release of the same stored bytes, with no retrieval counter.
+      - `Cache-Control: no-store` and `Pragma: no-cache`.
+      - "output returned in response" wording, with no client-receipt claim.
+      - No import path to the model adapter.
+      - The asymmetry (behavior 2) documented in `docs/DEMO.md` and in the limitations text.
+    - **Dependencies:** 18.2
+    - **Verify:** `npm run test:db -- H-05 H-06 H-08 S-03 H-11 H-12 H-13`
+    - **Accept:** H-05, H-06, H-08 and S-03 are implemented, plus *(planning additions)*:
+      - **H-11:** a confirmed authorization failure on the *first* release makes it OUTPUT_WITHHELD; a later resume and retrieval still return no output.
+      - **H-12:** after a successful first release, revocation withholds one retrieval and the status stays EXECUTED; once authorization is restored, retrieval returns the same bytes.
+      - **H-13:** an injected lock timeout, deadlock, audit-insert failure or policy-engine exception during the *first* release returns a Response-Only Result, leaves the status RESULT_RECORDED, and a later authorized release succeeds.
+    - _Requirements: 25.4, 29.10, 29.21, 32.10 to 32.18, 33.4; Design: §3.7, §6.3, §12.3_
+
+- [ ] 19. Drafting and outbox scenarios
+  - [ ] 19.1 Agent drafting flow and draft preview
+    - **Deliverable:** the agent "draft reply" intent through a hosted operation; the UI draft preview with the label "AI-generated draft. Requires human review before sending."; status labels `in_flight`, `completed_pending_release`, `released`, `failed`, `outcome_unknown` and `withheld`.
+    - **Dependencies:** 18.3
+    - **Verify:** `npm run test:e2e -- s4-draft` *(planning addition, fake provider)*
+    - **Accept:** R23.6 works; the label appears only on customer-facing previews.
+    - _Requirements: 18.22, 18.23, 23.6; Design: §6.2, §9.1_
+  - [ ] 19.2 Secondary outbox publication
+    - **Deliverable:** the "publish draft" intent: REQUIRE_APPROVAL, then approval, then `/execute`, which writes one `customer_messages_demo` row (synthetic, not delivered) with no network call. Plus an outbox view.
+    - **Dependencies:** 19.1, 11.1
+    - **Verify:** `npm run test:e2e -- s4-outbox` *(planning addition)*; a network-call spy asserts there is no outbound request.
+    - **Accept:** the R28 flow works.
+    - _Requirements: 24.4, 28.1 to 28.6; Design: §9.3_
+
+- [ ] 20. Optional live-model demonstration (manual, not in CI)
+  - **Deliverable:** `npm run demo:live`, which uses `MODEL_BASE_URL`, `MODEL_NAME` and `MODEL_API_KEY` from `.env` and records latency and outcome class to a local file outside the repository. It is documented as non-deterministic and not part of pass or fail.
+  - **Dependencies:** 19.1
+  - **Verify:** manual run only; excluded from `npm test` and CI by configuration.
+  - **Accept:** CI configuration shows no live-provider step.
+  - _Requirements: 32.5; Design: §10.3_
+
+- [ ] 21. **Checkpoint S4: human review**
+  - Review: the drafting, release and outbox flows; tests H-01, H-05, H-06, H-08, H-09, H-11 to H-13, K-03, K-04, C-09 and S-03 implemented; **Blocker B1 decided and task 18.2's undetermined-applicability branch implemented accordingly** before approval.
+  - Stop for your approval before S5.
+
+---
+
+### S5: Monitoring, read-only MCP, views, accessibility
+
+- [ ] 22. Monitoring
+  - [ ] 22.1 Monitor worker and alerts
+    - **Deliverable:**
+      - Migrations for `alerts` (partial unique open-alert index), `alert_evidence`, `monitor_processed`, `monitoring_config_versions` and `phrase_lists` (versioned).
+      - A monitor loop (every 5 s, 5-minute window, processed-event table, no `seq` cursor) evaluating the eight checks on Findings and check IDs, with demo-default labels, config version, threshold and observed value.
+      - "Not evaluated" status when inputs are unavailable.
+      - No governance writes.
+    - **Dependencies:** S4
+    - **Verify:** `npm run test:db -- M-01 M-02`
+    - **Accept:** M-01 (all boundary cases) and M-02 are implemented, including R23.15 (the third HR denial raises MON-REPEATED-DENIAL).
+    - _Requirements: 18.1 to 18.21, 18.27, 23.15; Design: §7.4_
+  - [ ] 22.2 Monitoring and alerts UI
+    - **Deliverable:** a Monitoring view with check definitions, inputs, thresholds, windows and limitations; the "synthetic estimate" cost label; heuristic phrase-check wording with false-positive text; alert status changes (Reviewer or Administrator); and the empty-state wording.
+    - **Dependencies:** 22.1
+    - **Verify:** `npm run test:e2e -- s5-monitoring` *(planning addition)*
+    - **Accept:** each label and statement from R18 is visible.
+    - _Requirements: 18.12, 18.13, 18.16 to 18.21, 18.26; Design: §9.1_
+
+- [ ] 23. Read-only MCP interface
+  - **Deliverable:**
+    - The read API (`/api/v1/read/*`, GET only), authorized per call against the token's scopes and the account's current roles, with redacted DTOs.
+    - `mcp_tokens` migration and `operator mcp-token issue|revoke|list` (raw token printed once; hash stored; default 7-day and maximum 30-day expiry).
+    - `apps/mcp` stdio server with the six tools, depending only on the MCP SDK and `fetch`.
+  - **Dependencies:** S4
+  - **Verify:** `npm run test:db -- T-01 O-03`; `node scripts/check-mcp-deps.mjs`
+  - **Accept:** T-01 and O-03 are implemented. O-03 checks that the route table has no reset, maintenance or audit-mutation routes, and that MCP is GET-only.
+  - _Requirements: 11.11, 16.1, 17.1, 17.2, 22.1 to 22.4, 29.5; Design: §2.6, §8.2_
+
+- [ ] 24. Inventory, scope and limitations views
+  - **Deliverable:** a dashboard with the Recorded Inventory (unlinked flag), owners, pending approvals, recent decisions and audit search; agent detail and scope views; risk tiers labeled as internal classification; a Limitations view with every R25.4 statement, including both intentional behaviors above and "delivered information can't be recalled".
+  - **Dependencies:** S4, 22.1
+  - **Verify:** `npm run test:e2e -- s5-views` *(planning addition)*
+  - **Accept:** each R20.1, R1.7, R2.10, R2.11 and R25.4 item is present.
+  - _Requirements: 1.7, 2.7, 2.9 to 2.11, 3.6, 4.7, 5.8, 6.5, 7.8, 7.9, 8.11, 11.13, 20.1, 23.4, 24.9, 25.1 to 25.5; Design: §9.1_
+
+- [ ] 25. Accessibility and restrained Halloween presentation
+  - **Deliverable:**
+    - Design tokens (dark default; AA contrast); themed labels always paired with the plain term; text labels on every status and severity.
+    - Keyboard paths for the four core workflows, with visible focus.
+    - Reduced motion; no sound, gore or game mechanics.
+  - **Dependencies:** 24
+  - **Verify:** `npm run test:e2e -- U-01` (Playwright with axe-core, keyboard-only runs of the R23 and R28 flows on the fake provider)
+  - **Accept:** U-01 is implemented.
+  - _Requirements: 20.5, 21.1 to 21.7; Design: §9.4_
+
+- [ ] 26. **Checkpoint S5: human review**
+  - Review: monitoring, MCP and views; tests M-01, M-02, T-01, O-03 and U-01 implemented; manual check of the Halloween theme for restraint.
+  - Stop for your approval before S6.
+
+---
+
+### S6: Operations, reset, performance and submission documentation
+
+- [ ] 27. Maintenance, Quiescence and operator-controlled reset
+  - [ ] 27.1 Admission control and process heartbeats
+    - **Deliverable:**
+      - `process_heartbeats` (every 5 s), with a refusal to start a second live server unless in MAINTENANCE.
+      - The MAINTENANCE posture on startup: read-only views, a banner, sweepers only until Quiescence, and the monitor and output release off.
+      - The R29.22 allowed-operation list enforced in one admission function.
+    - **Dependencies:** S5
+    - **Verify:** `npm run test:db -- admission` (planning addition); `npm run test:db -- H-07`
+    - **Accept:** H-07 is implemented: release during maintenance gives ENVIRONMENT_RESET_IN_PROGRESS with no output, and nothing is released after exit until an explicit call.
+    - _Requirements: 29.10, 29.18, 29.21, 29.22; Design: §8.1, §8.6, §8.7_
+  - [ ] 27.2 Reset CLI phases
+    - **Deliverable:** `operator reset start|status|drain|export|skip-export|teardown|abort`, `maintenance inspect|exit` and Ctrl-C handling.
+      - `reset start` takes exclusive L1, enters maintenance and writes its audit event in one transaction. If the event can't be written, the reset doesn't start.
+      - `drain` confirms Quiescence (stopped processes, no live lease, no in-timeout dispatch), with a configurable drain timeout (default 90 s). A timeout aborts the reset and the System stays in MAINTENANCE.
+      - `export` writes redacted, versioned JSON to an operator path, refusing paths in the repository or web root, with unknown outcomes marked. A failed export aborts unless the operator skips.
+      - `teardown` re-verifies Quiescence immediately before dropping, recreates the database, re-seeds, and sets a new generation and digest key.
+      - Every phase is audited with `PGG_OPERATOR_ID`. No HTTP route exists for any of this.
+    - **Dependencies:** 27.1
+    - **Verify:** `npm run test:db -- O-01 O-02 P-06`
+    - **Accept:** O-01, O-02 and P-06 are implemented.
+    - _Requirements: 29.1 to 29.26, 34.18, 34.19; Design: §8.2 to §8.6_
+  - [ ] 27.3 Mapping-storage failure
+    - **Deliverable:** fault injection for idempotency-mapping storage that is unavailable or uncertain at intake.
+    - **Dependencies:** 6.2
+    - **Verify:** `npm run test:db -- A-03`
+    - **Accept:** A-03 is implemented: a response-only rejection with no request and no effect.
+    - _Requirements: 34.13; Design: §5.4_
+
+- [ ] 28. Performance measurement harness
+  - **Deliverable:** `npm run perf`, running autocannon against the documented workload (5 synthetic agents, 10 requests per second for 60 s, fake provider), plus Playwright tracing for dashboard and timeline load. Results go to `docs/EVALUATION.md` as measured numbers, with the host size stated; targets are listed separately and labeled as targets.
+  - **Dependencies:** S5
+  - **Verify:** `npm run perf -- --dry-run` validates the configuration. The real run is manual.
+  - **Accept:** `EVALUATION.md` contains no number that wasn't measured.
+  - _Requirements: 26.1 to 26.4; Design: §10.4_
+
+- [ ] 29. Container image and deployment runbook (no provisioning)
+  - **Deliverable:**
+    - A `Dockerfile` (one image; `server` and `agent` entrypoints; non-root user; no secrets baked in).
+    - `docs/DEPLOY.md`, describing the single-host deployment, host secret store, HTTPS requirement and operator shell access.
+    - Nothing is provisioned. Any provisioning needs your explicit approval.
+  - **Dependencies:** 27.2
+  - **Verify:** `docker build .` locally; `npm run check:secrets` over the image context
+  - **Accept:** the image builds and starts against local PostgreSQL in `NODE_ENV=production` only when HTTPS settings are present; otherwise it refuses to start.
+  - _Requirements: 9.9, 17.4; Design: §1.1, §8.7_
+
+- [ ] 30. Submission documentation
+  - **Deliverable:**
+    - Full `README.md`: overview, setup, demo script, limitations, both intentional behaviors, how Kiro was used.
+    - `docs/RESET.md` (runbook including downtime and safe evidence handling) and `docs/DEMO.md` (primary refund flow, secondary outbox flow, release asymmetry).
+    - `docs/DEMO_DATA.md` (synthetic data statement), `docs/ORIGINALITY.md` (with the novelty statement) and `docs/THIRD_PARTY_NOTICES.md` (generated from the dependency licenses).
+    - `LICENSE`. This requires your choice of license; see Decision D-LIC.
+  - **Dependencies:** 27 to 29
+  - **Verify:** `npm run docs:check` *(planning addition)* checks that the required files exist, the novelty statement is verbatim, the limitations list matches R25.4, and no "tamper-proof", "compliant" or "exactly-once" claims appear.
+  - **Accept:** a reviewer can run the full demo from the README on a clean clone.
+  - _Requirements: 16.9, 16.10, 24.1, 25.1 to 25.5, 29.14, 29.25, 31.18; Design: §6.3, §8.5; implementation-notes §10_
+
+- [ ] 31. **Final checkpoint S6: human review**
+  - Review: the reset runbook dry-run on a local environment; tests O-01, O-02, P-06, A-03 and H-07 implemented; measured performance numbers recorded (if the run was performed); documentation complete; `check:secrets` clean.
+  - No push, publish or deploy without your instruction.
+
+---
+
+## Notes
+
+### Test Coverage Map
+
+Every design test (§10.2) and every planning-added test is mapped to the task that implements it. "Implemented" in this plan means the test is written. No test has been executed.
+
+| Test | Task | Test | Task | Test | Task |
+|---|---|---|---|---|---|
+| A-01 | 6.2 | C-09 | 18.1 | M-01 | 22.1 |
+| A-02 | 14.6 | C-10 | 14.1 | M-02 | 22.1 |
+| A-03 | 27.3 | G-01 | 14.5 | O-01 | 27.2 |
+| A-04 | 2.2 | H-01 | 17 | O-02 | 27.2 |
+| B-01 | 7.3 | H-02 (write) | 11.3 | O-03 | 23 |
+| B-02 | 5.1 | H-02 (hosted) | 18.1 | P-01 | 11.1 |
+| C-01 | 11.1 | H-03 | 11.3 | P-02 | 6.2 |
+| C-02 | 6.2 | H-04 | 11.3 | P-03 | 11.3 |
+| C-03 | 14.1 | H-05 | 18.3 | P-04 | 11.3 |
+| C-03a | 14.1 | H-06 | 18.3 | P-05 | 6.3 |
+| C-03b | 14.1 | H-07 | 27.1 | P-06 | 27.2 |
+| C-03c | 14.1 | H-08 | 18.3 | Q-01 | 3.4 |
+| C-04 | 14.3 | H-09 | 18.1 | Q-02 | 3.3, 7.4 (extended in 12.2, 23) |
+| C-05 | 10.1 | H-10 | 11.3 | R-01 | 11.1 |
+| C-06 | 11.1 | I-01 | 14.1 | R-02 | 11.1 |
+| C-07 | 11.1 | I-02 | 14.2 | S-01 | 14.3 |
+| C-08 | 14.1 | I-03 | 14.4 | S-02 | 14.3 |
+| K-01 | 11.1 | K-03 | 18.1 | S-03 | 18.3 |
+| K-02 | 11.2 | K-04 | 18.1 | S-04 | 14.3 |
+| T-01 | 23 | U-01 | 25 | | |
+
+**Planning additions:**
+
+| Test | Task | Purpose |
+|---|---|---|
+| N-01 | 5.2 | Authentication failures |
+| H-11 | 18.3 | First-release confirmed denial is permanent |
+| H-12 | 18.3 | Later-release denial affects one attempt only |
+| H-13 | 18.3 | Infrastructure failure at first release isn't treated as a denial |
+| release.classifier | 18.2 | Release-outcome classification |
+| Lookup-no-receipt assertion | 11.3 | Behavior 1 |
+| db.roles, operator.seed, tx.helpers, logger.redaction, admission, export.contract | 2.1, 4.2, 6.1, 1.3, 27.1, 12.2 | Supporting checks |
+| s1-flow, s2-approval, s2-refund, s3-governance, s4-draft, s4-outbox, s5-monitoring, s5-views | 7.2, 10.2, 12.1, 15, 19.1, 19.2, 22.2, 24 | Slice end-to-end flows |
+| docs:check | 30 | Submission documentation |
+
+All 58 design tests are mapped. TC-001 to TC-031 in `docs/implementation-notes.md` are covered by these tests and the slice end-to-end flows.
+
+---
+
+### Blockers and decisions
+
+#### Blocker B1: undetermined applicability at the first output release (decide before task 18.2 is completed)
+
+**Conflict.**
+
+- R33.4 says the release recheck "SHALL withhold the output when applicability cannot be determined".
+- R32.10 says that if the release recheck "fails", the request becomes OUTPUT_WITHHELD, which is terminal.
+- Design §3.7, step 5 and its outcome table, combine the two: undetermined applicability on the first release permanently withholds the result.
+
+That treats an *indeterminate* evaluation the same as a *confirmed* authorization denial, which you asked not to do. It is also inconsistent with execution-time handling, where undetermined applicability gives a recoverable BLOCKED_PENDING_REVIEW (R13.12, R30.8 to R30.15).
+
+**Already distinct (no conflict):** infrastructure failures (design §3.2.6, R16.5, R32.16) and policy-engine exceptions roll back as Response-Only Results and never set OUTPUT_WITHHELD. Task 18.2 implements that.
+
+**Smallest resolutions. Choose one; I haven't chosen.**
+
+- **(a) Per-attempt withhold.** Amend R32.10 to "…set it to OUTPUT_WITHHELD … if the recheck finds a confirmed Hard Authorization Denial", and amend R33.4 so that undetermined applicability withholds only that attempt and leaves the request RESULT_RECORDED. Later release attempts recheck again.
+- **(b) Recoverable block.** Undetermined applicability at release sets BLOCKED_PENDING_REVIEW (with the previous status RESULT_RECORDED), recoverable only by a complete re-evaluation, mirroring R30.12. This needs amendments to R32.10 and R33.4, plus a release case in R30.12.
+- **(c) Keep the literal reading.** Undetermined applicability on first release is terminal OUTPUT_WITHHELD. This contradicts your "don't conflate" instruction, so it would need your explicit confirmation.
+
+#### Decision D-LIC: license choice (needed before task 30)
+
+The submission requires a visible open-source license. I won't choose one on your behalf.
+
+#### Note: live-model provider (optional)
+
+Task 20 needs a provider endpoint and key in your local `.env`. No automated task depends on it.
+
+No other requirement or design conflict was found during planning.
