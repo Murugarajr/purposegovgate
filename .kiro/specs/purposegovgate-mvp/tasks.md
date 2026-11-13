@@ -118,7 +118,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
 
 ### S1: Smallest vertical slice
 
-- [ ] 1. Workspace, tooling and secret hygiene
+- [x] 1. Workspace, tooling and secret hygiene
   - [x] 1.1 Create the npm-workspaces monorepo
     - **Deliverable:**
       - Root `package.json` with workspaces `apps/server`, `apps/agent`, `apps/web`, `apps/mcp` and `packages/core`; shared `tsconfig.base.json`; `.nvmrc` (Node 22); `"engines": {"node": ">=22"}`.
