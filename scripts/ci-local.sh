@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Runs the same steps as .github/workflows/ci.yml locally. Needs the isolated local PostgreSQL running (test:db, test:e2e).
+set -euo pipefail
+npm run check:secrets
+node scripts/check-secrets.mjs --selftest
+npm run lint
+npm run lint:selftest
+npm run typecheck
+npm test
+npm run test:db
+npm run build
+npm run test:e2e

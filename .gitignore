@@ -38,3 +38,8 @@ npm-debug.log*
 .DS_Store
 .idea/
 .vscode/
+
+# Local isolated PostgreSQL cluster and test artifacts (never committed)
+.local/
+*.tsbuildinfo
+vite.config.d.ts

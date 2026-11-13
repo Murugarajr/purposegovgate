@@ -1,0 +1,49 @@
+{
+  "name": "purposegovgate",
+  "private": true,
+  "version": "0.1.0",
+  "description": "PurposeGovGate: Agent Action → Governance Gate. Let agents work. Make humans accountable for what matters.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "lint:selftest": "node scripts/lint-selftest.mjs",
+    "format": "prettier --write .",
+    "test": "npm test --workspaces --if-present",
+    "test:db": "npm run test:db -w apps/server --",
+    "test:e2e": "playwright test",
+    "build": "npm run typecheck && npm run build -w apps/web",
+    "dev": "node scripts/dev.mjs",
+    "check:secrets": "node scripts/check-secrets.mjs",
+    "gen:secrets": "node scripts/gen-secrets.mjs",
+    "db:local": "node scripts/db-local.mjs",
+    "db:create": "tsx --env-file=.env scripts/db-admin.ts create",
+    "db:reset:dev": "tsx --env-file=.env scripts/db-admin.ts reset-dev",
+    "db:migrate": "tsx --env-file=.env apps/server/src/db/migrate-cli.ts up",
+    "db:migrate:down": "tsx --env-file=.env apps/server/src/db/migrate-cli.ts down --all",
+    "db:migrate:status": "tsx --env-file=.env apps/server/src/db/migrate-cli.ts status",
+    "seed": "tsx --env-file=.env apps/server/src/operator.ts seed --config config/governance.seed.json",
+    "start:server": "tsx --env-file=.env apps/server/src/index.ts",
+    "start:agent": "tsx --env-file=.env apps/agent/src/index.ts",
+    "ci:local": "bash scripts/ci-local.sh"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.0",
+    "@types/node": "^26.6.6",
+    "eslint": "^10.14.0",
+    "fast-check": "^4.10.2",
+    "prettier": "^3.10.1",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.72.2",
+    "vitest": "^5.1.0"
+  }
+}

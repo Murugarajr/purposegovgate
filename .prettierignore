@@ -1,0 +1,6 @@
+node_modules
+dist
+.local
+.kiro
+docs
+package-lock.json

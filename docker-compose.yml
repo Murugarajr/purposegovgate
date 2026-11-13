@@ -1,0 +1,22 @@
+# Optional: PostgreSQL in Docker instead of the project-local cluster (scripts/db-local.mjs). Use one or the other, not both,
+# because both listen on PGG_DB_PORT (default 55432). NOT VERIFIED in this repository's S1 run: the Docker daemon was not running.
+# Reads PGG_OWNER_PASSWORD and PGG_DB_PORT from .env (run `npm run gen:secrets` first). Bound to 127.0.0.1 only.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: pgg_owner
+      POSTGRES_PASSWORD: ${PGG_OWNER_PASSWORD:?run npm run gen:secrets first}
+      POSTGRES_DB: pgg_dev
+    ports:
+      - '127.0.0.1:${PGG_DB_PORT:-55432}:5432'
+    volumes:
+      - pgg_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U pgg_owner -d pgg_dev']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgg_db_data:
