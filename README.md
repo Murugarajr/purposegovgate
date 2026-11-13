@@ -39,6 +39,25 @@ Open **http://localhost:4000** (use `localhost`, not `127.0.0.1`: the Origin che
 
 **Docker instead of the local cluster:** `docker compose up -d db` replaces the `db-local.mjs init` and `start` steps. Run one or the other, not both, because both use port 55432. The compose file has not been verified yet.
 
+### Environment variables
+
+`npm run gen:secrets` writes `.env` from `.env.example` with random values. Values are never printed. In local development every process loads the whole `.env`, so the server's environment holds all of these, but its code reads only the application credential (a unit test checks this). Production deployments should give each process only what it uses. If a required secret is missing or too short, the server, agent and seed command stop at startup and name the variable (never its value).
+
+| Variable | Used by | Purpose |
+| --- | --- | --- |
+| `PGG_OWNER_PASSWORD` | migrations, `db:create`, tests | `pgg_owner` cluster superuser. Server and agent code never read it |
+| `PGG_APP_PASSWORD` | server | `pgg_app`, the least-privilege application role |
+| `PGG_OPERATOR_DB_PASSWORD` | `npm run seed` | `pgg_operator`, the operator CLI role. Server code never reads it |
+| `PGG_OPERATOR_ID` | `npm run seed` | operator name written to the first audit event |
+| `PGG_DB_HOST`, `PGG_DB_PORT`, `PGG_DB_NAME` | all | non-secret database location (default `127.0.0.1:55432`, `pgg_dev`) |
+| `INTEGRATION_KEY` | agent, seed | the agent runtime's gateway credential (stored only as a hash) |
+| `AGENT_INBOUND_KEY` | server, agent | authenticates the server's calls to the agent |
+| `DIGEST_KEY`, `SESSION_SECRET` | server | request digests and session identifiers (HMAC) |
+| `SEED_PASSWORD_DEMO_*` | seed | one password per demo account |
+| `PUBLIC_ORIGINS`, `SERVER_PORT`, `AGENT_PORT`, `AGENT_URL` | server, agent | non-secret addresses |
+| `DATABASE_URL` | server (optional) | overrides the application connection only |
+| `MODEL_*` | later slice | unused in S1 |
+
 ### Demo accounts
 
 Usernames only. Passwords are generated into `.env`.
@@ -60,6 +79,7 @@ npm run test:db           # server integration tests against a separate database
 npx playwright install chromium   # once
 npm run test:e2e          # browser tests against a separate stack and database, pgg_e2e
 npm run check:secrets
+npm run check:mcp-deps    # apps/mcp must not reach a database driver (also checked in CI)
 ```
 
 Databases are kept apart: `pgg_dev` is yours, `pgg_test` is recreated by `test:db`, and `pgg_e2e` is recreated by `test:e2e`. Test helpers refuse to reset any other database name. `npm run ci:local` runs the whole CI sequence.
@@ -86,6 +106,6 @@ Databases are kept apart: `pgg_dev` is yours, `pgg_test` is recreated by `test:d
 
 ## Known gaps in S1
 
-- R16.2: a rejected attempt to modify an audit row is blocked but not recorded as a new event. The design does not say how. See `docs/implementation-notes.md`, "Open gap: R16.2".
-- `docker-compose.yml` and the GitHub Actions workflow have not been run.
+- **R16.2:** an attempt to modify or delete an audit row *through the application* is rejected, rolled back and recorded as a new event (tested). An attempt by direct SQL from a bare database connection is blocked by the database but not recorded. Whether the requirement covers that is awaiting a decision. See `docs/implementation-notes.md`, "R16.2".
+- **NOT RUN:** `docker-compose.yml` (the Docker daemon was off; S1 used the project-local cluster) and the GitHub Actions workflow (never pushed). Both are written and parse as YAML. `npm run ci:local` runs the same steps locally.
 - Refunds, approvals, writes, hosted models and MCP arrive in S2 to S5.

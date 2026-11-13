@@ -129,27 +129,26 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Verify:** `npm ci && npm run typecheck && npm run lint && npm run build`
     - **Accept:** a clean checkout installs and builds; each workspace exposes one placeholder test that Vitest discovers.
     - _Design: §1.1, §1.3_
-  - [ ] 1.2 Add project lint and boundary rules
+  - [x] 1.2 Add project lint and boundary rules
     - **Deliverable:**
       - ESLint rules forbidding session-level advisory locks (`pg_advisory_lock(` and `pg_advisory_lock_shared(`).
       - A boundary rule: the release module may not import the model adapter.
       - A boundary rule: `apps/mcp` may not depend on `pg` or `kysely`.
-      - `scripts/check-mcp-deps.mjs`, which checks the dependency tree.
+      - `scripts/check-mcp-deps.mjs`, which walks the `apps/mcp` dependency tree in `package-lock.json` and scans `apps/mcp/src`, failing on `pg`, `kysely`, `@pgg/server`, a database URL or a driver import (design §2.6).
     - **Dependencies:** 1.1
-    - **Verify:** `npm run lint`; `node scripts/check-mcp-deps.mjs`; a negative fixture file per rule must make lint fail (`npm run lint:selftest`).
+    - **Verify:** `npm run lint`; `npm run check:mcp-deps`; a negative fixture file per rule must make lint fail (`npm run lint:selftest`); positive controls for the dependency check (`apps/mcp/src/check-mcp-deps.test.ts`, and `node scripts/check-mcp-deps.mjs --selftest`).
     - **Accept:** each rule rejects its negative fixture and passes on the real tree.
-    - **Not done (S1):** the three lint rules and `npm run lint:selftest` pass, but `scripts/check-mcp-deps.mjs` (the dependency-tree check) was not written.
     - _Requirements: 22.2, 32.14; Design: §3.2.1, §3.7, §2.6_
-  - [ ] 1.3 Secret hygiene and environment template
+  - [x] 1.3 Secret hygiene and environment template
     - **Deliverable:**
-      - `.env.example` with placeholder names only: `DATABASE_URL`, `OPERATOR_DATABASE_URL`, `INTEGRATION_KEY`, `AGENT_INBOUND_KEY`, `DIGEST_KEY`, `SESSION_SECRET`, `MODEL_API_KEY`, `MODEL_BASE_URL`, `MODEL_NAME`, `PGG_OPERATOR_ID`, and seed password variables.
+      - `.env.example` with empty placeholders for every secret, and non-secret local defaults (ports, origins, database host, port and name). Names, with separate credentials per database role: `PGG_OWNER_PASSWORD` (migrations only), `PGG_APP_PASSWORD` (the application role `pgg_app`), `PGG_OPERATOR_DB_PASSWORD` (the CLI role `pgg_operator`), `INTEGRATION_KEY`, `AGENT_INBOUND_KEY`, `DIGEST_KEY`, `SESSION_SECRET`, `MODEL_API_KEY`, `MODEL_BASE_URL`, `MODEL_NAME`, `PGG_OPERATOR_ID`, and the `SEED_PASSWORD_*` variables. Connection URLs are built from these variables and are never stored. `DATABASE_URL` is an optional override for the application connection only.
       - `scripts/check-secrets.mjs`, a repository-wide regex scan for key, token and private-key patterns, run by `npm run check:secrets`.
       - A pino logger configuration with redaction paths for `authorization`, `cookie`, `set-cookie` and `x-pgg-requester-session`.
       - `.gitignore` verified (already present).
     - **Dependencies:** 1.1
     - **Verify:** `npm run check:secrets`; unit test `logger.redaction` (planning addition) asserts that redacted headers never appear in output.
-    - **Accept:** the scan passes on the repository and fails on a planted fake key in a temporary fixture; `.env.example` contains no values.
-    - **Not done (S1):** `.env.example` has placeholders for every secret but also non-secret defaults (ports, origins, database name), and uses `PGG_*` names instead of `DATABASE_URL` and `OPERATOR_DATABASE_URL`. Scanner, self-test and `logger.redaction` pass. Needs your decision on the deviation.
+    - **Accept:** the scan passes on the repository and fails on a planted fake key in a temporary fixture; `.env.example` holds no secret values; a missing required secret stops startup with a message that names the variable (unit test `env.config`).
+    - **Naming decision (S1 closeout):** the implemented `PGG_*` names are accepted in place of `DATABASE_URL` and `OPERATOR_DATABASE_URL`. `design.md` lines 230 and 910 still use the earlier names.
     - _Requirements: 17.1, 17.4; Design: §2.4_
   - [x] 1.4 CI workflow
     - **Deliverable:** `.github/workflows/ci.yml` running `npm ci`, `check:secrets`, `lint`, `typecheck`, `test`, and `test:db` against a `postgres:16` service. It has no deploy step and no secrets.
@@ -185,7 +184,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Dependencies:** 2.1
     - **Verify:** `npm run db:migrate && npm run db:migrate:down && npm run db:migrate`; `npm run test:db -- A-04`
     - **Accept:** migrations run up, down and up cleanly; A-04 (UPDATE, DELETE or TRUNCATE on audit rows as the app role errors and the attempt is recorded) is implemented.
-    - **Open gap (S1):** rejection is implemented and tested. Recording the rejected attempt (R16.2) has no mechanism in design §7.1. This sub-criterion is not done; see `docs/implementation-notes.md`, "Open gap: R16.2".
+    - **Open (S1):** rejection is implemented and tested. Recording rejected attempts (R16.2) is implemented and tested for attempts observed by the application's database layer. It is NOT done for direct SQL by a bare database connection, which is how A-04 is worded. This task stays unchecked until you rule on that; see `docs/implementation-notes.md`, "R16.2".
     - _Requirements: 1.3, 15.2, 15.8, 16.1 to 16.3, 16.8, 31.1, 31.2, 34.4; Design: Data Models, §3.2.3, §5.1, §7.1_
 
 - [x] 3. Core package: deterministic governance logic
@@ -239,7 +238,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - _Requirements: 1.1, 1.2, 2.1 to 2.5, 2.8, 3.1 to 3.3, 4.1 to 4.4, 5.1 to 5.4, 5.9, 6.1 to 6.3, 23.1 to 23.3, 23.7, 23.20, 24.1, 24.2, 24.10, 30.1, 30.2; Design: §2.3, §9.1_
   - [x] 4.2 `operator seed` CLI command
     - **Deliverable:** `apps/server/src/operator.ts seed --config …`. It:
-      - runs as `OPERATOR_DATABASE_URL` and refuses to run without `PGG_OPERATOR_ID`;
+      - connects as the `pgg_operator` role using `PGG_OPERATOR_DB_PASSWORD` (never the application or owner credential) and refuses to run without `PGG_OPERATOR_ID`;
       - reads passwords only from environment variables and hashes them with argon2id;
       - stores only hashes of keys;
       - creates the environment generation and digest key ID;
@@ -247,7 +246,6 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Dependencies:** 2.2, 4.1
     - **Verify:** `npm run test:db -- operator.seed` (planning addition): no plaintext password or key in any table; the generation is set; the first audit event names the operator.
     - **Accept:** a fresh database can be seeded reproducibly from `.env` values.
-    - **Deviation:** the operator connects with `PGG_OPERATOR_DB_PASSWORD` and the `pgg_operator` role instead of an `OPERATOR_DATABASE_URL` variable.
     - _Requirements: 15.3, 17.4, 24.10, 29.26; Design: §2.3, §2.4, §8.2_
 
 - [x] 5. Authentication and trusted context

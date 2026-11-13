@@ -1339,21 +1339,31 @@ Linked changes: entering any terminal state other than EXECUTED invalidates any 
 | APPROVED | Policy change, owner change, suspension, lifecycle exit, re-evaluation, reviewer invalidation, failed revalidation, deterministic failure, request terminal | INVALIDATED | 12.16, 12.22, 27.13, 27.14, 30.13, 30.17, 31.10, 31.11, 31.14 |
 | Terminal | Resume, maintenance exit, or any other trigger | Unchanged | 27.12, 29.21, 30.14 |
 
-## Open gap: R16.2 recording of rejected audit-modification attempts (found in S1)
+## R16.2 recording of rejected audit-modification attempts (S1 closeout)
 
-**Status:** not implemented. Task 2.2 and test A-04 stay unchecked. Nothing here counts as passing.
+**Requirement text (R16.2):** "IF any user, including an Administrator, attempts to modify or delete an Audit Event through the System, THEN THE System SHALL reject the attempt and record it as a new Audit Event." R16.1 defines "through the System" as any user interface, API or MCP tool. Design §7.1 says the same. R16.9 states that the controls stop application-level changes only, and that a privileged database or host operator can still alter rows.
 
-**What exists and is tested (A-04, R16.1):**
-- `pgg_app` has INSERT and SELECT only on `audit_events`. UPDATE, DELETE and TRUNCATE fail with SQLSTATE 42501.
-- A trigger rejects UPDATE, DELETE and TRUNCATE for any role, including the owner, with SQLSTATE PGG01.
-- No HTTP route can change or delete audit data (route probe plus a fixed list of state-changing routes).
+**Actor scope:** any user, including an Administrator, acting through the System.
 
-**What is missing:** R16.2 and design 7.1 say a rejected attempt is "recorded as a new Audit Event". Neither says how.
-- The rejection is raised inside the failing statement, so that transaction aborts. A trigger cannot persist an event in it. Any event written there rolls back with it.
-- S1 has no application code path that can attempt such a change (R16.1), so no application handler exists to record one.
-- A direct SQL attempt by the app role (for example through an injection bug) fails with 42501 before the trigger runs.
+**Implemented and verified (application-observed attempts).** `apps/server/src/audit/rejection.ts`, wired into the governed transaction runner (`db/tx.ts`):
+- The statement is rejected by the database (the application role has no UPDATE or DELETE privilege, and a trigger rejects it for any role).
+- The whole transaction rolls back.
+- After the rollback, a sanitized `AUDIT_MODIFICATION_REJECTED` event is appended in a fresh transaction, through the same `insertAudit` control and identity sequence as every other event. It uses the application role that already failed, not the operator or owner role. No privilege was added. The original error is rethrown unchanged.
+- The event holds only: operation (UPDATE, DELETE or TRUNCATE), SQLSTATE, how it was rejected, and the transaction kind. No SQL text, values, row content or identifiers.
+- If the rejection event cannot be written, the modification stays rejected, one sanitized operational log entry says the event was NOT recorded, and nothing is claimed as durable. The failure path writes nothing to the database, so it cannot recurse. A throwing logger changes nothing.
+- PostgreSQL's permission error (42501) does not say which statement caused it, so the pool tags each failed query with its statement type (type only, never parameters). A failed INSERT into `audit_events` (an audit-write failure, R16.5) is therefore never reported as tampering.
+- Tests: `R16.2.audit-rejection.test.ts` (15 tests): original row unchanged, probe row in the same transaction rolled back, event survives, event sanitized, no privilege widened, logger failure cannot permit the change, classification is strict. Mutation check: with the recording call disabled, 8 of them fail.
 
-**Decision needed before any mechanism is added.** Candidate, for your approval:
-- When a governed transaction fails with PGG01, or with 42501 on `audit_events`, a handler opens a fresh transaction and inserts an `AUDIT_MODIFICATION_REJECTED` event. This needs INSERT only, so no protection is weakened.
-- It cannot record an attempt made outside the application (direct `psql`). Those stay covered by the limitation text in R16.9.
-- Not chosen: a trigger that writes through a second connection (`dblink`) or a logging channel. Both add privileges or infrastructure.
+**Not covered, and not claimed:**
+1. **Direct SQL outside the application** (for example a `psql` session using the application or owner credentials). The application never sees it. The database rejects it, and the PostgreSQL server log carries the error, but no Audit Event is created. R16.2's wording ("through the System") and R16.9 suggest this is outside the requirement, but that is a reading, not a ruling.
+2. **A-04 as worded in tasks.md** ("UPDATE, DELETE or TRUNCATE on audit rows as the app role errors and the attempt is recorded") reads as a bare connection by the app role. `A-04.audit-controls.test.ts` keeps one `it.todo` for it. Task 2.2 stays unchecked.
+3. **Who attempted it.** The event is attributed to `application`. S1 has no user-reachable operation that could modify an Audit Event (R16.1), so no authenticated actor ever reaches this layer. Any future path that could attempt one must pass the acting user into the event.
+4. **Paths outside governed transactions** (session rows, requester references, the pre-transaction audit inserts) are not observed. They issue fixed statements and none touches existing audit rows.
+
+**Decision needed from you (one of):**
+- (a) Confirm R16.2 means attempts through the System. Then reword A-04 to "through the application's database layer" and check task 2.2 once Docker verification of task 2.1 is settled.
+- (b) R16.2 also covers direct database access. Then a mechanism is needed that writes an event outside the failing statement's transaction, for example a `dblink` call from the trigger (needs an extension and a credential for the trigger), or a collector that turns the PostgreSQL server log into Audit Events. Both add privileges or infrastructure, so the design must choose first.
+
+## Accepted environment variable names (S1 closeout)
+
+The implemented `PGG_*` names are accepted: `PGG_OWNER_PASSWORD`, `PGG_APP_PASSWORD`, `PGG_OPERATOR_DB_PASSWORD`, `PGG_DB_HOST`, `PGG_DB_PORT`, `PGG_DB_NAME`, `PGG_OPERATOR_ID`. Connection URLs are built from them. `DATABASE_URL` remains an optional override of the application connection only. There is no `OPERATOR_DATABASE_URL`. `design.md` lines 230 and 910 still use the earlier names `DATABASE_URL` and `OPERATOR_DATABASE_URL` and have not been edited, because the design baseline is approved. They need a one-line follow-up if you want them aligned.
