@@ -104,8 +104,10 @@ Databases are kept apart: `pgg_dev` is yours, `pgg_test` is recreated by `test:d
 - In local development the cookie is named `pgg_session` and is not `Secure`, because plain `http://localhost` cannot carry Secure cookies in every browser. This is the only relaxation. Set `PGG_SECURE_COOKIES=true` for the production cookie shape, and `NODE_ENV=production` forces it and requires HTTPS origins. The e2e stack runs with the production cookie shape.
 - The audit trail is append-only under application and database controls. It is **not** tamper-proof against a privileged database operator.
 
-## Known gaps in S1
+## Known gaps and verification limits in S1
 
-- **R16.2:** an attempt to modify or delete an audit row *through the application* is rejected, rolled back and recorded as a new event (tested). An attempt by direct SQL from a bare database connection is blocked by the database but not recorded. Whether the requirement covers that is awaiting a decision. See `docs/implementation-notes.md`, "R16.2".
-- **NOT RUN:** `docker-compose.yml` (the Docker daemon was off; S1 used the project-local cluster) and the GitHub Actions workflow (never pushed). Both are written and parse as YAML. `npm run ci:local` runs the same steps locally.
+- **NOT RUN, Docker Compose (V-01):** `docker-compose.yml` is written and parses as YAML, but Docker was never started. S1 was verified on the project-local cluster. Do not treat Docker-based startup as supported or verified until V-01 is run. Task 2.1 stays open for this reason.
+- **NOT RUN, remote GitHub Actions (V-02):** the workflow was never pushed or run. `npm run ci:local` runs the same steps locally and passes.
+- Details and what is needed: `.kiro/specs/purposegovgate-mvp/tasks.md`, "Verification exceptions at the S1 checkpoint".
+- **Audit scope (R16.2):** an attempt to modify or delete an audit row *through the application* is rejected, rolled back and recorded as a new event. Direct SQL outside the application is rejected by PostgreSQL but is not itself recorded as an application Audit Event. Internal attempts are attributed to `application`; a future user-originated path must pass the trusted authenticated actor. See `docs/implementation-notes.md`, "R16.2".
 - Refunds, approvals, writes, hosted models and MCP arrive in S2 to S5.

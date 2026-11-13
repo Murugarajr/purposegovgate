@@ -1354,16 +1354,26 @@ Linked changes: entering any terminal state other than EXECUTED invalidates any 
 - PostgreSQL's permission error (42501) does not say which statement caused it, so the pool tags each failed query with its statement type (type only, never parameters). A failed INSERT into `audit_events` (an audit-write failure, R16.5) is therefore never reported as tampering.
 - Tests: `R16.2.audit-rejection.test.ts` (15 tests): original row unchanged, probe row in the same transaction rolled back, event survives, event sanitized, no privilege widened, logger failure cannot permit the change, classification is strict. Mutation check: with the recording call disabled, 8 of them fail.
 
-**Not covered, and not claimed:**
-1. **Direct SQL outside the application** (for example a `psql` session using the application or owner credentials). The application never sees it. The database rejects it, and the PostgreSQL server log carries the error, but no Audit Event is created. R16.2's wording ("through the System") and R16.9 suggest this is outside the requirement, but that is a reading, not a ruling.
-2. **A-04 as worded in tasks.md** ("UPDATE, DELETE or TRUNCATE on audit rows as the app role errors and the attempt is recorded") reads as a bare connection by the app role. `A-04.audit-controls.test.ts` keeps one `it.todo` for it. Task 2.2 stays unchecked.
-3. **Who attempted it.** The event is attributed to `application`. S1 has no user-reachable operation that could modify an Audit Event (R16.1), so no authenticated actor ever reaches this layer. Any future path that could attempt one must pass the acting user into the event.
-4. **Paths outside governed transactions** (session rows, requester references, the pre-transaction audit inserts) are not observed. They issue fixed statements and none touches existing audit rows.
+**Scope decision (S1 closeout, option (a)).** R16.2 covers audit-modification attempts through the application. Direct SQL attempts outside the application are outside this application-level recording guarantee. The database still rejects them (the application role gets SQLSTATE 42501, and any role hits the append-only trigger, PGG01), and the PostgreSQL server log carries the error. **A direct-SQL rejection is not itself recorded as an application Audit Event.** Nothing was added for it: no `dblink`, no log collector, no database privilege and no API. A privileged database operator can still alter rows (R16.9).
 
-**Decision needed from you (one of):**
-- (a) Confirm R16.2 means attempts through the System. Then reword A-04 to "through the application's database layer" and check task 2.2 once Docker verification of task 2.1 is settled.
-- (b) R16.2 also covers direct database access. Then a mechanism is needed that writes an event outside the failing statement's transaction, for example a `dblink` call from the trigger (needs an extension and a credential for the trigger), or a collector that turns the PostgreSQL server log into Audit Events. Both add privileges or infrastructure, so the design must choose first.
+**A-04, as amended** (tasks.md task 2.2), has two parts, each with executable coverage in `A-04.audit-controls.test.ts`:
+- (i) Direct UPDATE, DELETE and TRUNCATE with the app role are rejected by PostgreSQL, and the rejection leaves no row in the audit table.
+- (ii) An attempt observed by the application's database layer is rejected, the transaction is rolled back, and a sanitized event is recorded in a fresh transaction. `R16.2.audit-rejection.test.ts` covers the details.
+
+The earlier `it.todo` was replaced by an executable test of the approved scope, not deleted. **No todo remains.**
+
+**Actor attribution.** An internal attempt has no authenticated human actor, so the event is attributed to `application` (type SYSTEM). No user identity is guessed or filled in. S1 has no user-reachable operation that could modify an Audit Event (R16.1). Any future path that lets a user originate such an attempt must pass that user's trusted, authenticated identity (never one taken from request input) to the recording layer (`recordAuditModificationRejected`), and the event must then name that actor.
+
+**Other limits of the application-level recording:**
+- Statements outside governed transactions (session rows, requester references, the pre-transaction audit inserts) are not observed. They issue fixed statements and none touches existing audit rows.
+- The recording uses the application role that already failed. If that role cannot insert audit events, the rejection event cannot be written; the change stays rejected and one sanitized operational log entry says so.
 
 ## Accepted environment variable names (S1 closeout)
 
-The implemented `PGG_*` names are accepted: `PGG_OWNER_PASSWORD`, `PGG_APP_PASSWORD`, `PGG_OPERATOR_DB_PASSWORD`, `PGG_DB_HOST`, `PGG_DB_PORT`, `PGG_DB_NAME`, `PGG_OPERATOR_ID`. Connection URLs are built from them. `DATABASE_URL` remains an optional override of the application connection only. There is no `OPERATOR_DATABASE_URL`. `design.md` lines 230 and 910 still use the earlier names `DATABASE_URL` and `OPERATOR_DATABASE_URL` and have not been edited, because the design baseline is approved. They need a one-line follow-up if you want them aligned.
+The implemented `PGG_*` names are accepted: `PGG_OWNER_PASSWORD`, `PGG_APP_PASSWORD`, `PGG_OPERATOR_DB_PASSWORD`, `PGG_DB_HOST`, `PGG_DB_PORT`, `PGG_DB_NAME`, `PGG_OPERATOR_ID`. Connection URLs are built from them and never stored. `DATABASE_URL` remains an optional override of the application connection only. There is no `OPERATOR_DATABASE_URL`.
+
+## Documentation consistency amendment: environment configuration in design.md (S1 closeout)
+
+This is a documentation-only amendment. It changes no requirement, behavior or test. `design.md` §2.4 (Secrets) and §8.2 (Operator CLI) named `DATABASE_URL` and `OPERATOR_DATABASE_URL`. The implementation has separate fields and one credential per database role, so there is no one-to-one replacement. They now read:
+- §2.4 lists `PGG_APP_PASSWORD` (server process), `PGG_OPERATOR_DB_PASSWORD` (operator CLI only) and `PGG_OWNER_PASSWORD` (migrations and database creation only) as three separate rows. The database location comes from `PGG_DB_HOST`, `PGG_DB_PORT` and `PGG_DB_NAME`. `DATABASE_URL` is noted as an optional override of the application connection only.
+- §8.2 says the CLI requires `PGG_OPERATOR_DB_PASSWORD` (with the same location variables) and `PGG_OPERATOR_ID`.

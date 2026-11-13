@@ -227,7 +227,9 @@ Agent-declared fields (Declared Purpose, requested fields, action parameters) ar
 
 | Secret | Holder | Rule |
 |---|---|---|
-| `DATABASE_URL` (app role), `OPERATOR_DATABASE_URL` (operator role) | Host secret store | The app role can't update or delete audit rows (section 7.1). |
+| `PGG_APP_PASSWORD` | Server process | Password of the `pgg_app` role. The server builds its connection URL from `PGG_DB_HOST`, `PGG_DB_PORT`, `PGG_DB_NAME` and this password. The app role can't update or delete audit rows (section 7.1). An optional `DATABASE_URL` overrides this application connection only. |
+| `PGG_OPERATOR_DB_PASSWORD` | Operator CLI only | Password of the `pgg_operator` role, used only by the CLI. The CLI never uses the application or owner credential. |
+| `PGG_OWNER_PASSWORD` | Migrations and database creation only | Password of the `pgg_owner` role. Server and agent code never read it. |
 | `INTEGRATION_KEY` | Agent process | The server stores only its hash. |
 | `AGENT_INBOUND_KEY` | Server and agent | Internal hop only. |
 | `DIGEST_KEY` | Server | HMAC key for Request Digests. Never exported (section 5.2). |
@@ -907,7 +909,7 @@ Allowed during maintenance (R29.22):
 
 ### 8.2 Operator CLI
 
-The CLI is invoked as `node apps/server/dist/operator.js <command>`. It requires host shell access, `OPERATOR_DATABASE_URL`, and `PGG_OPERATOR_ID`, which is written to every audit event the CLI records. It exposes no network listener.
+The CLI is invoked as `node apps/server/dist/operator.js <command>`. It requires host shell access, `PGG_OPERATOR_DB_PASSWORD` (the `pgg_operator` role's own credential, with the database location taken from `PGG_DB_HOST`, `PGG_DB_PORT` and `PGG_DB_NAME`), and `PGG_OPERATOR_ID`, which is written to every audit event the CLI records. It exposes no network listener.
 
 | Command | Effect | Criteria |
 |---|---|---|

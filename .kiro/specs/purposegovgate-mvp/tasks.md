@@ -155,6 +155,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Dependencies:** 1.1 to 1.3
     - **Verify:** `act`-free local equivalent `npm run ci:local`
     - **Accept:** the workflow file is valid YAML and `ci:local` runs the same steps locally.
+    - **Verification status:** valid YAML and `ci:local` exit 0 are verified locally. The workflow has **NOT RUN** on GitHub Actions (nothing was pushed). Tracked as V-02 in [Verification exceptions](#verification-exceptions-at-the-s1-checkpoint).
     - _Design: §10.2_
 
 - [ ] 2. Database, roles and migrations
@@ -169,9 +170,9 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Dependencies:** 1.1
     - **Verify:** `docker compose up -d db && npm run db:migrate && npm run test:db -- db.roles` (planning addition: asserts the grants and defaults per role)
     - **Accept:** `pgg_app` can't create tables or update or delete audit rows; the role defaults are visible in `pg_roles` and `pg_db_role_setting`.
-    - **Not done (S1):** roles, grants and defaults are tested (`db.roles`, 7 tests pass). `docker-compose.yml` is written but unverified, because the Docker daemon was not running. S1 used a project-local PostgreSQL 17 cluster instead.
+    - **Verification status:** the role, grant and default checks (`db.roles`, 7 tests) pass against the project-local PostgreSQL 17 cluster. The Docker acceptance condition (`docker compose up -d db`, then migrate and test) is **NOT RUN**: the Docker daemon was not running and was not started. `docker-compose.yml` is written and parses as YAML. **This task stays unchecked until V-01 is run.** Tracked in [Verification exceptions](#verification-exceptions-at-the-s1-checkpoint).
     - _Requirements: 16.1, 17.4; Design: §3.2.2, §3.2.5, §7.1_
-  - [ ] 2.2 Core schema migrations for S1
+  - [x] 2.2 Core schema migrations for S1
     - **Deliverable:** migrations for:
       - `system_state`;
       - `accounts`, `sessions`, `integrations`, `requester_session_refs`;
@@ -183,8 +184,11 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
       - the transition-guard function for Action Request status.
     - **Dependencies:** 2.1
     - **Verify:** `npm run db:migrate && npm run db:migrate:down && npm run db:migrate`; `npm run test:db -- A-04`
-    - **Accept:** migrations run up, down and up cleanly; A-04 (UPDATE, DELETE or TRUNCATE on audit rows as the app role errors and the attempt is recorded) is implemented.
-    - **Open (S1):** rejection is implemented and tested. Recording rejected attempts (R16.2) is implemented and tested for attempts observed by the application's database layer. It is NOT done for direct SQL by a bare database connection, which is how A-04 is worded. This task stays unchecked until you rule on that; see `docs/implementation-notes.md`, "R16.2".
+    - **Accept:** migrations run up, down and up cleanly (`migrations.updown` test, on a throwaway database). A-04 has two parts, each with executable coverage:
+      - (i) direct UPDATE, DELETE and TRUNCATE using the app role are rejected by PostgreSQL. This rejection is not itself recorded as an application Audit Event.
+      - (ii) an attempt observed by the application is rejected, its transaction is rolled back, and a sanitized rejection event is recorded in a fresh transaction (R16.2, scope "through the System").
+    - **Scope decision (S1 closeout):** R16.2 covers attempts through the application. Direct SQL outside the application is outside this recording guarantee. Attribution is `application` for internal attempts; a future user-originated path must pass the trusted authenticated actor. See `docs/implementation-notes.md`, "R16.2". No todo remains.
+    - **Dependency note:** 2.1's Docker acceptance is outstanding (V-01). The schema work here ran on the project-local cluster and does not depend on it.
     - _Requirements: 1.3, 15.2, 15.8, 16.1 to 16.3, 16.8, 31.1, 31.2, 34.4; Design: Data Models, §3.2.3, §5.1, §7.1_
 
 - [x] 3. Core package: deterministic governance logic
@@ -356,12 +360,27 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
   - **Dependencies:** 4.2, 7.2
   - **Verify:** follow the README on a clean clone: `npm ci && docker compose up -d db && npm run db:migrate && npm run seed && npm run dev`, then the manual S1 flow.
   - **Accept:** a reviewer can reproduce the S1 flow from the README alone.
-  - **Verified differently (S1):** followed on a clean copy of the tracked files (no `node_modules`, `.env` or `.local`) using the project-local PostgreSQL cluster in place of `docker compose up -d db`, because the Docker daemon was not running. The Docker path is unverified.
+  - **Verified differently (S1):** followed on a clean copy of the tracked files (no `node_modules`, `.env` or `.local`) using the project-local PostgreSQL cluster in place of `docker compose up -d db`, because the Docker daemon was not running. The Docker path is **NOT RUN** (V-01).
   - _Requirements: 24.10; Design: §1.1, §8.2_
 
-- [ ] 9. **Checkpoint S1: human review**
-  - Review: the S1 browser flow; the timeline; tests C-02, P-02, P-05, A-01, A-04, Q-01, Q-02, B-01, B-02, N-01 implemented (not claimed passing until run); `check:secrets` clean; `.env.example` placeholders only.
-  - Stop for your approval before S2.
+- [x] 9. **Checkpoint S1: human review** (accepted with documented verification limitations)
+  - **Status:** S1 is accepted as a working vertical slice by the reviewer's decision at the S1 closeout. **This is not a claim that every S1 acceptance condition was verified.** The conditions that were not run are listed in [Verification exceptions](#verification-exceptions-at-the-s1-checkpoint) below, and they do not block S1 acceptance.
+  - **Reviewed and verified by execution** (final `npm run ci:local`, exit 0):
+    - The S1 browser flow and the timeline: 6 Playwright tests pass in Chromium, including B-01, against a separate `pgg_e2e` database.
+    - Tests C-02, P-02, P-05, A-01, A-04 (parts i and ii), Q-01, Q-02, B-01, B-02 and N-01 are implemented and were run. Q-01 is in `@pgg/core`.
+    - Unit tests: core 55, agent 22, mcp 13, server 15, web 5 (110 passed). Server DB tests: 125 passed, 0 failed, 0 todo, against a separate `pgg_test` database.
+    - `check:secrets` and `check:mcp-deps` (each with a self-test), `lint`, `lint:selftest`, `typecheck` and `build` pass. `.env.example` holds empty placeholders for every secret and non-secret local defaults only.
+  - **Not verified (see the exceptions):** Docker Compose startup (V-01, which keeps task 2.1 unchecked) and the remote GitHub Actions run (V-02).
+  - **Next:** S2 starts only on a separate instruction.
+
+#### Verification exceptions at the S1 checkpoint
+
+| ID | Item | Status | Needed before claiming it | Tasks affected |
+| --- | --- | --- | --- | --- |
+| V-01 | Docker Compose startup (`docker compose up -d db`, then migrate, seed and run) | **NOT RUN.** The Docker daemon was not running and was not started. `docker-compose.yml` is written and parses as YAML. | Run the README steps with Docker in place of the project-local cluster, on a free port, and record the result. Until then do not describe Docker-based startup as supported or verified. | 2.1 (stays unchecked), 8 (verified on the local cluster only) |
+| V-02 | Remote GitHub Actions run of `.github/workflows/ci.yml` | **NOT RUN.** Nothing was pushed. The workflow parses as YAML and its steps are what `npm run ci:local` runs locally. | Push to a repository you choose, with your approval, and record the run. | 1.4 (local equivalent verified) |
+
+Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or pushing for that purpose alone; both need your approval.
 
 ---
 
