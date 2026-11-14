@@ -64,8 +64,14 @@ export interface Database {
     description: string;
     agent_id: string;
     vendor_id: string | null;
-    key_hash: string;
+    /** NULL until the operator issues a credential: metadata registration alone never makes an integration authenticatable. */
+    key_hash: string | null;
     status: 'ACTIVE' | 'RETIRED';
+    /** R2.3. NULL only for an operator-seeded row whose real values were never recorded. */
+    version: string | null;
+    owner_account_id: string | null;
+    /** The Administrator who registered it through the application. NULL for an operator-seeded row. */
+    registered_by: string | null;
   };
   datasets: {
     id: string;

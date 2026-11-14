@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { personAs, say, signIn } from './support';
+import { personAs, say, secrets, signIn } from './support';
 
 // Task 15: the Governance actions view. A refund waits for approval; an Administrator suspends the agent from the browser; the request
 // becomes DENIED with AGENT_NOT_ACTIVE; resuming does not revive it. Each role sees only the sections it can use.
@@ -152,5 +152,42 @@ test.describe('s3-governance', () => {
     await expect(admin.getByRole('table', { name: 'Use cases and owners' })).toContainText('HIGH (internal governance classification)'); // still HIGH: previewing applies nothing
     await admin.context().close();
   });
+  test('R2.3: an Administrator registers an integration from the browser: each missing field is named, no key is ever shown, it cannot authenticate, and retiring it is final', async ({ browser }) => {
+    const reviewer = await personAs(browser, 'demo-reviewer');
+    await reviewer.getByRole('link', { name: 'Governance' }).click();
+    await expect(reviewer.getByRole('heading', { name: 'Integrations' })).toHaveCount(0); // only an Administrator sees it
+    await reviewer.context().close();
+    const admin = await personAs(browser, 'demo-admin');
+    await admin.getByRole('link', { name: 'Governance' }).click();
+    const section = admin.getByRole('region', { name: 'Integrations' });
+    await expect(section.getByRole('table', { name: 'Integrations' })).toContainText('Credential');
+    await expect(section.getByRole('table', { name: 'Integrations' })).toContainText('Demo agent runtime');
+    await expect(section.getByRole('table', { name: 'Integrations' }).getByRole('row').filter({ hasText: 'Demo agent runtime' })).toContainText('not recorded'); // the seeded row has no version or owner on record: shown, not invented
+    const form = section.getByRole('form', { name: 'Register an integration' });
+    await form.getByRole('button', { name: 'Register integration' }).click();
+    const alert = section.getByRole('alert');
+    for (const f of ['name', 'vendor_id', 'version', 'owner_account_id', 'description', 'agent_id']) await expect(alert).toContainText(f);
+    await form.getByLabel('Name').fill('Browser-registered runtime');
+    await form.getByLabel('Vendor').selectOption({ index: 1 });
+    await form.getByLabel('Version').fill('3.1.0');
+    await form.getByLabel('Owner').selectOption({ index: 1 });
+    await form.getByLabel('Agent').selectOption({ index: 1 });
+    await form.getByLabel('Description').fill('Registered in the e2e test.');
+    await form.getByRole('button', { name: 'Register integration' }).click();
+    await expect(section.getByRole('status')).toContainText('It has no credential yet');
+    const row = section.getByRole('table', { name: 'Integrations' }).getByRole('row').filter({ hasText: 'Browser-registered runtime' });
+    await expect(row).toContainText('3.1.0');
+    await expect(row).toContainText('Not issued: cannot authenticate');
+    // Nothing in the page, its storage or its network responses contains a key.
+    const body = await admin.content();
+    for (const secret of [secrets().integrationKey, 'pgg_int_']) expect(body).not.toContain(secret);
+    const stored = await admin.evaluate(() => JSON.stringify({ l: { ...localStorage }, s: { ...sessionStorage }, c: document.cookie }));
+    expect(stored).not.toContain('pgg_int_');
+    await row.getByLabel(/Reason to retire Browser-registered runtime/).fill('End of the e2e test');
+    await row.getByRole('button', { name: 'Retire' }).click();
+    await expect(section.getByRole('status')).toContainText('Integration retired');
+    await expect(row).toContainText('RETIRED');
+    await expect(row.getByRole('button', { name: 'Retire' })).toHaveCount(0);
+    await admin.context().close();
+  });
 });
-

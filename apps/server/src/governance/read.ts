@@ -37,6 +37,12 @@ export interface GovernanceState {
   accounts: { id: string; name: string; roles: string[] }[];
   /** R7.3: the actions of each use case that will require human approval today, from the facts the policy engine uses. The tier is not one of them. Administrators only. */
   tierGuidance: { useCaseId: string; actions: ApprovalAction[] }[];
+  /**
+   * R2.3 Integrations, Administrator only. Never a key or a key hash: `credential` is only ISSUED or NOT_ISSUED. `metadataRecorded` is false for an
+   * operator-seeded row whose version or owner was never recorded (shown as "not recorded", never guessed). Integrations are not part of the governance document.
+   */
+  integrations: { id: string; name: string; description: string; agentId: string; agent: string; vendorId: string | null; vendor: string | null; version: string | null; ownerId: string | null; owner: string | null; status: string; credential: 'ISSUED' | 'NOT_ISSUED'; registeredVia: 'APPLICATION' | 'OPERATOR_SEED'; metadataRecorded: boolean }[];
+  vendors: { id: string; name: string; status: string }[];
 }
 
 /**
@@ -116,6 +122,12 @@ export async function readGovernanceState(db: Db, who: Actor, clock?: Clock): Pr
           }));
         })()
       : [];
+    const integrations = admin
+      ? (await sql<{ id: string; name: string; description: string; agent_id: string; agent: string; vendor_id: string | null; vendor: string | null; version: string | null; owner_account_id: string | null; status: string; has_credential: boolean; registered_by: string | null }>`
+          select i.id, i.name, i.description, i.agent_id, a.name as agent, i.vendor_id, v.name as vendor, i.version, i.owner_account_id, i.status, (i.key_hash is not null) as has_credential, i.registered_by
+          from integrations i join agents a on a.id = i.agent_id left join vendors v on v.id = i.vendor_id order by i.name, i.id limit ${LIMIT}`.execute(q)).rows
+      : [];
+    const vendors = admin ? (await sql<{ id: string; name: string; status: string }>`select id, name, status from vendors order by name limit ${LIMIT}`.execute(q)).rows : [];
     return {
       serverTime: now.toISOString(),
       configVersion: await latestConfigVersion(q),
@@ -151,6 +163,12 @@ export async function readGovernanceState(db: Db, who: Actor, clock?: Clock): Pr
       }),
       // The Administrator's owner-reassignment form needs the people who hold an owner role. Names and roles only.
       tierGuidance,
+      integrations: integrations.map((i) => ({
+        id: i.id, name: i.name, description: i.description, agentId: i.agent_id, agent: i.agent, vendorId: i.vendor_id, vendor: i.vendor, version: i.version,
+        ownerId: i.owner_account_id, owner: i.owner_account_id ? nm(i.owner_account_id) : null, status: i.status, credential: i.has_credential ? 'ISSUED' as const : 'NOT_ISSUED' as const,
+        registeredVia: i.registered_by ? 'APPLICATION' as const : 'OPERATOR_SEED' as const, metadataRecorded: !!i.version && !!i.owner_account_id,
+      })),
+      vendors,
       accounts: admin ? [...names.values()].filter((a) => a.roles.some((r) => /Owner$/.test(r))).slice(0, 100).map((a) => ({ id: a.id, name: a.display_name, roles: a.roles })) : [],
     };
   });

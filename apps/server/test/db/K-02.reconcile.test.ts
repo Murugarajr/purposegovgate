@@ -13,7 +13,6 @@ async function withFault(plan: FaultPlan, recheckMs = 100) {
   open.push(h);
   return { h, k: refundKit(h) };
 }
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('K-02 committed, but the response was dropped', () => {
   it('execute: the server finds the attempt, reports ACTION_ALREADY_EXECUTED, and one retry-by-key, one lookup and one more execute all agree on one row', async () => {
@@ -132,12 +131,21 @@ describe('an outcome that cannot yet be resolved is never reported as success or
   }, 30_000);
 
   it('a lookup of the unresolved request by key is not-found until it lands, then returns status only', async () => {
-    const { h, k } = await withFault({ kind: 'delayCommit', when: /idempotency_mappings/i, ms: 1500 }, 100);
+    // The COMMIT is held behind a gate this test opens, so no step depends on how long anything takes. The test shows from the database that the
+    // transaction is still unresolved when the lookup answers not-found; only after the gate opens and the request is visible does the lookup find it.
+    let openGate!: () => void;
+    const gate = new Promise<void>((r) => { openGate = r; });
+    const { h, k } = await withFault({ kind: 'delayCommit', when: /idempotency_mappings/i, ms: 0, holdUntil: gate }, 100);
+    const unresolved = () => h.owner<{ pid: number }>(`select pid from pg_stat_activity where datname = current_database() and state = 'idle in transaction' and backend_xid is not null`);
     const body = k.refundBody();
     const ref = await h.ref();
     expect((await h.post(body, { ref })).status).toBe(504);
+    expect(await unresolved()).toHaveLength(1); // the transaction has written and neither committed nor rolled back
     expect((await k.lookup('key', body.idempotency_key as string, ref)).status).toBe(404);
-    await sleep(1800);
+    expect(await unresolved()).toHaveLength(1); // still unresolved when the not-found was returned
+    openGate();
+    await vi.waitFor(async () => expect(await k.count('select count(*) n from action_requests where idempotency_key = $1', [body.idempotency_key])).toBe(1), { timeout: 10_000, interval: 50 });
+    expect(await unresolved()).toHaveLength(0);
     const found = await k.lookup('key', body.idempotency_key as string, ref);
     expect(found.status).toBe(200);
     expect(found.json.receipt).toBeUndefined();

@@ -1,4 +1,5 @@
 import { sql } from 'kysely';
+import type { AuditInput } from '../audit/audit';
 import type { Db } from '../db/pool';
 import type { Trx } from '../db/tx';
 import { hmacHex, randomToken, sha256Hex } from '../security/hash';
@@ -9,18 +10,48 @@ import { hmacHex, randomToken, sha256Hex } from '../security/hash';
 export interface IntegrationIdentity {
   id: string;
   agentId: string;
+  /** SHA-256 of the presented key, kept only so the credential can be re-verified inside a governed transaction. Never logged or returned. */
+  keyHash?: string;
 }
 
 export async function authenticateIntegration(db: Db, authorization: string | undefined): Promise<IntegrationIdentity | null> {
   const m = /^Bearer (\S{16,512})$/.exec(authorization ?? '');
   if (!m) return null;
+  const keyHash = sha256Hex(m[1]!);
   const row = await db
     .selectFrom('integrations')
     .select(['id', 'agent_id'])
-    .where('key_hash', '=', sha256Hex(m[1]!))
+    .where('key_hash', '=', keyHash)
     .where('status', '=', 'ACTIVE')
     .executeTakeFirst();
-  return row ? { id: row.id, agentId: row.agent_id } : null;
+  return row ? { id: row.id, agentId: row.agent_id, keyHash } : null;
+}
+/**
+ * Re-verifies the presented credential against current state. The Gateway authenticates before any lock is taken, so a retirement or
+ * credential revocation can commit in between. Every gateway path calls this again INSIDE its transaction (after L1 was granted, so it
+ * sees every governance change committed before) or, for status reads, immediately before answering. Returns false when the
+ * integration is RETIRED, its credential was revoked or replaced, or the row is gone.
+ */
+export async function integrationStillAuthenticates(q: Db | Trx, who: IntegrationIdentity): Promise<boolean> {
+  let query = (q as Db).selectFrom('integrations').select('id').where('id', '=', who.id).where('status', '=', 'ACTIVE').where('key_hash', 'is not', null);
+  if (who.keyHash) query = query.where('key_hash', '=', who.keyHash);
+  return !!(await query.executeTakeFirst());
+}
+/**
+ * The Response-Only Result for a credential that stopped authenticating between the Gateway's check and the transaction (R9.5): 401, no
+ * evaluation, nothing persisted but a best-effort Audit Event. The integration ID is the audit identity. No credential value is involved.
+ */
+export function credentialNoLongerValid(integrationId: string, route: string) {
+  return {
+    kind: 'response-only' as const,
+    httpStatus: 401,
+    code: 'unauthorized',
+    body: { error: 'unauthorized' },
+    audit: {
+      actorId: 'unauthenticated', actorType: 'SYSTEM' as const, action: 'GATEWAY_AUTHENTICATION_FAILED', resourceType: 'GATEWAY', resourceId: route,
+      reasonCode: null, payload: { route, integration_id: integrationId, detail: 'the integration is retired or its credential was revoked' },
+    } satisfies AuditInput,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

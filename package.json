@@ -32,6 +32,7 @@
     "db:migrate:down": "tsx --env-file=.env apps/server/src/db/migrate-cli.ts down --all",
     "db:migrate:status": "tsx --env-file=.env apps/server/src/db/migrate-cli.ts status",
     "seed": "tsx --env-file=.env apps/server/src/operator.ts seed --config config/governance.seed.json",
+    "operator": "tsx --env-file=.env apps/server/src/operator.ts",
     "start:server": "tsx --env-file=.env apps/server/src/index.ts",
     "start:agent": "tsx --env-file=.env apps/agent/src/index.ts",
     "ci:local": "bash scripts/ci-local.sh"

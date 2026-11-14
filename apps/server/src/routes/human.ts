@@ -174,8 +174,12 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
     const sys = await db.selectFrom('system_state').select(['environment_generation', 'mode']).executeTakeFirst();
     if (!sys) return reply.code(503).send({ error: 'not_seeded' });
     if (sys.mode === 'MAINTENANCE') return reply.code(503).send({ error: 'ENVIRONMENT_RESET_IN_PROGRESS' });
-    const integration = await db.selectFrom('integrations').select('id').where('status', '=', 'ACTIVE').orderBy('id').executeTakeFirst();
-    if (!integration) return reply.code(503).send({ error: 'no_integration' });
+    // The demo agent holds exactly one credential. Only an ACTIVE integration that actually has one can be the demo's, so a registered but
+    // not-yet-credentialed integration is never picked. If more than one qualifies the server cannot know which one the agent uses, so it refuses.
+    const candidates = await db.selectFrom('integrations').select('id').where('status', '=', 'ACTIVE').where('key_hash', 'is not', null).orderBy('id').limit(2).execute();
+    if (candidates.length === 0) return reply.code(503).send({ error: 'no_integration' });
+    if (candidates.length > 1) return reply.code(503).send({ error: 'integration_ambiguous' });
+    const integration = candidates[0]!;
 
     // The reference exists only server-side and on this internal hop. The browser never receives it (R9.12, R17.1).
     const requesterRef = await issueRequesterRef(db, {

@@ -1,6 +1,7 @@
 import { explain, type Decision, type ReasonCode } from '@pgg/core';
 import { sql } from 'kysely';
-import { resolveRequesterRef, type IntegrationIdentity } from '../auth/auth';
+import { credentialNoLongerValid, integrationStillAuthenticates, resolveRequesterRef, type IntegrationIdentity } from '../auth/auth';
+import type { AuditInput } from '../audit/audit';
 import type { Db } from '../db/pool';
 
 export interface RequestDescription {
@@ -95,6 +96,8 @@ export function statusBody(d: RequestDescription, replay: boolean): Record<strin
 export interface StatusLookupResult {
   httpStatus: number;
   body: Record<string, unknown>;
+  /** Present only when the credential stopped authenticating during the lookup (R9.5). Written best-effort by the route. */
+  audit?: AuditInput;
 }
 
 const NOT_FOUND: StatusLookupResult = { httpStatus: 404, body: { error: 'not_found' } };
@@ -140,5 +143,11 @@ export async function lookupStatus(
   }
   if (!requestId) return NOT_FOUND;
   const d = await describeRequest(db, requestId);
+  // Re-verify the credential AFTER the reads and immediately before answering: a retirement or revocation committed before this point
+  // means nothing is returned through that integration (a status read takes no governance lock, so this is its only check).
+  if (!(await integrationStillAuthenticates(db, args.integration))) {
+    const { httpStatus, body, audit } = credentialNoLongerValid(args.integration.id, args.by.kind === 'id' ? '/actions/:id/status' : '/actions/by-key/:key/status');
+    return { httpStatus, body, audit };
+  }
   return d ? { httpStatus: 200, body: statusBody(d, false) } : NOT_FOUND;
 }

@@ -55,8 +55,8 @@ describe('N-01 gateway authentication', () => {
   });
 
   it('integration keys are stored only as SHA-256 hashes, never as the key itself', async () => {
-    const rows = await h.owner<{ id: string; key_hash: string }>('select id, key_hash from integrations');
-    expect(rows.every((x) => /^[0-9a-f]{64}$/.test(x.key_hash))).toBe(true); // every integration, including any added by other tests
+    const rows = await h.owner<{ id: string; key_hash: string | null }>('select id, key_hash from integrations');
+    expect(rows.every((x) => x.key_hash === null || /^[0-9a-f]{64}$/.test(x.key_hash))).toBe(true); // every integration, including any added by other tests; NULL means no credential was issued (R2.3)
     const seeded = rows.find((x) => x.id === IDS.integration)!;
     expect(seeded.key_hash).toBe(hashKey(h.secrets.integrationKey));
     expect(JSON.stringify(rows)).not.toContain(h.secrets.integrationKey);
@@ -105,15 +105,14 @@ describe('N-01 requester context validation', () => {
 
   it('a reference bound to a different integration is incomplete', async () => {
     const otherId = '00000000-0000-4000-8000-0000000000e9';
-    const exists = await count('select count(*) n from integrations where id = $1', [otherId]);
-    if (!exists) {
-      // Governance tables need the exclusive governance lock even for the owner; one multi-statement query is one transaction.
-      await h.owner(
-        `select pg_advisory_xact_lock(5201);
-         insert into integrations (id, name, description, agent_id, key_hash, status)
-         values ('${otherId}', 'Second test integration', 'test only', '${IDS.agent}', '${hashKey('another-integration-key-for-binding-test')}', 'ACTIVE')`,
-      );
-    }
+    // It only has to EXIST (a reference bound to another integration). It is RETIRED so the demo console, which binds to the single ACTIVE
+    // integration that holds a credential, is never made ambiguous by a leftover row. Governance tables need the exclusive lock even for the owner.
+    await h.owner(
+      `select pg_advisory_xact_lock(5201);
+       insert into integrations (id, name, description, agent_id, key_hash, status)
+       values ('${otherId}', 'Second test integration', 'test only', '${IDS.agent}', '${hashKey('another-integration-key-for-binding-test')}', 'RETIRED')
+       on conflict (id) do update set status = 'RETIRED'`,
+    );
     await expectIncomplete('wrong integration', await h.ref('demo-requester', { integrationId: otherId }));
   });
 

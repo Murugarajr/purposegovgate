@@ -49,7 +49,7 @@ afterAll(async () => {
   await admin((c) => c.query(`DROP DATABASE IF EXISTS ${NAME} WITH (FORCE)`));
 });
 
-const ALL = ['0001_roles', '0002_core_schema', '0003_approvals_execution', '0004_governance'];
+const ALL = ['0001_roles', '0002_core_schema', '0003_approvals_execution', '0004_governance', '0005_integration_registration'];
 describe('migrations.updown', () => {
   it('has a down file for every up file, in order', () => {
     const m = readMigrations(MIGRATIONS_DIR);
@@ -76,8 +76,8 @@ describe('migrations.updown', () => {
   });
 
   it('reverts one migration at a time', async () => {
-    expect(await migrateDown(opts(), { all: false })).toEqual(['0004_governance']);
-    expect((await migrationStatus(opts())).pending).toEqual(['0004_governance']);
+    expect(await migrateDown(opts(), { all: false })).toEqual(['0005_integration_registration']);
+    expect((await migrationStatus(opts())).pending).toEqual(['0005_integration_registration']);
     await migrateUp(opts());
   });
   it('0004 adds the governance tables, an explicit absence reason for old configuration rows, and no unlisted privilege', async () => {
@@ -100,6 +100,70 @@ describe('migrations.updown', () => {
       await c.query('ROLLBACK');
     } finally {
       await c.end();
+    }
+  });
+  it('0005: integration metadata columns, a credential that may be absent, complete metadata for application-registered rows, and least-privilege grants', async () => {
+    const c = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
+    await c.connect();
+    try {
+      await c.query('SET search_path TO pgg');
+      const cols = await c.query(`select column_name, is_nullable from information_schema.columns where table_schema='pgg' and table_name='integrations' order by 1`);
+      const nullable = Object.fromEntries(cols.rows.map((r) => [r.column_name, r.is_nullable]));
+      expect(Object.keys(nullable)).toEqual(expect.arrayContaining(['version', 'owner_account_id', 'registered_by', 'key_hash']));
+      expect(nullable.key_hash).toBe('YES'); // metadata registration alone leaves no credential
+      const priv = async (role: string, kind: 'INSERT' | 'UPDATE') =>
+        (await c.query(`select column_name from information_schema.columns where table_schema='pgg' and table_name='integrations' and has_column_privilege($1, 'pgg.integrations', column_name, $2) order by 1`, [role, kind])).rows.map((r) => r.column_name);
+      expect(await priv('pgg_app', 'UPDATE')).toEqual(['status']);
+      expect(await priv('pgg_operator', 'UPDATE')).toEqual(['key_hash']);
+      const appInsert = await priv('pgg_app', 'INSERT');
+      expect(appInsert).not.toContain('key_hash');
+      expect(appInsert).toEqual(['agent_id', 'description', 'id', 'name', 'owner_account_id', 'registered_by', 'status', 'vendor_id', 'version']);
+      expect((await c.query(`select has_table_privilege('pgg_app', 'pgg.integrations', 'DELETE') a, has_table_privilege('pgg_operator', 'pgg.integrations', 'DELETE') o`)).rows[0]).toEqual({ a: false, o: false });
+      // Existing rows are not touched: a seeded row keeps NULL version and owner (nothing is invented).
+      await c.query(`insert into accounts (id, username, display_name, password_hash, roles) values ('00000000-0000-4000-8000-0000000000a1','a','a','x','{}')`);
+      await c.query('BEGIN');
+      await c.query('select pg_advisory_xact_lock(5201)');
+      await c.query(`insert into use_cases (id, name, description, intended_purpose, risk_tier, deployment_environment, status, version) values ('00000000-0000-4000-8000-0000000000c1','u','u','u','LOW','DEV','ACTIVE',1)`);
+      await c.query(`insert into agents (id, name, version, description, environment, approved_purpose, use_case_id, owner_account_id, status) values ('00000000-0000-4000-8000-0000000000d1','ag','1','d','DEV','p','00000000-0000-4000-8000-0000000000c1','00000000-0000-4000-8000-0000000000a1','ACTIVE')`);
+      await c.query(`insert into integrations (id, name, description, agent_id, key_hash) values ('00000000-0000-4000-8000-0000000000e1','seeded','s','00000000-0000-4000-8000-0000000000d1','h')`);
+      await c.query('COMMIT');
+      expect((await c.query(`select version, owner_account_id, registered_by from integrations`)).rows).toEqual([{ version: null, owner_account_id: null, registered_by: null }]);
+      // An application-registered row must carry complete metadata.
+      await c.query('BEGIN');
+      await c.query('select pg_advisory_xact_lock(5201)');
+      await expect(c.query(`insert into integrations (id, name, description, agent_id, registered_by) values ('00000000-0000-4000-8000-0000000000e2','x','x','00000000-0000-4000-8000-0000000000d1','00000000-0000-4000-8000-0000000000a1')`)).rejects.toThrow(/integrations_registered_metadata_complete/);
+      await c.query('ROLLBACK');
+      // Down refuses while an integration has no credential hash, and nothing is deleted to make it pass.
+      await c.query('BEGIN');
+      await c.query('select pg_advisory_xact_lock(5201)');
+      await c.query(`update integrations set key_hash = null`);
+      await c.query('COMMIT');
+    } finally {
+      await c.end();
+    }
+    await expect(migrateDown(opts(), { all: false })).rejects.toThrow(/key_hash/);
+    expect((await migrationStatus(opts())).pending).toEqual([]);
+    const c2 = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
+    await c2.connect();
+    try {
+      await c2.query('SET search_path TO pgg');
+      await c2.query('BEGIN');
+      await c2.query('select pg_advisory_xact_lock(5201)');
+      await c2.query(`update integrations set key_hash = 'h'`);
+      await c2.query('COMMIT');
+    } finally {
+      await c2.end();
+    }
+    expect(await migrateDown(opts(), { all: false })).toEqual(['0005_integration_registration']);
+    expect(await migrateUp(opts())).toEqual(['0005_integration_registration']);
+    // The seeded row survived down and up.
+    const c3 = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
+    await c3.connect();
+    try {
+      await c3.query('SET search_path TO pgg');
+      expect((await c3.query(`select count(*)::int n from integrations`)).rows[0].n).toBe(1);
+    } finally {
+      await c3.end();
     }
   });
 });

@@ -66,8 +66,8 @@ Open **http://localhost:4000** (use `localhost`, not `127.0.0.1`: the Origin che
 | --- | --- | --- |
 | `PGG_OWNER_PASSWORD` | migrations, `db:create`, tests | `pgg_owner` cluster superuser. Server and agent code never read it |
 | `PGG_APP_PASSWORD` | server | `pgg_app`, the least-privilege application role |
-| `PGG_OPERATOR_DB_PASSWORD` | `npm run seed` | `pgg_operator`, the operator CLI role. Server code never reads it |
-| `PGG_OPERATOR_ID` | `npm run seed` | operator name written to the first audit event |
+| `PGG_OPERATOR_DB_PASSWORD` | `npm run seed`, `npm run operator` | `pgg_operator`, the operator CLI role. Server code never reads it |
+| `PGG_OPERATOR_ID` | `npm run seed`, `npm run operator` | operator name written to the first audit event |
 | `PGG_DB_HOST`, `PGG_DB_PORT`, `PGG_DB_NAME` | all | non-secret database location (default `127.0.0.1:55432`, `pgg_dev`) |
 | `INTEGRATION_KEY` | agent, seed | the agent runtime's gateway credential (stored only as a hash) |
 | `AGENT_INBOUND_KEY` | server, agent | authenticates the server's calls to the agent |
@@ -118,6 +118,21 @@ Databases are kept apart: `pgg_dev` is yours, `pgg_test` is recreated by `test:d
 | `config/governance.seed.json` | Synthetic governance configuration and fixtures |
 | `e2e` | Playwright tests |
 
+## Integration registration and credentials (R2.3)
+An Administrator registers an integration in **Governance actions > Integrations** (or `POST /api/v1/governance/integrations`, session, CSRF and Origin checks as for every governance write). The record holds name, vendor, version, owner, description, agent and status. A record that omits a field is rejected and each missing field is named (R2.4). There is no delete: **retire** is final (R2.5, R2.6). Integrations are not part of the governance document, so configuration apply and export never see them.
+
+**Registering does not make an integration able to authenticate, and the browser never receives a key.** The credential is issued only by the operator, on the machine that runs the server, with the operator database role:
+
+```
+npm run -s operator -- issue-integration-key --integration <integration-id> > new-key.txt   # run with umask 077
+```
+- The key (32 random bytes, `pgg_int_` prefix) is printed once, alone, on stdout, after the credential committed. Messages go to stderr. `-s` keeps npm's own banner out of the file. It is never an argument, a URL, a log line, an audit value, an export or a response. Only its SHA-256 hash is stored. Put it in the agent's secret store (for the demo, `INTEGRATION_KEY` in the git-ignored `.env`), then delete `new-key.txt`.
+- Issuing refuses when a credential already exists. **A lost output is never fixed by automatic re-issue.** Recovery, in order of preference: (1) `npm run -s operator -- revoke-integration-key --integration <id> --reason "<why>"`, then issue again. The integration keeps its identity, requests and history, and the old key stops working at once. (2) Retire the integration and register a new one. The replacement is a **new integration identity**: nothing transfers automatically, not the old key, requests, approvals or receipts. This is not transparent key rotation.
+- Audit events record the operator, the integration ID (the authoritative identity) and a short non-unique label of the stored hash. The label is not an identifier or a credential. Never a key.
+- Retirement stops every gateway path at once (new requests, matching retries and receipt return, status lookups, execute). Under the exclusive governance lock it also closes the integration's open local requests (DENIED, `AGENT_NOT_REGISTERED`, task and approval INVALIDATED), keeps completed effects, receipts and evidence, and rolls back entirely if its audit event cannot be written. Nothing is restored. Hosted-model requests are excluded from this closure. **Decision open:** the approved Reason Code list has no code for "the integration was retired"; `AGENT_NOT_REGISTERED` is used because the evaluator already returns it when the integration is not active, and the audit event says `closure: INTEGRATION_RETIRED`.
+- The demo console binds to the single ACTIVE integration that holds a credential. If more than one qualifies it refuses (`integration_ambiguous`) instead of guessing.
+- The integration seeded by `npm run seed` has no recorded version or owner (the seed document does not declare them, and none are invented). It is shown as "not recorded" until an authorised person decides the values.
+
 ## Resetting the development database
 
 `npm run db:reset:dev` recreates `pgg_dev` empty; then `npm run db:migrate` and `npm run seed`. It is deliberately hard to point at the wrong thing: it only ever resets `pgg_dev`, refuses unless the configuration resolves to `127.0.0.1:55432`, refuses an inherited `DATABASE_URL` that points anywhere else, checks that the server on that port is the project-local cluster, and refuses while the server or agent is running. All of those checks run before any connection is opened. Stop `npm run dev` first. Tests recreate their own databases (`pgg_test`, `pgg_e2e`) and cannot touch `pgg_dev`.
@@ -147,7 +162,7 @@ Databases are kept apart: `pgg_dev` is yours, `pgg_test` is recreated by `test:d
   - The governance document covers vendors, models, use cases and owners, agents, datasets, tools, Permissions and policy rules. Accounts, credentials, integrations, fixtures and system state are not part of it.
   - **Omission never retires anything.** Leaving a vendor, model, use case, agent, dataset, tool or Permission out of the document is refused (the plan says "retire it"; for a Permission, "set it to REVOKED"), and so is leaving out an entry that others still refer to (a dangling reference). Retirement is an explicit status edit: RETIRED for vendors, models, datasets, tools, agents and use cases; REVOKED for a Permission. Only a policy rule may be left out, and then its earlier Decisions, Approvals, audit events and earlier configuration versions keep naming it, and the removal event records the rule's full previous content.
   - An agent retired while suspended keeps its suspension record as history. Resume cannot reactivate it, nothing is restored, and the view shows it as retired and final. There is no reactivation workflow.
-  - **Known gaps (required, not built):** registering or retiring an Integration through the application (R2.3: integrations are seeded; a proposal is in `docs/proposals/R2.3-integration-registration.md`, awaiting approval). The R7.8 "internal governance classification" label is shown in the approval queue, the Governance use-case table, proposals, the configuration editor and preview, and the tier section. Views not built yet (agent detail, dashboard, MCP read API, limitations view) still owe it. The tier guidance panel (R7.2, R7.3) is implemented. A removed policy rule's ID is permanently reserved (audit history, decisions and approvals), and a document that reuses it is rejected whole.
+  - **Known gaps (required, not built):** the R7.8 "internal governance classification" label is shown in the approval queue, the Governance use-case table, proposals, the configuration editor and preview, and the tier section. Views not built yet (agent detail, dashboard, MCP read API, limitations view) still owe it. The tier guidance panel (R7.2, R7.3) is implemented. A removed policy rule's ID is permanently reserved (audit history, decisions and approvals), and a document that reuses it is rejected whole. **R2.3 is implemented for metadata and credentials as described under "Integration registration and credentials"; the operator-seeded integration has no recorded version or owner (a decision is open, see that section).**
   - A risk-tier downgrade must be submitted alone, and one at a time. A mixed submission is rejected whole.
   - The policy engine does not consult the risk tier, so a tier change has no effect on decisions yet. It is recorded and audited, nothing more.
   - A rule whose scope is later narrowed so it no longer matches a request that it governed is treated as an Applicable Policy Change (the previous version applied, R30.3). This errs toward asking for a fresh approval. See design 4.5.1.

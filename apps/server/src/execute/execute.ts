@@ -13,7 +13,7 @@ import {
   type ReasonCode,
 } from '@pgg/core';
 import { isCurrentOwner } from '../approvals/approvals';
-import { resolveRequesterRef, type IntegrationIdentity } from '../auth/auth';
+import { credentialNoLongerValid, integrationStillAuthenticates, resolveRequesterRef, type IntegrationIdentity } from '../auth/auth';
 import { AuditWriteError, insertAudit, type AuditInput } from '../audit/audit';
 import type { AppConfig } from '../config/env';
 import { classifyDbError, DeterministicOperationError, NotImplementedInSliceError } from '../db/errors';
@@ -127,6 +127,9 @@ async function commitTx(deps: ExecuteDeps, trx: Trx, input: ExecuteInput, attemp
   stage.current = 'body';
   const { config } = deps;
   const evaluate = deps.evaluate ?? defaultEvaluate;
+  // Authenticated before L1; a retirement or credential revocation may have committed since. Re-verify first (R9.5), so nothing, including the
+  // already-executed path that returns a stored receipt, is served through a retired integration.
+  if (!(await integrationStillAuthenticates(trx, input.integration))) return credentialNoLongerValid(input.integration.id, '/actions/:id/execute');
   const sys = await trx.selectFrom('system_state').select(['environment_generation', 'mode']).executeTakeFirst();
   if (!sys) throw new Error('the environment is not seeded');
   const generation = sys.environment_generation;

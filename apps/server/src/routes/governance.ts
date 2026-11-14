@@ -2,6 +2,8 @@ import {
   BlockedInvalidateSchema,
   ConfigApplyBodySchema,
   ConfigDiffBodySchema,
+  IntegrationRegisterSchema,
+  IntegrationRetireSchema,
   OwnersBodySchema,
   PermissionRevokeSchema,
   ProposalDecisionSchema,
@@ -20,6 +22,7 @@ import type { Clock } from '../time';
 import type { GovDeps, GovResult } from '../governance/common';
 import { invalidateBlocked, reevaluateBlocked } from '../governance/blocked';
 import { applyConfig, previewConfig } from '../governance/config';
+import { registerIntegration, retireIntegration } from '../governance/integrations';
 import { reassignOwners } from '../governance/owners';
 import { revokePermission } from '../governance/permissions';
 import { decideProposal } from '../governance/risk-proposals';
@@ -157,6 +160,21 @@ export function registerGovernanceRoutes(app: FastifyInstance, deps: GovernanceR
     return send(reply, await previewConfig(deps.db, c.body.document));
   });
 
+  // --- R2.3 integration registration (Administrator). Metadata only: no route here accepts, creates or returns a credential. -------------------
+  app.post(`${P}/integrations`, async (req, reply) => {
+    const c = await begin(req, reply, IntegrationRegisterSchema);
+    if (!c) return;
+    if (!(await precheckRoles(deps, reply, c.who, ['Administrator'], { action: 'INTEGRATION_REGISTER_REJECTED', resourceType: 'INTEGRATION', resourceId: '(not created)' }))) return;
+    return send(reply, await registerIntegration(gov, c.who, c.body));
+  });
+  app.post<{ Params: { id: string } }>(`${P}/integrations/:id/retire`, async (req, reply) => {
+    const c = await begin(req, reply, IntegrationRetireSchema);
+    if (!c) return;
+    const id = idParam(req, reply);
+    if (!id) return;
+    if (!(await precheckRoles(deps, reply, c.who, ['Administrator'], { action: 'INTEGRATION_RETIRE_REJECTED', resourceType: 'INTEGRATION', resourceId: id }))) return;
+    return send(reply, await retireIntegration(gov, c.who, id, c.body.reason));
+  });
   // --- 14.5 risk-tier downgrade decision (Reviewer, design 4.7) -------------------------------------------------------------------
   app.post<{ Params: { id: string } }>(`${P}/risk-tier-proposals/:id/decision`, async (req, reply) => {
     const c = await begin(req, reply, ProposalDecisionSchema);

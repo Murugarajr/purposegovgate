@@ -18,7 +18,7 @@ import {
   type RequestStatus,
 } from '@pgg/core';
 import { sql } from 'kysely';
-import { resolveRequesterRef, type IntegrationIdentity } from '../auth/auth';
+import { credentialNoLongerValid, integrationStillAuthenticates, resolveRequesterRef, type IntegrationIdentity } from '../auth/auth';
 import { AuditWriteError, insertAudit, type AuditInput } from '../audit/audit';
 import type { AppConfig } from '../config/env';
 import { classifyDbError, DeterministicOperationError, NotImplementedInSliceError } from '../db/errors';
@@ -198,6 +198,9 @@ async function intakeTx(
   stage.current = 'body';
   const { config } = deps;
   const { integration, body: b } = input;
+  // The Gateway authenticated before L1 was granted. A retirement or credential revocation may have committed since (R9.5): re-verify now,
+  // first, so neither a new request nor a matching retry can pass a committed retirement.
+  if (!(await integrationStillAuthenticates(trx, integration))) return credentialNoLongerValid(integration.id, '/actions');
   const evaluate = deps.evaluate ?? defaultEvaluate;
   const readFixture = deps.readFixture ?? defaultReadFixture;
 

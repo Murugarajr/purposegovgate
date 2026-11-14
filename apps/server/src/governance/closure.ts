@@ -24,6 +24,11 @@ const openList = sql.raw(OPEN_STATUSES.map((s) => `'${s}'`).join(','));
 
 /** Where-clauses for the requests a mutation can affect. */
 export const scopeOf = {
+  /**
+   * Every open LOCAL request submitted through one integration. Hosted-model requests are deliberately NOT in scope: their release-time
+   * authorization contract (S4) stays exactly as designed, and generic local closure must not change it.
+   */
+  integration: (integrationId: string): RawBuilder<unknown> => sql`r.integration_id = ${integrationId} and r.action_class in ('LOCAL_READ', 'LOCAL_WRITE')`,
   agent: (agentId: string): RawBuilder<unknown> => sql`r.agent_id = ${agentId}`,
   useCase: (useCaseId: string): RawBuilder<unknown> => sql`r.agent_id in (select id from agents where use_case_id = ${useCaseId})`,
   category: (useCaseId: string, operation: string): RawBuilder<unknown> =>

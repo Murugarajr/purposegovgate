@@ -8,7 +8,12 @@ beforeAll(async () => {
   h = await startHarness();
   k = refundKit(h);
 });
-afterAll(async () => h.close());
+const P03_INTEGRATION = '00000000-0000-4000-8000-0000000000e8';
+afterAll(async () => {
+  // The demo console binds to exactly one ACTIVE integration that holds a credential, so P-03's extra one must not stay ACTIVE.
+  await k.govern(`update integrations set status = 'RETIRED' where id = '${P03_INTEGRATION}'`);
+  await h.close();
+});
 
 /** An approved and executed refund, and the exact receipt returned by the commit. */
 async function executedRefund() {
@@ -331,7 +336,7 @@ describe('receipt withheld because the required recheck record cannot be written
 
 describe('P-03 and P-04 isolation and session refresh', () => {
   it('P-03: two integrations (and two requesters) using the same key are independent and lookups never cross', async () => {
-    const otherIntegration = '00000000-0000-4000-8000-0000000000e8';
+    const otherIntegration = P03_INTEGRATION;
     const otherKey = 'second-integration-key-for-p03-isolation-test';
     if (!(await k.count('select count(*) n from integrations where id = $1', [otherIntegration]))) {
       await h.owner(
@@ -340,6 +345,7 @@ describe('P-03 and P-04 isolation and session refresh', () => {
          values ('${otherIntegration}', 'Second test integration (P-03)', 'test only', '${IDS.agent}', '${hashKey(otherKey)}', 'ACTIVE')`,
       );
     }
+    await k.govern(`update integrations set status = 'ACTIVE' where id = '${otherIntegration}'`);
     const key = k.newKey();
     const refA = await h.ref('demo-requester');
     const refB = await h.ref('demo-requester', { integrationId: otherIntegration });

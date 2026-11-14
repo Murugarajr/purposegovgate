@@ -97,6 +97,7 @@ export async function gatewayRoutes(app: FastifyInstance, opts: { db: Db; config
       requesterRef: header(req.headers[REQUESTER_HEADER]),
       by: { kind: 'id', id: req.params.id },
     });
+    if (r.audit) await bestEffortAudit(db, r.audit);
     return reply.code(r.httpStatus).send(r.body);
   });
 
@@ -107,6 +108,7 @@ export async function gatewayRoutes(app: FastifyInstance, opts: { db: Db; config
       requesterRef: header(req.headers[REQUESTER_HEADER]),
       by: { kind: 'key', key: req.params.key },
     });
+    if (r.audit) await bestEffortAudit(db, r.audit);
     return reply.code(r.httpStatus).send(r.body);
   });
 }

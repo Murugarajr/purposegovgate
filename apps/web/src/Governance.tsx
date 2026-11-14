@@ -17,7 +17,7 @@ function describe(err: unknown): Msg {
   if (!(err instanceof ApiError)) return { kind: 'error', text: 'Something went wrong. Nothing was changed.' };
   const b = err.body ?? {};
   const explanation = typeof b.explanation === 'string' ? b.explanation : null;
-  const problems = Array.isArray(b.problems) ? (b.problems as { code: string; message: string }[]) : Array.isArray(b.issues) ? (b.issues as { path: string; message: string }[]).map((i) => ({ code: 'INVALID', message: `${i.path}: ${i.message}` })) : undefined;
+  const problems = Array.isArray(b.details) ? (b.details as { field: string; message: string }[]).map((d) => ({ code: d.field, message: d.message })) : Array.isArray(b.problems) ? (b.problems as { code: string; message: string }[]).map((p) => ({ code: 'field' in p ? String((p as unknown as { field: string }).field) : p.code, message: p.message })) : Array.isArray(b.issues) ? (b.issues as { path: string; message: string }[]).map((i) => ({ code: 'INVALID', message: `${i.path}: ${i.message}` })) : undefined;
   const text = err.code === 'GOVERNANCE_LOCK_TIMEOUT'
     ? 'The governance lock was busy, so the change was NOT made. Nothing changed. Wait a moment and try again.'
     : err.code === 'GOVERNANCE_NOT_AUTHORIZED' ? 'You are not authorized to do this.'
@@ -92,6 +92,7 @@ export function Governance({ roles }: { roles: string[] }) {
       {admin && <Owners state={state} reload={load} />}
       {admin && <Tiers state={state} reload={load} />}
       {admin && <Permissions state={state} reload={load} />}
+      {admin && <Integrations state={state} reload={load} />}
       {admin && <Config reload={load} state={state} />}
       {(admin || reviewer) && <Proposals state={state} reload={load} canDecide={reviewer} />}
       {(admin || reviewer || has('Security Owner')) && <Blocked state={state} reload={load} />}
@@ -243,6 +244,77 @@ function Tiers({ state, reload }: { state: GovernanceState; reload: () => Promis
   );
 }
 
+/**
+ * R2.3 Integrations. Registration records METADATA only. This page never asks for, receives or displays an integration key: a credential is issued
+ * only by the operator on the server, and the browser sees nothing but whether one has been issued. Retiring is final and is the only way to end an
+ * integration; a replacement is a new integration with its own identity and key.
+ */
+function Integrations({ state, reload }: { state: GovernanceState; reload: () => Promise<void> }) {
+  const a = useAction(reload);
+  return (
+    <Section id="gov-integrations" title="Integrations">
+      <p className="muted">An integration is the registered runtime that submits requests for an agent. Registering one records its details only. It cannot submit anything until the operator issues it a credential on the server. No key is ever shown in this application.</p>
+      <table aria-label="Integrations">
+        <thead><tr><th scope="col">Name</th><th scope="col">Vendor</th><th scope="col">Version</th><th scope="col">Owner</th><th scope="col">Agent</th><th scope="col">Status</th><th scope="col">Credential</th><th scope="col">Action</th></tr></thead>
+        <tbody>
+          {state.integrations.map((i) => (
+            <tr key={i.id}>
+              <td>{i.name}<div className="muted">{i.description}</div></td>
+              <td>{i.vendor ?? <span className="muted">not recorded</span>}</td>
+              <td>{i.version ?? <span className="muted">not recorded</span>}</td>
+              <td>{i.owner ?? <span className="muted">not recorded</span>}</td>
+              <td>{i.agent}</td>
+              <td>{i.status}</td>
+              <td>{i.credential === 'ISSUED' ? 'Issued by the operator' : 'Not issued: cannot authenticate'}</td>
+              <td>
+                {i.status === 'ACTIVE' && (
+                  <form className="gov-form" onSubmit={(e) => { const f = form(e); void a.run(() => api.govPost(`integrations/${i.id}/retire`, { reason: val(f, 'reason') }), 'Integration retired. It can no longer authenticate, and its open local requests were closed.'); }}>
+                    <label>Reason<input name="reason" required maxLength={500} aria-label={`Reason to retire ${i.name}`} /></label>
+                    <button type="submit" disabled={a.busy}>Retire</button>
+                  </form>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h3>Register an integration</h3>
+      <form
+        className="gov-form"
+        aria-label="Register an integration"
+        onSubmit={(e) => {
+          const f = form(e);
+          const target = e.currentTarget;
+          void a.run(async () => {
+            await api.govPost('integrations', {
+              name: val(f, 'name'), vendor_id: val(f, 'vendor_id'), version: val(f, 'version'), owner_account_id: val(f, 'owner_account_id'),
+              description: val(f, 'description'), agent_id: val(f, 'agent_id'), status: val(f, 'status'),
+            });
+            target.reset();
+          }, 'Integration registered. It has no credential yet. Ask the operator to issue one on the server.');
+        }}
+      >
+        <label>Name<input name="name" maxLength={200} /></label>
+        <label>Vendor
+          <select name="vendor_id" defaultValue=""><option value="">Choose a vendor</option>{state.vendors.filter((v) => v.status === 'ACTIVE').map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
+        </label>
+        <label>Version<input name="version" maxLength={100} /></label>
+        <label>Owner
+          <select name="owner_account_id" defaultValue=""><option value="">Choose an owner</option>{state.accounts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
+        </label>
+        <label>Agent
+          <select name="agent_id" defaultValue=""><option value="">Choose an agent</option>{state.agents.filter((x) => x.status !== 'RETIRED').map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+        </label>
+        <label>Description<input name="description" maxLength={2000} /></label>
+        <label>Status
+          <select name="status" defaultValue="ACTIVE"><option value="ACTIVE">ACTIVE</option><option value="RETIRED">RETIRED</option></select>
+        </label>
+        <button type="submit" disabled={a.busy}>Register integration</button>
+      </form>
+      <Note msg={a.msg} />
+    </Section>
+  );
+}
 function Permissions({ state, reload }: { state: GovernanceState; reload: () => Promise<void> }) {
   const a = useAction(reload);
   return (

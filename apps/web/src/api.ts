@@ -124,6 +124,9 @@ export interface GovernanceState {
   blocked: { requestId: string; agent: string; resource: string | null; useCaseId: string; previousStatus: string | null; createdAt: string; causes: { causeId: string; kind: string; entityId: string; configVersion: number | null; reasons: string[] }[]; expiresAt: string | null; expiryReached: boolean }[];
   accounts: { id: string; name: string; roles: string[] }[];
   tierGuidance: { useCaseId: string; actions: { tool: string; operation: string; riskLevel: string; reasons: string[] }[] }[];
+  /** R2.3, Administrator only. `credential` is a state, never a value: this browser never receives an integration key or its hash. */
+  integrations: { id: string; name: string; description: string; agentId: string; agent: string; vendorId: string | null; vendor: string | null; version: string | null; ownerId: string | null; owner: string | null; status: string; credential: 'ISSUED' | 'NOT_ISSUED'; registeredVia: 'APPLICATION' | 'OPERATOR_SEED'; metadataRecorded: boolean }[];
+  vendors: { id: string; name: string; status: string }[];
 }
 export interface PlanSummary {
   base_config_version: number;

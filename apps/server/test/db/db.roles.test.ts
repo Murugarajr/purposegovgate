@@ -69,6 +69,17 @@ describe('db.roles least privilege', () => {
     });
   });
 
+  it('R2.3: the application role can register integration metadata and retire, but can never write a credential hash; the operator can only set or clear it', async () => {
+    await as('pgg_app', async (c) => {
+      const cols = async (role: string, p: string) =>
+        (await c.query(`select column_name from information_schema.columns where table_schema = 'pgg' and table_name = 'integrations' and has_column_privilege($1, 'pgg.integrations', column_name, $2) order by 1`, [role, p])).rows.map((r) => r.column_name as string);
+      expect(await cols('pgg_app', 'UPDATE')).toEqual(['status']);
+      expect(await cols('pgg_app', 'INSERT')).not.toContain('key_hash');
+      expect(await cols('pgg_operator', 'UPDATE')).toEqual(['key_hash']);
+      expect(await cols('pgg_operator', 'INSERT')).toContain('key_hash'); // the seed
+      for (const role of ['pgg_app', 'pgg_operator']) expect((await c.query(`select has_table_privilege($1, 'pgg.integrations', 'DELETE') as ok`, [role])).rows[0].ok, `${role} DELETE`).toBe(false);
+    });
+  });
   it('S3 grants are column-level: only the listed columns are updatable, and identifiers and bound fields never are', async () => {
     await as('pgg_app', async (c) => {
       const cols = async (table: string, privilege: string) =>
