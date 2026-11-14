@@ -498,8 +498,8 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
 - **`operator.seed.test.ts`** reuses one connection and batches each table's secret checks, adds `REQUESTER_HANDLE_SECRET`, and has a positive control. No timeout was raised.
 
 
-- [ ] 14. Governance mutation paths
-  - [ ] 14.1 Suspension, resumption and Suspension Requests
+- [x] 14. Governance mutation paths
+  - [x] 14.1 Suspension, resumption and Suspension Requests
     - **Deliverable:**
       - `withGovernanceTx` endpoints for suspend and resume of an agent or category (Administrator, or a Security Owner within their own use case), each with a reason. Every affected open request, task and approval is invalidated or closed in ascending ID order, in the same transaction. DISPATCHED and RESULT_RECORDED requests are left for the release recheck.
       - Suspension Requests (other owners; shared L1; no enforcement effect).
@@ -508,13 +508,16 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - **Verify:** `npm run test:db -- C-03 C-03a C-03b C-03c C-08 C-10 I-01`
     - **Accept:** C-03, C-03a (governance first), C-03b (execution first), C-03c, C-08, C-10 and I-01 are implemented, using barrier hooks that are active only in `NODE_ENV=test`. Production builds refuse a fault configuration.
     - _Requirements: 1.4, 5.5, 13.14, 13.15, 27.1 to 27.20; Design: §3.2, §4.5_
-  - [ ] 14.2 Owner reassignment
+    - **S3 verification (run):** `I-01.suspension.test.ts` (12: agent and category legs, authorization, Suspension Requests), `C-03.serialization.test.ts` (11: C-03 at every step boundary of the execute path and at the first, last and COMMIT boundaries of the suspension path, C-03a, C-03b, C-03c, C-07 governance halves, C-08, C-10). Every mutation is the real HTTP endpoint; barriers are a test-only driver wrapper (`barrier.ts`); **no hook was added to `src`**. A mutation making governance take a shared lock instead of exclusive is caught by the exclusive-L1 trigger.
+    - **I-01 is complete only with 14.3's use-case leg** (`I-01.usecase-leg.test.ts`). Both legs pass.
+  - [x] 14.2 Owner reassignment
     - **Deliverable:** atomic replacement, or rejection when a required owner would be removed from an ACTIVE use case; invalidation of tasks and approvals that need the role.
     - **Dependencies:** 14.1
     - **Verify:** `npm run test:db -- I-02 owners`
     - **Accept:** I-02 is implemented; the removal-without-replacement rejection is tested.
     - _Requirements: 6.2, 6.4, 6.8, 12.22, 13.10; Design: §3.2.4, §4.5_
-  - [ ] 14.3 Permission revoke and configuration apply with Rule Applicability
+    - **S3 verification (run):** `I-02.owners.test.ts` (7): invalidation, version increment, required-owner rejection, eligibility (R6.3), authorization, one account holding two roles.
+  - [x] 14.3 Permission revoke and configuration apply with Rule Applicability
     - **Deliverable:**
       - `config/apply` (Administrator): schema validation, retire-not-delete for assets with audit events, version history, documentation-only edits that don't increment a revision, and per-approval applicability evaluation (exact or `*`).
       - Applicable changes give DENIED with APPROVAL_POLICY_CHANGED; undetermined applicability gives BLOCKED_PENDING_REVIEW with the previous status kept.
@@ -523,7 +526,8 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - **Verify:** `npm run test:db -- C-04 S-01 S-02 S-04`
     - **Accept:** C-04, S-01, S-02 and S-04 are implemented.
     - _Requirements: 1.5, 2.6, 3.4, 3.5, 4.5, 4.6, 5.6, 5.7, 8.8, 8.9, 12.16 to 12.18, 13.6, 13.7, 13.8, 13.12, 13.13, 30.1 to 30.8; Design: §3.2.4, §4.5, §9.1_
-  - [ ] 14.4 Blocked-request review, re-evaluation and expiry sweeper
+    - **S3 verification (run):** `S-01.stale-authorization.test.ts` (11: S-01, S-02, S-04 through `permissions/revoke` and `config/apply`), `config.apply.test.ts` (15: strict schema, expected base version, concurrent submissions, all-or-nothing, retire-not-delete, stored document free of secrets, preview), `C-04.policy-race.test.ts` (rule change, Permission revoke, suspension, owner change, each racing an execute or an approval decision in both orders, and two governance mutations), `packages/core/test/applicability.test.ts` (30, each criterion R30.3 to R30.8 mapped), `governance-doc.test.ts` (6). S-01 now asserts the real revoke endpoint's terminal outcome and APPROVAL_POLICY_CHANGED; the S2 helper-based tests remain as defence in depth.
+  - [x] 14.4 Blocked-request review, re-evaluation and expiry sweeper
     - **Deliverable:**
       - Re-evaluate and invalidate actions for blocked requests (Reviewer, Administrator, or own Security Owner), with no manual release control.
       - An expiry sweeper (every 15 s; shared L1; `FOR UPDATE SKIP LOCKED LIMIT 50`) that persists EXPIRED for tasks, approvals and requests, including blocked ones.
@@ -531,20 +535,23 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - **Verify:** `npm run test:db -- I-03 sweeper`
     - **Accept:** I-03 is implemented.
     - _Requirements: 12.9, 30.9 to 30.17, 31.13; Design: §3.5, §4.5_
-  - [ ] 14.5 Risk-tier downgrade proposals
+    - **S3 verification (run):** `I-03.blocked-review.test.ts` (15: durable causes, repeated blocking, no clearing by a clean latest change, expiry wins, invalidated approval never revived, infrastructure failure is not an applicability result, role filtering), `sweeper.test.ts` (13: boundaries, BLOCKED expiry, DISPATCHED and RESULT_RECORDED left alone, idempotence, two concurrent sweepers, skipped locked rows processed later, decision and governance races, bounded wait behind governance, audit rollback, schedule continues after errors, stop() waits for an in-flight sweep), `expiry.label.test.ts` (3). The sweeper runs from the production bootstrap only (`index.ts`), every 15 s.
+  - [x] 14.5 Risk-tier downgrade proposals
     - **Deliverable:** a `risk_tier_proposals` migration; proposal creation through config apply; the Reviewer decision with digest echo; a recheck of status, expiry, role, proposer ≠ approver, digest and base revision in one exclusive-L1 transaction.
     - **Dependencies:** 14.3
     - **Verify:** `npm run test:db -- G-01`
     - **Accept:** G-01 is implemented.
     - _Requirements: 7.1 to 7.3, 7.6 to 7.9; Design: §4.7_
-  - [ ] 14.6 Audit-write failure for governance mutations
+    - **S3 verification (run):** `G-01.risk-downgrade.test.ts` (8): proposal only, mixed submission rejected whole, proposer cannot approve even holding the Reviewer role, STALE, digest mismatch and tampered record, EXPIRED exact to the millisecond, REJECT.
+  - [x] 14.6 Audit-write failure for governance mutations
     - **Deliverable:** every governance path writes its audit event inside T_govern; a failure gives AUDIT_WRITE_FAILED with state unchanged.
     - **Dependencies:** 14.1 to 14.5
     - **Verify:** `npm run test:db -- A-02`
     - **Accept:** A-02 is implemented for every path listed in design §3.2.4.
     - _Requirements: 16.11, 16.12; Design: §3.2.4, §7.2_
+    - **S3 verification (run):** `A-02.governance-audit.test.ts` (19): AUDIT_WRITE_FAILED and an unchanged whole-state snapshot for 17 governance paths, then the same call succeeds.
 
-- [ ] 15. Governance actions UI (minimal)
+- [x] 15. Governance actions UI (minimal)
   - **Deliverable:** a Governance actions view with:
     - suspend and resume;
     - Suspension Requests;
@@ -557,9 +564,15 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
   - **Verify:** `npm run test:e2e -- s3-governance` *(planning addition)*: suspend the agent while a refund awaits approval; the request becomes DENIED with AGENT_NOT_ACTIVE; resuming doesn't revive it.
   - **Accept:** each action is reachable by the authorized roles only.
   - _Requirements: 6.1, 27.3, 27.8 to 27.10, 30.9; Design: §9.1_
+  - **S3 verification (run):** `e2e/s3-governance.spec.ts` (3 in Chromium): suspend while a refund awaits approval gives DENIED AGENT_NOT_ACTIVE and resume does not revive it; per-role sections with no release control; the configuration editor. Visible controls are never authority: the server decides every request.
 
-- [ ] 16. **Checkpoint S3: human review**
-  - Review: the race and serialization tests C-03, C-03a, C-03b, C-03c, C-04, C-08 and C-10; tests S-01, S-02, S-04, I-01 to I-03, A-02 and G-01 implemented; the governance UI; no shared-to-exclusive lock upgrade anywhere (lint plus the C-10 trigger).
+- [ ] 16. **Checkpoint S3: human review** (implementation and verification complete; awaiting your review. Leave unchecked until approved.)
+  - Review: the race and serialization tests C-03, C-03a, C-03b, C-03c, C-04, C-08 and C-10 (and the governance halves of C-07); tests S-01, S-02, S-04, I-01 (both legs), I-02, I-03, A-02 and G-01; the governance UI; no shared-to-exclusive lock upgrade anywhere (lint rule, runtime nesting guard, the C-10 trigger and the race tests; none of them alone proves every lock-order property).
+  - **Run results** (final `npm run ci:local`, exit 0, log `.local/logs/ci-s3-final-3.txt`): unit 296 (core 91, agent 81, mcp 13, server 106, web 5); server DB tests **357 passed in 33 files**; e2e **14** (S1 6, S2 5, S3 3) in Chromium against `pgg_e2e`; `check:secrets`, `check:mcp-deps`, `check:test-code` (with self-tests), lint, lint:selftest, typecheck and build passed. Two earlier consecutive full `test:db` runs also passed 357 of 357 (`db-s3-2.txt`, `db-s3-3.txt`).
+  - **Failures seen on the way, recorded as observed.** The first full `ci:local` run failed 7 tests in 4 files, all test-isolation problems between files that share one database (an audit query picking another file's event, test accounts left behind, a request list sorted by a past clock, leftover open requests counted by the first sweep); fixed in the tests. Two later full runs each failed one S2 timing test while the machine load average rose above 20 (`K-02` intake with a 4 s delayed COMMIT, `tx.helpers` shared mode with an 80 ms head start); both passed alone and in other full runs. They were changed as described in the implementation notes. **Load is correlated with those failures and is not established as the cause.**
+  - **Migration:** `0004_governance` up, down and up verified on a disposable database; least-privilege checks pass; `pgg_dev` was migrated non-destructively (data intact; its one configuration row records `PRE_S3_HASH_ONLY`). `pgg_dev` was not reset.
+  - **Not verified, carried over:** V-01 Docker Compose startup and V-02 remote GitHub Actions stay **NOT RUN / unverified**. The workflow file gained the `check:test-code` steps; it has not run remotely.
+  - **S3 limitations and open points for your review:** (1) the applicability interpretation for a rule whose scope is narrowed away from a request it governed (design 4.5.1); (2) the governance document excludes accounts, credentials, integrations, fixtures and system state, and refuses removal except for policy rules; (3) a downgrade must be submitted alone and one at a time; (4) the tier has no evaluator effect; (5) blocked requests are visible in the view with no push notification; (6) the sweeper takes one batch of 50 per run and ignores hosted-model states; (7) a SUSPENDED agent moved to RETIRED leaves its suspension row open; (8) the expiry label and every visible control are display only, the server decides; (9) the lint rule is syntactic.
   - Stop for your approval before S4.
 
 ---

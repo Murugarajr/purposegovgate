@@ -4,7 +4,7 @@
 
 An AI agent never touches data directly. Every action goes through a gateway that checks it against registered purposes, permissions and policy, records the decision in an append-only audit trail, and only then lets it run.
 
-> **Status: slice S2 (refund approval, atomic local effect and receipts) is accepted with the documented limits below.** S1 (allowed read, denied read, idempotent intake, audit timeline) was accepted earlier with the same kind of limits. S3 (governance changes, races and invalidation) has not started. Hosted drafting, governance changes, monitoring, MCP and reset are later slices. See `.kiro/specs/purposegovgate-mvp/tasks.md`.
+> **Status: slice S2 (refund approval, atomic local effect and receipts) is accepted with the documented limits below.** S1 (allowed read, denied read, idempotent intake, audit timeline) was accepted earlier with the same kind of limits. **Slice S3 (governance changes, races and invalidation) is implemented and awaiting review (checkpoint 16).** Hosted drafting, monitoring, MCP and reset are later slices. See `.kiro/specs/purposegovgate-mvp/tasks.md`.
 
 All data is synthetic. Nothing here calls a hosted AI model, a cloud service or a paid resource. License: not chosen yet.
 
@@ -25,6 +25,15 @@ All data is synthetic. Nothing here calls a hosted AI model, a cloud service or 
 6. `demo-auditor` opens the timeline and exports the evidence bundle (`evidence-bundle/1`, redacted, labeled as an internal governance record).
 
 If a requester has several refunds waiting, "Check my refund" asks which one ("check refund 2", or "check my refund for TCK-1042"). Pending refunds are remembered by the agent in memory only (see the limits below).
+
+**S3: governance changes (the Governance tab)**
+1. `demo-requester` says "New refund £6.00 for TCK-1046". It waits for the Business Owner.
+2. `demo-admin` opens **Governance**, enters a reason for `SupportRefundAgent v1.0` and presses **Suspend**. The request is denied at once with `AGENT_NOT_ACTIVE`, its task and approval are invalidated, and every one of these changes is in one transaction with its audit events.
+3. `demo-admin` presses **Resume**. The agent is ACTIVE again. The denied request is **not** revived: a new request, and a new approval, are needed.
+4. `demo-business-owner` can only ask: **Suspension requests** has no effect until `demo-admin` or `demo-security-owner` applies it.
+5. `demo-admin` can reassign an owner (pending tasks that needed that role are invalidated), revoke a Permission, and edit the governance document under **Configuration** (load, preview the difference, apply with a reason). A change that would lower a CRITICAL risk tier is never applied there: it becomes a proposal that a different Reviewer (`demo-reviewer`) approves or rejects, bound to the digest shown.
+6. If the effect of a change on a request cannot be determined, the request is **blocked pending review**. `demo-reviewer`, `demo-admin` or `demo-security-owner` can re-evaluate it or invalidate it. **There is no control that releases it.**
+7. An approval that has reached its expiry time but has not been recorded yet shows "Expiry time reached; recording pending" beside its recorded status. That label is display only. The sweeper (every 15 seconds) records the expiry.
 
 ## Prerequisites
 
@@ -91,6 +100,7 @@ npx playwright install chromium   # once
 npm run test:e2e          # browser tests against a separate stack and database, pgg_e2e
 npm run check:secrets
 npm run check:mcp-deps    # apps/mcp must not reach a database driver (also checked in CI)
+npm run check:test-code   # no production source imports test-only code, and no build output contains a test implementation
 ```
 
 Databases are kept apart: `pgg_dev` is yours, `pgg_test` is recreated by `test:db`, and `pgg_e2e` is recreated by `test:e2e`. Test helpers refuse to reset any other database name. `npm run ci:local` runs the whole CI sequence.
@@ -133,4 +143,12 @@ Databases are kept apart: `pgg_dev` is yours, `pgg_test` is recreated by `test:d
     - Options that would close this (deterministic keys, an open-requests summary on the internal hop, a duplicate flag on the approval queue) change approved interfaces and were not done. See `docs/implementation-notes.md`, "S2 closeout, 3".
   - **Expiry.** A task expires 24 hours after it is created and an approval 60 minutes after APPROVE. Both are startup configuration: `PGG_APPROVAL_TASK_EXPIRY_HOURS` (hours) and `PGG_APPROVAL_VALIDITY_MINUTES` (minutes), positive numbers, with those defaults; invalid values stop startup. Each expiry is stored when the task or approval is created, so changing a value affects only later ones. There is no configuration UI or live update. Until the S3 sweeper exists, an expired task that nobody touches still shows its stored status in the Requests list, although every decision and execute treats it as expired.
   - Governance mutation endpoints (suspension, owner changes, permission revoke), the invalidation fan-out and the sweeper are slice S3. Tests that need those effects use helpers that follow the lock protocol. There is one write operation (the refund fixture); the outbox and hosted drafting are S4.
-- Hosted models, monitoring, MCP and reset arrive in S3 to S6.
+- **S3 limits.**
+  - The governance document covers vendors, models, use cases and owners, agents, datasets, tools, Permissions and policy rules. Accounts, credentials, integrations, fixtures and system state are not part of it. Removing an entry is refused ("retire instead"), except for a policy rule.
+  - A risk-tier downgrade must be submitted alone, and one at a time. A mixed submission is rejected whole.
+  - The policy engine does not consult the risk tier, so a tier change has no effect on decisions yet. It is recorded and audited, nothing more.
+  - A rule whose scope is later narrowed so it no longer matches a request that it governed is treated as an Applicable Policy Change (the previous version applied, R30.3). This errs toward asking for a fresh approval. See design 4.5.1.
+  - Blocked requests are visible to the Security Owner, Reviewers and Administrators in the Governance view. There is no push notification.
+  - The sweeper handles one batch of 50 per run; DISPATCHED and RESULT_RECORDED requests are not expired by it (slice S4).
+  - The lint rule against a shared-to-exclusive lock upgrade is syntactic. The runtime nesting guard, the exclusive-lock trigger and the race tests are the other layers; none of them alone proves every lock-order property.
+- Hosted models, monitoring, MCP and reset arrive in S4 to S6.
