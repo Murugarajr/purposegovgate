@@ -12,7 +12,6 @@ import {
   type MaterialParams,
   type ReasonCode,
 } from '@pgg/core';
-import { sql } from 'kysely';
 import { isCurrentOwner } from '../approvals/approvals';
 import { resolveRequesterRef, type IntegrationIdentity } from '../auth/auth';
 import { AuditWriteError, insertAudit, type AuditInput } from '../audit/audit';
@@ -25,6 +24,7 @@ import type { BusinessResult, ResponseOnly } from '../intake/intake';
 import { applyLocalWrite, localWriteFor } from '../intake/local-writes';
 import { loadRegistrySnapshot } from '../intake/snapshot';
 import { describeRequest, statusBody } from '../intake/status';
+import { serverNow, type Clock } from '../time';
 import { RecheckFailure, evalRequestOf, executedWriteRetryBody, type Receipt } from './receipt';
 
 export interface ExecuteDeps {
@@ -34,6 +34,8 @@ export interface ExecuteDeps {
   evaluate?: typeof defaultEvaluate;
   /** Pause before the bounded re-check after an uncertain commit. Tests shorten it. */
   recheckMs?: number;
+  /** Test seam: server time. Absent in production, where PostgreSQL's now() is used. */
+  clock?: Clock;
 }
 export interface ExecuteInput {
   integration: IntegrationIdentity;
@@ -129,7 +131,7 @@ async function commitTx(deps: ExecuteDeps, trx: Trx, input: ExecuteInput, attemp
   if (!sys) throw new Error('the environment is not seeded');
   const generation = sys.environment_generation;
   if (sys.mode === 'MAINTENANCE') return refuse(input, generation, 503, 'ENVIRONMENT_RESET_IN_PROGRESS');
-  const now = (await sql<{ now: Date }>`select now() as now`.execute(trx)).rows[0]!.now;
+  const now = await serverNow(trx, deps.clock);
 
   const ref = await resolveRequesterRef(trx, input.requesterRef, input.integration.id, generation);
   if (!ref.ok) {
@@ -276,7 +278,7 @@ async function close(
         const d = await describeRequest(trx as unknown as Db, request.id);
         return { kind: 'business', httpStatus: 200, body: statusBody(d!, true) } satisfies BusinessResult;
       }
-      const now = (await sql<{ now: Date }>`select now() as now`.execute(trx)).rows[0]!.now;
+      const now = await serverNow(trx, deps.clock);
       const common = { requestId: request.id, correlationId: request.correlation_id, generation: request.environment_generation };
       const approval = await trx.selectFrom('approvals').select(['id', 'status']).where('request_id', '=', request.id).executeTakeFirst();
       let body: Record<string, unknown>;

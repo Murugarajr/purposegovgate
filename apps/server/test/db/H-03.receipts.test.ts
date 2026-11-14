@@ -192,6 +192,143 @@ describe('receipt recheck failures never release a receipt', () => {
   });
 });
 
+// S2 closeout decision 1: when the required recheck record cannot be durably written, the receipt is withheld. The response may be
+// status-only ACTION_ALREADY_EXECUTED only because durable evidence confirms the execution and the caller is currently
+// authenticated and authorized for status metadata. The failure is not an authorization denial, the completed operation is not
+// altered, and a later retry, once the record can be written, returns the original receipt.
+describe('receipt withheld because the required recheck record cannot be written (audit-write failure)', () => {
+  /** Everything about the completed operation that must not change. Audit and decision rows are counted separately. */
+  async function operationState(requestId: string) {
+    return {
+      request: await k.one('select status, previous_status, primary_reason_code, request_digest, material_params, correlation_id from action_requests where id = $1', [requestId]),
+      approval: await k.one('select id, status, consumed_at, invalidation_reason, expires_at from approvals where request_id = $1', [requestId]),
+      receipt: await k.one('select * from operation_receipts where request_id = $1', [requestId]),
+      refundRows: await k.refundRows(requestId),
+      attempts: await k.count('select count(*) n from execution_attempts where request_id = $1', [requestId]),
+      committedAttempts: await k.count(`select count(*) n from execution_attempts where request_id = $1 and outcome = 'COMMITTED'`, [requestId]),
+      evidence: await k.count(`select count(*) n from audit_events where request_id = $1 and action in ('EXECUTION_INTENT','TOOL_CALL','EXECUTION_COMMITTED')`, [requestId]),
+      decisions: await k.count('select count(*) n from decisions where request_id = $1', [requestId]),
+      denials: await k.count(`select count(*) n from decisions where request_id = $1 and kind = 'REEVAL_RELEASE' and decision = 'DENY'`, [requestId]),
+    };
+  }
+  const receiptEvents = (requestId: string, action: string) => k.count('select count(*) n from audit_events where request_id = $1 and action = $2', [requestId, action]);
+
+  it('status only while the record cannot be written, nothing about the operation changes, and a later retry returns the ORIGINAL receipt', async () => {
+    const a = await executedRefund();
+    const original = JSON.stringify(a.receipt);
+    const before = await operationState(a.requestId);
+
+    await h.owner('REVOKE INSERT ON audit_events FROM pgg_app');
+    let viaIntake, viaExecute, byId, byKey;
+    try {
+      viaIntake = await h.post(retryBody(a), { ref: a.ref });
+      viaExecute = await k.execute(a.requestId, a.ref);
+      byId = await k.lookup('id', a.requestId, a.ref);
+      byKey = await k.lookup('key', a.key, a.ref);
+    } finally {
+      await h.owner('GRANT INSERT ON audit_events TO pgg_app');
+    }
+
+    for (const r of [viaIntake, viaExecute]) {
+      expect(r.status).toBe(200);
+      // status-only, and still truthful: the execution is confirmed by durable evidence, and the caller was authenticated for it
+      expect(r.json).toMatchObject({ request_id: a.requestId, status: 'EXECUTED', primary_reason_code: 'ACTION_ALREADY_EXECUTED', decision: 'ALLOW', replay: true });
+      expect(r.json.outcome_reference).toBe(a.receipt.outcome_reference);
+      expect(r.json.receipt).toBeUndefined();
+      expect(r.text).not.toMatch(/TCK-1042|1250|GBP|operation_type|completed_at|REFUND_REQUEST|receipt/i); // no receipt field, no target, no parameter
+      expect(r.text).not.toMatch(/DENY|withheld|not authorized|AUDIT_WRITE_FAILED/i); // it is not presented as a denial, nor as a failure of the operation
+      expect(r.headers['cache-control']).toContain('no-store');
+    }
+    for (const l of [byId, byKey]) {
+      expect(l.status).toBe(200);
+      expect(l.json).toMatchObject({ request_id: a.requestId, status: 'EXECUTED' });
+      expect(l.json.receipt).toBeUndefined(); // lookups stay receipt-free
+    }
+
+    // The completed operation is exactly as it was: no effect, no consumption, no execution evidence, no new attempt, and the
+    // audit failure was NOT converted into a recorded authorization denial.
+    expect(await operationState(a.requestId)).toEqual(before);
+    expect(await receiptEvents(a.requestId, 'RECEIPT_WITHHELD')).toBe(0);
+    expect(await receiptEvents(a.requestId, 'RECEIPT_RETURNED')).toBe(0);
+
+    // Recovery: once the record can be written, an authorized retry returns the original receipt, byte for byte.
+    const viaIntake2 = await h.post(retryBody(a), { ref: await h.ref() });
+    const viaExecute2 = await k.execute(a.requestId, a.ref);
+    for (const r of [viaIntake2, viaExecute2]) {
+      expect(r.status).toBe(200);
+      expect(JSON.stringify(r.json.receipt)).toBe(original);
+      expect(r.json).toMatchObject({ request_id: a.requestId, status: 'EXECUTED', primary_reason_code: 'ACTION_ALREADY_EXECUTED' });
+    }
+    expect(await receiptEvents(a.requestId, 'RECEIPT_RETURNED')).toBe(2); // each returned receipt is recorded, now that it can be
+    const after = await operationState(a.requestId);
+    expect({ ...after, decisions: undefined }).toEqual({ ...before, decisions: undefined });
+    expect(after.decisions).toBe(before.decisions + 2); // only the two Re-evaluation Records of the successful retries are new
+    expect(after.refundRows).toBe(1);
+  });
+
+  it('status-only needs current authentication: a bad integration key or an invalid reference gets no status either', async () => {
+    const a = await executedRefund();
+    await h.owner('REVOKE INSERT ON audit_events FROM pgg_app');
+    try {
+      const noKey = await k.execute(a.requestId, a.ref, undefined, null);
+      const badKey = await k.execute(a.requestId, a.ref, undefined, 'itk_not-the-real-integration-key-value');
+      const badRef = await k.execute(a.requestId, 'pgg_rsr_' + 'Z'.repeat(43));
+      const otherRequester = await k.execute(a.requestId, await h.ref('demo-admin'));
+      const intakeBadRef = await h.post(retryBody(a), { ref: 'pgg_rsr_' + 'Z'.repeat(43) });
+      for (const r of [noKey, badKey, badRef, otherRequester]) {
+        expect(r.status).toBeGreaterThanOrEqual(401);
+        expect(r.text).not.toMatch(new RegExp(`${a.requestId}|EXECUTED|${a.receipt.outcome_reference}|TCK-1042`));
+      }
+      // An invalid reference is never resolved to the original. With audit down it cannot even be recorded as an INCOMPLETE request,
+      // so the answer fails closed: AUDIT_WRITE_FAILED, with nothing about the original in it.
+      expect(intakeBadRef.json?.request_id).not.toBe(a.requestId);
+      expect(intakeBadRef.json?.status).not.toBe('EXECUTED');
+      expect(intakeBadRef.text).not.toMatch(new RegExp(`${a.requestId}|TCK-1042|${a.receipt.outcome_reference}`));
+    } finally {
+      await h.owner('GRANT INSERT ON audit_events TO pgg_app');
+    }
+  });
+
+  it('a genuine authorization loss at the same time is not hidden or confused with the audit failure: still no receipt, and after both recover, authorization decides', async () => {
+    const a = await executedRefund();
+    const before = await operationState(a.requestId);
+    await k.govern(`update permissions set status = 'REVOKED' where id = '00000000-0000-4000-8000-000000000203'`);
+    await h.owner('REVOKE INSERT ON audit_events FROM pgg_app');
+    let during;
+    try {
+      during = await h.post(retryBody(a), { ref: a.ref });
+    } finally {
+      await h.owner('GRANT INSERT ON audit_events TO pgg_app');
+    }
+    expect(during.json.receipt).toBeUndefined();
+    expect(during.json).toMatchObject({ status: 'EXECUTED', primary_reason_code: 'ACTION_ALREADY_EXECUTED' });
+    expect(during.text).not.toMatch(/TCK-1042|REVOKED|permission/i);
+    expect(await operationState(a.requestId)).toEqual(before);
+
+    const stillDenied = await h.post(retryBody(a), { ref: a.ref }); // audit is back, authorization is still gone
+    expect(stillDenied.json.receipt).toBeUndefined();
+    expect(await receiptEvents(a.requestId, 'RECEIPT_WITHHELD')).toBe(1); // NOW it is a recorded, confirmed denial
+    await k.govern(`update permissions set status = 'ACTIVE' where id = '00000000-0000-4000-8000-000000000203'`);
+    const back = await h.post(retryBody(a), { ref: a.ref });
+    expect(JSON.stringify(back.json.receipt)).toBe(JSON.stringify(a.receipt));
+  });
+
+  it('the audit failure is not remembered: a retry that fails to record leaves no state that blocks a later one, however many times it happens', async () => {
+    const a = await executedRefund();
+    for (let i = 0; i < 3; i++) {
+      await h.owner('REVOKE INSERT ON audit_events FROM pgg_app');
+      try {
+        expect((await h.post(retryBody(a), { ref: a.ref })).json.receipt).toBeUndefined();
+      } finally {
+        await h.owner('GRANT INSERT ON audit_events TO pgg_app');
+      }
+      expect(JSON.stringify((await k.execute(a.requestId, a.ref)).json.receipt)).toBe(JSON.stringify(a.receipt));
+    }
+    expect(await k.refundRows(a.requestId)).toBe(1);
+    expect(await k.count(`select count(*) n from execution_attempts where request_id = $1 and outcome = 'COMMITTED'`, [a.requestId])).toBe(1);
+  });
+});
+
 describe('P-03 and P-04 isolation and session refresh', () => {
   it('P-03: two integrations (and two requesters) using the same key are independent and lookups never cross', async () => {
     const otherIntegration = '00000000-0000-4000-8000-0000000000e8';

@@ -26,6 +26,7 @@ import type { Db } from '../db/pool';
 import { confirmCommit, intakeAttemptCommitted } from '../db/reconcile';
 import { withExecutionTx, type Trx } from '../db/tx';
 import { createApprovalTask, type OwnerRole } from '../approvals/approvals';
+import { serverNow, type Clock } from '../time';
 import { RecheckFailure, executedWriteRetryBody } from '../execute/receipt';
 import { readFixture as defaultReadFixture, type FixtureReader } from './fixtures';
 import { loadRegistrySnapshot } from './snapshot';
@@ -40,6 +41,8 @@ export interface IntakeDeps {
   readFixture?: FixtureReader;
   /** Pause before the single bounded re-check after an uncertain commit (design 3.6). Tests shorten it. */
   recheckMs?: number;
+  /** Test seam: server time. Absent in production, where PostgreSQL's now() is used. */
+  clock?: Clock;
 }
 
 export interface IntakeInput {
@@ -206,7 +209,7 @@ async function intakeTx(
   if (b.environment_generation !== generation) return rejectWith(input, generation, 409, 'ENVIRONMENT_GENERATION_MISMATCH');
   if (sys.digest_key_id !== config.digestKeyId) throw new Error('digest key id of the environment does not match this server');
 
-  const now = (await sql<{ now: Date }>`select now() as now`.execute(trx)).rows[0]!.now; // server time (R31.15)
+  const now = await serverNow(trx, deps.clock); // server time (R31.15)
 
   const ref = await resolveRequesterRef(trx, input.requesterRef, integration.id, generation);
   if (!ref.ok && ref.reason === 'GENERATION_MISMATCH') return rejectWith(input, generation, 409, 'ENVIRONMENT_GENERATION_MISMATCH');

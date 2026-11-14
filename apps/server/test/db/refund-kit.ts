@@ -43,9 +43,9 @@ export function refundKit(h: Harness) {
   const refundRows = (requestId?: string) => (requestId ? count(`select count(*) n from refund_requests_demo where request_id = $1`, [requestId]) : count('select count(*) n from refund_requests_demo'));
 
   /** The requester asks for a refund through the gateway, like the agent does. */
-  async function submit(opts: { username?: string; params?: Record<string, string>; key?: string; ref?: string } = {}): Promise<Submitted> {
+  async function submit(opts: { username?: string; params?: Record<string, string>; key?: string; ref?: string; bodyOverrides?: Record<string, unknown> } = {}): Promise<Submitted> {
     const ref = opts.ref ?? (await h.ref(opts.username ?? 'demo-requester'));
-    const body = refundBody({ ...(opts.key ? { idempotency_key: opts.key } : {}) }, opts.params);
+    const body = refundBody({ ...(opts.key ? { idempotency_key: opts.key } : {}), ...(opts.bodyOverrides ?? {}) }, opts.params);
     const r = await h.post(body, { ref });
     const task = r.json?.request_id ? await taskOf(r.json.request_id) : undefined;
     return { requestId: r.json?.request_id, key: body.idempotency_key as string, taskId: task?.id ?? '', digest: task ? Buffer.from(task.request_digest).toString('hex') : '', ref, body: r.json, status: r.status };

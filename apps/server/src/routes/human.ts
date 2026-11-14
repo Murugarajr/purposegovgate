@@ -6,6 +6,7 @@ import { AuditWriteError } from '../audit/audit';
 import { EXPORT_ROLES, exportEvidence } from '../export/evidence';
 import { bestEffortAudit } from '../audit/audit';
 import { requesterHandle } from '../security/handle';
+import type { Clock } from '../time';
 import {
   SESSION_ABSOLUTE_HOURS,
   authenticateIntegration,
@@ -54,6 +55,7 @@ export interface HumanRouteDeps {
   db: Db;
   config: AppConfig;
   fetchImpl: typeof fetch;
+  clock?: Clock;
 }
 
 /**
@@ -203,7 +205,7 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
   app.get('/approval-tasks', async (req, reply) => {
     const s = await requireSession(req, reply, { csrf: false });
     if (!s) return;
-    return reply.code(200).send({ tasks: await listApprovalTasks(db, s.account) });
+    return reply.code(200).send({ tasks: await listApprovalTasks(db, s.account, deps.clock) });
   });
 
   app.post<{ Params: { id: string } }>('/approval-tasks/:id/decision', async (req, reply) => {
@@ -226,7 +228,7 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
     const parsed = ApprovalDecisionBodySchema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'validation_error', details: fieldErrors(parsed.error) });
     const result = await decideApproval(
-      { db, config },
+      { db, config, clock: deps.clock },
       { actor: session.account, taskId: req.params.id, decision: parsed.data.decision, requestDigestHex: parsed.data.request_digest, hasComment: !!parsed.data.comment },
     );
     if (result.retryAfter) reply.header('Retry-After', String(result.retryAfter));

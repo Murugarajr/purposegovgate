@@ -6,6 +6,7 @@ import { classifyDbError } from '../db/errors';
 import type { Db } from '../db/pool';
 import { withExecutionTx, type Trx } from '../db/tx';
 import { localWriteFor, parametersVisible } from '../intake/local-writes';
+import { serverNow, type Clock } from '../time';
 
 export type OwnerRole = 'BUSINESS_OWNER' | 'DATA_OWNER' | 'SECURITY_OWNER' | 'LEGAL_OWNER';
 export const OWNER_ROLE_LABEL: Record<OwnerRole, string> = {
@@ -68,6 +69,8 @@ export interface DecideInput {
 export interface DecideDeps {
   db: Db;
   config: AppConfig;
+  /** Test seam: server time. Absent in production, where PostgreSQL's now() is used. */
+  clock?: Clock;
 }
 export type DecideResult = { httpStatus: number; body: Record<string, unknown>; retryAfter?: number };
 
@@ -84,7 +87,7 @@ const reject = (code: ReasonCode, httpStatus: number): DecideResult => ({
  */
 export async function decideApproval(deps: DecideDeps, input: DecideInput): Promise<DecideResult> {
   try {
-    return await withExecutionTx(deps.db, 'decide', (trx) => decideTx(trx, input));
+    return await withExecutionTx(deps.db, 'decide', (trx) => decideTx(trx, input, deps.clock));
   } catch (err) {
     if (err instanceof AuditWriteError) return { httpStatus: 503, body: { error: 'AUDIT_WRITE_FAILED', explanation: explain('AUDIT_WRITE_FAILED') } };
     const f = classifyDbError(err);
@@ -98,7 +101,7 @@ export async function decideApproval(deps: DecideDeps, input: DecideInput): Prom
   }
 }
 
-async function decideTx(trx: Trx, input: DecideInput): Promise<DecideResult> {
+async function decideTx(trx: Trx, input: DecideInput, clock?: Clock): Promise<DecideResult> {
   const { actor } = input;
   const sys = await trx.selectFrom('system_state').select(['environment_generation', 'mode']).executeTakeFirst();
   if (!sys) throw new Error('the environment is not seeded');
@@ -112,7 +115,7 @@ async function decideTx(trx: Trx, input: DecideInput): Promise<DecideResult> {
   const task = await trx.selectFrom('approval_tasks').selectAll().where('id', '=', input.taskId).forUpdate().executeTakeFirstOrThrow();
   if (request.environment_generation !== sys.environment_generation) return reject('ENVIRONMENT_GENERATION_MISMATCH', 409);
 
-  const now = (await sql<{ now: Date }>`select now() as now`.execute(trx)).rows[0]!.now;
+  const now = await serverNow(trx, clock);
   const common = { requestId: request.id, correlationId: request.correlation_id, generation: sys.environment_generation };
   const refuse = async (code: ReasonCode, httpStatus: number): Promise<DecideResult> => {
     await insertAudit(trx, {
@@ -220,7 +223,8 @@ const RISK_ORDER = "case uc.risk_tier when 'CRITICAL' then 0 when 'HIGH' then 1 
  * (shown without controls, R12.14). At most QUEUE_LIMIT rows, and only the fields the queue needs. Seeing a task here never
  * authorizes a decision: T_decide authorizes again.
  */
-export async function listApprovalTasks(db: Db, actor: Actor): Promise<QueueTask[]> {
+export async function listApprovalTasks(db: Db, actor: Actor, clock?: Clock): Promise<QueueTask[]> {
+  const now = await serverNow(db, clock);
   const r = await sql<{
     task_id: string; request_id: string; required_role: OwnerRole; expires_at: Date; created_at: Date; request_digest: Buffer;
     agent_name: string; agent_version: string; tool_name: string | null; operation: string; resource_name: string | null; risk_tier: string;
@@ -241,7 +245,7 @@ export async function listApprovalTasks(db: Db, actor: Actor): Promise<QueueTask
       left join datasets ds on ds.id = rq.resource_id
       left join accounts ra on ra.id = rq.requester_account_id
       left join use_case_owners ow on ow.use_case_id = t.use_case_id and ow.role = t.required_role
-    where t.status = 'PENDING' and t.expires_at > now() and rq.status = 'AWAITING_APPROVAL'
+    where t.status = 'PENDING' and t.expires_at > ${now} and rq.status = 'AWAITING_APPROVAL'
       and (
         rq.requester_account_id = ${actor.id}
         or (ow.account_id = ${actor.id} and exists (select 1 from accounts me where me.id = ${actor.id} and me.active
