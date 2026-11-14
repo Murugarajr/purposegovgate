@@ -6,6 +6,10 @@ const SESSION_ADVISORY = /pg_(try_)?advisory_(lock|unlock)/;
 // imports from a test directory is an error, and so is a relative import that climbs into one.
 const TEST_ONLY = { group: ['**/test/**', '**/test', '**/*.test', '**/faults', '**/fixtures/test-*'], message: 'Production code must not import test-only code (fault injection and helpers live under test/).' };
 
+const SESSION_LOCK_SELECTORS = [
+  { selector: `Literal[value=${SESSION_ADVISORY}]`, message: 'Session-level advisory locks are forbidden. Use transaction-scoped pg_advisory_xact_lock(_shared).' },
+  { selector: `TemplateElement[value.raw=${SESSION_ADVISORY}]`, message: 'Session-level advisory locks are forbidden. Use transaction-scoped pg_advisory_xact_lock(_shared).' },
+];
 export default tseslint.config(
   {
     ignores: [
@@ -35,16 +39,21 @@ export default tseslint.config(
   // Rule 1: no session-level advisory locks anywhere (design 3.2.1). Only transaction-scoped locks.
   {
     files: ['**/*.ts', '**/*.tsx', '**/*.mjs'],
+    rules: { 'no-restricted-syntax': ['error', ...SESSION_LOCK_SELECTORS] },
+  },
+  // Rule 1b: no shared-to-exclusive L1 upgrade (design 3.2.3). A governance mutation is never started inside an execution transaction.
+  // This is a SYNTACTIC check only: it sees a direct call inside the callback, not one hidden behind a helper function. The other layers
+  // are the runtime nesting guard (NestedGovernedTransactionError, tx.helpers tests), the exclusive-L1 trigger on governance tables (C-10),
+  // and the race tests. None of the three proves every lock-order property alone.
+  {
+    files: ['**/apps/server/src/**/*.ts'],
     rules: {
       'no-restricted-syntax': [
         'error',
+        ...SESSION_LOCK_SELECTORS,
         {
-          selector: `Literal[value=${SESSION_ADVISORY}]`,
-          message: 'Session-level advisory locks are forbidden. Use transaction-scoped pg_advisory_xact_lock(_shared).',
-        },
-        {
-          selector: `TemplateElement[value.raw=${SESSION_ADVISORY}]`,
-          message: 'Session-level advisory locks are forbidden. Use transaction-scoped pg_advisory_xact_lock(_shared).',
+          selector: "CallExpression[callee.name=/^(withExecutionTx|runSharedGovernance)$/] CallExpression[callee.name=/^(withGovernanceTx|runGovernance)$/]",
+          message: 'A governance mutation must not be started inside an execution transaction: that would upgrade shared L1 to exclusive (design 3.2.3). Finish the execution transaction first, then start a separate governance transaction.',
         },
       ],
     },

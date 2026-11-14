@@ -1,4 +1,5 @@
 import {
+  BlockedInvalidateSchema,
   ConfigApplyBodySchema,
   ConfigDiffBodySchema,
   OwnersBodySchema,
@@ -17,6 +18,7 @@ import type { AppConfig } from '../config/env';
 import type { Db } from '../db/pool';
 import type { Clock } from '../time';
 import type { GovDeps, GovResult } from '../governance/common';
+import { invalidateBlocked, reevaluateBlocked } from '../governance/blocked';
 import { applyConfig, previewConfig } from '../governance/config';
 import { reassignOwners } from '../governance/owners';
 import { revokePermission } from '../governance/permissions';
@@ -177,5 +179,23 @@ export function registerGovernanceRoutes(app: FastifyInstance, deps: GovernanceR
     if (!s) return;
     if (!s.account.roles.includes('Administrator')) return reply.code(403).send({ error: 'GOVERNANCE_NOT_AUTHORIZED' });
     return reply.code(200).send(await readConfig(deps.db));
+  });
+
+  // --- 14.4 blocked-request review. There is deliberately NO release route: a blocked request can only be re-evaluated or invalidated (R30.9) ---
+  app.post<{ Params: { id: string } }>(`${P}/blocked/:id/reevaluate`, async (req, reply) => {
+    const c = await begin(req, reply, null);
+    if (!c) return;
+    const id = idParam(req, reply);
+    if (!id) return;
+    if (!(await precheckRoles(deps, reply, c.who, ['Administrator', 'Reviewer', 'Security Owner'], { action: 'BLOCKED_REVIEW_REJECTED', resourceType: 'ACTION_REQUEST', resourceId: id }))) return;
+    return send(reply, await reevaluateBlocked(gov, c.who, id));
+  });
+  app.post<{ Params: { id: string } }>(`${P}/blocked/:id/invalidate`, async (req, reply) => {
+    const c = await begin(req, reply, BlockedInvalidateSchema);
+    if (!c) return;
+    const id = idParam(req, reply);
+    if (!id) return;
+    if (!(await precheckRoles(deps, reply, c.who, ['Administrator', 'Reviewer', 'Security Owner'], { action: 'BLOCKED_REVIEW_REJECTED', resourceType: 'ACTION_REQUEST', resourceId: id }))) return;
+    return send(reply, await invalidateBlocked(gov, c.who, id, c.body.reason));
   });
 }

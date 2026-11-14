@@ -4,6 +4,7 @@ import { createDb } from './db/pool';
 import { createLogger } from './logger';
 import { assertReadCommitted } from './db/tx';
 import { buildServer } from './app';
+import { startSweeper } from './governance/sweeper';
 
 let config: ReturnType<typeof loadConfig>;
 try {
@@ -19,10 +20,13 @@ await assertReadCommitted(db); // governed transactions must run at READ COMMITT
 const app = await buildServer({ config, db });
 const host = process.env.SERVER_HOST ?? '127.0.0.1';
 await app.listen({ port: config.port, host });
+// The expiry sweeper (task 14.4): every 15 s, shared L1, a bounded batch with SKIP LOCKED. Production bootstrap only: tests call sweepOnce.
+const sweeper = startSweeper({ db }, { intervalMs: 15_000, onError: (err) => app.log.error({ err: (err as Error).name }, 'expiry sweep failed; it will run again') });
 app.log.info(`PurposeGovGate server listening on http://${host}:${config.port} (${config.nodeEnv})`);
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, async () => {
+    await sweeper.stop(); // lets a sweep that is running finish whole, and starts no further one
     await app.close();
     await db.destroy();
     process.exit(0);
