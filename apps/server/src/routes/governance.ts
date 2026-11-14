@@ -1,5 +1,9 @@
 import {
+  ConfigApplyBodySchema,
+  ConfigDiffBodySchema,
   OwnersBodySchema,
+  PermissionRevokeSchema,
+  ProposalDecisionSchema,
   ResumeBodySchema,
   SuspensionRequestDecisionSchema,
   SuspensionTargetSchema,
@@ -13,7 +17,11 @@ import type { AppConfig } from '../config/env';
 import type { Db } from '../db/pool';
 import type { Clock } from '../time';
 import type { GovDeps, GovResult } from '../governance/common';
+import { applyConfig, previewConfig } from '../governance/config';
 import { reassignOwners } from '../governance/owners';
+import { revokePermission } from '../governance/permissions';
+import { decideProposal } from '../governance/risk-proposals';
+import { GOVERNANCE_VIEW_ROLES, readConfig, readGovernanceState } from '../governance/read';
 import { decideSuspensionRequest, resume, submitSuspensionRequest, suspend, withdrawSuspensionRequest } from '../governance/suspensions';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -124,5 +132,50 @@ export function registerGovernanceRoutes(app: FastifyInstance, deps: GovernanceR
     if (!c) return;
     if (!(await precheckRoles(deps, reply, c.who, ['Administrator'], { action: 'OWNER_CHANGE_REJECTED', resourceType: 'USE_CASE', resourceId: c.body.use_case_id }))) return;
     return send(reply, await reassignOwners(gov, c.who, c.body));
+  });
+
+  // --- 14.3 Permission revoke and configuration apply (Administrator) ------------------------------------------------------------
+  app.post(`${P}/permissions/revoke`, async (req, reply) => {
+    const c = await begin(req, reply, PermissionRevokeSchema);
+    if (!c) return;
+    if (!(await precheckRoles(deps, reply, c.who, ['Administrator'], { action: 'PERMISSION_REVOKE_REJECTED', resourceType: 'PERMISSION', resourceId: c.body.permission_id }))) return;
+    return send(reply, await revokePermission(gov, c.who, c.body.permission_id, c.body.reason));
+  });
+  app.post(`${P}/config/apply`, async (req, reply) => {
+    const c = await begin(req, reply, ConfigApplyBodySchema);
+    if (!c) return;
+    if (!(await precheckRoles(deps, reply, c.who, ['Administrator'], { action: 'CONFIG_APPLY_REJECTED', resourceType: 'CONFIGURATION', resourceId: 'governance' }))) return;
+    return send(reply, await applyConfig(gov, c.who, c.body));
+  });
+  /** A read: it computes a non-authoritative diff, takes no governance lock and changes nothing. */
+  app.post(`${P}/config/diff`, async (req, reply) => {
+    const c = await begin(req, reply, ConfigDiffBodySchema);
+    if (!c) return;
+    if (!c.who.roles.includes('Administrator')) return reply.code(403).send({ error: 'GOVERNANCE_NOT_AUTHORIZED' });
+    return send(reply, await previewConfig(deps.db, c.body.document));
+  });
+
+  // --- 14.5 risk-tier downgrade decision (Reviewer, design 4.7) -------------------------------------------------------------------
+  app.post<{ Params: { id: string } }>(`${P}/risk-tier-proposals/:id/decision`, async (req, reply) => {
+    const c = await begin(req, reply, ProposalDecisionSchema);
+    if (!c) return;
+    const id = idParam(req, reply);
+    if (!id) return;
+    if (!(await precheckRoles(deps, reply, c.who, ['Reviewer'], { action: 'RISK_TIER_DECISION_REJECTED', resourceType: 'RISK_TIER_PROPOSAL', resourceId: id }))) return;
+    return send(reply, await decideProposal(gov, c.who, id, c.body.decision, c.body.proposed_change_digest));
+  });
+
+  // --- reads for the Governance actions view (D8): fresh session, object-level filtering, bounded, no state change ------------------
+  app.get(`${P}/state`, async (req, reply) => {
+    const s = await deps.requireSession(req, reply, { csrf: false });
+    if (!s) return;
+    if (!s.account.roles.some((r) => GOVERNANCE_VIEW_ROLES.includes(r))) return reply.code(403).send({ error: 'GOVERNANCE_NOT_AUTHORIZED' });
+    return reply.code(200).send(await readGovernanceState(deps.db, s.account, deps.clock));
+  });
+  app.get(`${P}/config`, async (req, reply) => {
+    const s = await deps.requireSession(req, reply, { csrf: false });
+    if (!s) return;
+    if (!s.account.roles.includes('Administrator')) return reply.code(403).send({ error: 'GOVERNANCE_NOT_AUTHORIZED' });
+    return reply.code(200).send(await readConfig(deps.db));
   });
 }

@@ -5,6 +5,7 @@ import { insertAudit } from '../audit/audit';
 import type { Trx } from '../db/tx';
 import type { Clock } from '../time';
 import { closeInScope, scopeOf } from './closure';
+import { recordConfigVersion } from './config-state';
 import { GovernanceError, hasRole, runGovernance, type GovDeps, type GovResult } from './common';
 import { applyUseCaseLifecycle, type Lifecycle } from './lifecycle';
 
@@ -121,6 +122,7 @@ export function reassignOwners(deps: GovDeps, actor: Actor, body: OwnersBody): P
       throw new GovernanceError(403, 'GOVERNANCE_NOT_AUTHORIZED', { explanation: 'Only an Administrator can change Accountable Owners.' }, { action: 'OWNER_CHANGE_REJECTED', resourceType: 'USE_CASE', resourceId: body.use_case_id });
     }
     const r = await changeOwnersTx(trx, who, body.use_case_id, body.assignments, body.new_status, body.reason, deps.clock);
+    await recordConfigVersion(trx, who);
     return { status: 200, body: { use_case_id: body.use_case_id, changed_roles: r.changedRoles, use_case_version: r.versionAfter, denied_requests: r.denied, expired_requests: r.expired } };
   });
 }

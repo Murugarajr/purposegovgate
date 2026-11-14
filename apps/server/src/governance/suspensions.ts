@@ -5,6 +5,7 @@ import { insertAudit } from '../audit/audit';
 import type { Trx } from '../db/tx';
 import { serverNow, type Clock } from '../time';
 import { closeInScope, scopeOf } from './closure';
+import { recordConfigVersion } from './config-state';
 import { GovernanceError, hasRole, runGovernance, runSharedGovernance, type GovDeps, type GovResult } from './common';
 
 const notAuthorized = (action: string, resourceType: string, resourceId: string, payload: Record<string, unknown> = {}) =>
@@ -37,6 +38,7 @@ export async function applySuspension(trx: Trx, who: Actor, target: SuspensionTa
       actorId: who.id, actorType: 'USER', action: 'AGENT_SUSPENDED', resourceType: 'AGENT', resourceId: agent.id,
       payload: { suspension_id: suspensionId, reason: target.reason, previous_status: 'ACTIVE', new_status: 'SUSPENDED', denied: closed.denied.length, expired: closed.expired.length, ...(via ? { suspension_request_id: via.suspensionRequestId } : {}) },
     });
+    await recordConfigVersion(trx, who); // the agent's status is part of the governance document
     return { suspensionId, closed };
   }
   const uc = await trx.selectFrom('use_cases').select(['id', 'status']).where('id', '=', target.use_case_id).executeTakeFirst();
@@ -70,6 +72,7 @@ export function resume(deps: GovDeps, actor: Actor, suspensionId: string, reason
     const s = await trx.selectFrom('suspensions').selectAll().where('suspension_id', '=', suspensionId).forUpdate().executeTakeFirst();
     if (!s) throw new GovernanceError(404, 'not_found');
     let useCaseId = s.use_case_id;
+    let agentResumed = false;
     if (s.target_type === 'AGENT') {
       const agent = await trx.selectFrom('agents').select(['id', 'status', 'use_case_id']).where('id', '=', s.agent_id!).executeTakeFirstOrThrow();
       useCaseId = agent.use_case_id;
@@ -77,6 +80,7 @@ export function resume(deps: GovDeps, actor: Actor, suspensionId: string, reason
       if (s.resumed_at) throw new GovernanceError(409, 'NOT_SUSPENDED', { explanation: 'This suspension was already lifted.' });
       if (agent.status !== 'SUSPENDED') throw new GovernanceError(409, 'NOT_SUSPENDED', { explanation: `Only a SUSPENDED agent can be resumed (this one is ${agent.status}).` });
       await trx.updateTable('agents').set({ status: 'ACTIVE' }).where('id', '=', agent.id).execute();
+      agentResumed = true;
     } else {
       await authorizeSuspend(trx, who, useCaseId!, { action: 'RESUME_REJECTED', resourceType: 'SUSPENSION', resourceId: suspensionId });
       if (s.resumed_at) throw new GovernanceError(409, 'NOT_SUSPENDED', { explanation: 'This suspension was already lifted.' });
@@ -87,6 +91,7 @@ export function resume(deps: GovDeps, actor: Actor, suspensionId: string, reason
       resourceType: s.target_type === 'AGENT' ? 'AGENT' : 'USE_CASE', resourceId: (s.target_type === 'AGENT' ? s.agent_id : s.use_case_id)!,
       payload: { suspension_id: suspensionId, reason, restored_permissions: 0, restored_approvals: 0 },
     });
+    if (agentResumed) await recordConfigVersion(trx, who);
     return { status: 200, body: { suspension_id: suspensionId, resumed: true, note: 'Nothing was restored. A new request, and a new approval where required, is needed.' } };
   });
 }
