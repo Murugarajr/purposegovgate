@@ -279,6 +279,33 @@ describe('credential issuance: operator only, hash only, shown once, never re-is
     expect(await whereFound(key)).toEqual([]);
   }, 60_000);
 
+  it('concurrent issues and revocations are serialized by the exclusive lock: exactly one credential is ever valid, and it is the committed one', async () => {
+    const mk = async (name: string) => { const r = await register({ name }); const id = r.json.integration.id as string; created.push(id); return id; };
+    const authenticates = async (id: string, key: string) => (await h.post(h.body(), { key, ref: await h.ref('demo-requester', { integrationId: id }) })).status === 200;
+    // Two simultaneous issues: one wins, the other is refused, and only the winner's key works.
+    const a = await mk('Concurrent issue');
+    const res = await Promise.allSettled([issueIntegrationCredential(operator, { integrationId: a, operatorId: OP }), issueIntegrationCredential(operator, { integrationId: a, operatorId: OP })]);
+    const won = res.filter((x): x is PromiseFulfilledResult<{ integrationId: string; key: string }> => x.status === 'fulfilled');
+    expect(won).toHaveLength(1);
+    expect(res.filter((x) => x.status === 'rejected')).toHaveLength(1);
+    expect((await row(a)).key_hash).toBe(sha256Hex(won[0]!.value.key));
+    expect(await authenticates(a, won[0]!.value.key)).toBe(true);
+    expect((await audits('INTEGRATION_CREDENTIAL_ISSUED', a))).toHaveLength(1);
+    // A revoke racing a fresh issue on an integration that already holds a key: whichever order the lock gives, the result equals the committed state.
+    const b = await mk('Concurrent revoke and issue');
+    const first = (await issueIntegrationCredential(operator, { integrationId: b, operatorId: OP })).key;
+    const [rev, iss] = await Promise.allSettled([revokeIntegrationCredential(operator, { integrationId: b, operatorId: OP, reason: 'race' }), issueIntegrationCredential(operator, { integrationId: b, operatorId: OP })]);
+    expect(rev.status).toBe('fulfilled'); // the key existed, so the revoke always succeeds
+    const hash = (await row(b)).key_hash;
+    if (iss.status === 'fulfilled') {
+      expect(hash).toBe(sha256Hex(iss.value.key)); // issue ran after the revoke
+      expect(await authenticates(b, iss.value.key)).toBe(true);
+    } else {
+      expect(hash).toBeNull(); // issue ran first and was refused; the revoke then cleared the credential
+    }
+    expect(await authenticates(b, first)).toBe(false); // the revoked key never works again
+  }, 60_000);
+
   it('the application database role cannot create, read back or change a credential even if the application were compromised', async () => {
     const c = await h.owner<{ ok: boolean }>(`select has_column_privilege('pgg_app', 'pgg.integrations', 'key_hash', 'UPDATE') as ok`);
     expect(c[0]!.ok).toBe(false);
