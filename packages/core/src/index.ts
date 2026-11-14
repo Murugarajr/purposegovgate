@@ -9,3 +9,5 @@ export * from './uuid';
 export * from './seed-schema';
 export * from './policy/types';
 export * from './policy/evaluate';
+export * from './applicability';
+export * from './governance-doc';

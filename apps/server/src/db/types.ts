@@ -119,7 +119,15 @@ export interface Database {
     documentation: string;
   };
   policy_versions: { version: string; created_at: GenTs; created_by: string };
-  config_versions: { version: number; document_sha256: string; applied_by: string; applied_at: GenTs };
+  config_versions: {
+    version: number;
+    document_sha256: string;
+    applied_by: string;
+    applied_at: GenTs;
+    /** The governance document, or null with `document_absent_reason` set (rows that predate S3 only have a hash). */
+    document: Jsonb | null;
+    document_absent_reason: string | null;
+  };
   requester_session_refs: {
     ref_hash: string;
     account_id: string;
@@ -230,6 +238,49 @@ export interface Database {
     completed_at: Ts;
     completion_status: string;
     target_ref: string | null;
+  };
+  suspensions: {
+    suspension_id: string;
+    target_type: 'AGENT' | 'ACTION_CATEGORY';
+    agent_id: string | null;
+    use_case_id: string | null;
+    operation: string | null;
+    reason: string;
+    suspended_by: string;
+    suspended_at: Ts;
+    resumed_by: string | null;
+    resumed_at: Ts | null;
+    resume_reason: string | null;
+  };
+  suspension_requests: {
+    id: string;
+    target_type: 'AGENT' | 'ACTION_CATEGORY';
+    agent_id: string | null;
+    use_case_id: string;
+    operation: string | null;
+    reason: string;
+    requested_by: string;
+    requested_at: GenTs;
+    status: Generated<'OPEN' | 'APPLIED' | 'DECLINED' | 'WITHDRAWN'>;
+    decided_by: string | null;
+    decided_at: Ts | null;
+    applied_suspension_id: string | null;
+  };
+  risk_tier_proposals: {
+    id: string;
+    use_case_id: string;
+    from_tier: 'CRITICAL';
+    to_tier: 'LOW' | 'MEDIUM' | 'HIGH';
+    reason: string;
+    base_revision: number;
+    proposed_record: Jsonb;
+    proposed_change_digest: Bytes;
+    proposed_by_account: string;
+    status: Generated<'PENDING' | 'APPROVED_APPLIED' | 'REJECTED' | 'EXPIRED' | 'STALE'>;
+    created_at: Ts;
+    expires_at: Ts;
+    decided_by_account: string | null;
+    decided_at: Ts | null;
   };
   refund_requests_demo: { refund_id: Generated<string>; request_id: string; amount_minor: string; currency: string; target_id: string; created_at: GenTs };
   support_tickets_demo: { ticket_id: string; subject: string; status: string; summary: string; customer_email: string };

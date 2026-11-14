@@ -1,4 +1,4 @@
-import { SeedConfigSchema, uuidv7, type SeedConfig } from '@pgg/core';
+import { SeedConfigSchema, governanceDocFromSeed, uuidv7, type SeedConfig } from '@pgg/core';
 import { insertAudit } from './audit/audit';
 import { DIGEST_KEY_ID } from './config/env';
 import type { Db } from './db/pool';
@@ -150,6 +150,8 @@ export async function seedEnvironment(operatorDb: Db, input: SeedInput): Promise
     await trx.insertInto('policy_versions').values({ version: cfg.policy_version, created_by: input.operatorId }).execute();
     await trx.insertInto('config_versions').values({
       version: 1, document_sha256: sha256Hex(input.documentText), applied_by: input.operatorId,
+      // The governance part only: no accounts, passwords, integrations, fixtures or system state (design 4.5.1).
+      document: JSON.stringify(governanceDocFromSeed(cfg)), document_absent_reason: null,
     }).execute();
     await trx.insertInto('system_state').values({
       environment_generation: generation, digest_key_id: DIGEST_KEY_ID, entered_by: input.operatorId,
