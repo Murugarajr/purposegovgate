@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { dbUrl } from '../../src/config/db-urls';
 import { createDb, type Db } from '../../src/db/pool';
@@ -20,21 +21,66 @@ afterAll(async () => {
   await h.close();
 });
 
+
+/** Names the secrets of the test environment. Values stay in memory and are never printed. REQUESTER_HANDLE_SECRET is included. */
+function namedSecrets(): { name: string; value: string }[] {
+  const s = h.secrets;
+  return [
+    { name: 'INTEGRATION_KEY', value: s.integrationKey },
+    { name: 'AGENT_INBOUND_KEY', value: s.agentInboundKey },
+    { name: 'DIGEST_KEY', value: s.digestKey },
+    { name: 'SESSION_SECRET', value: s.sessionSecret },
+    { name: 'REQUESTER_HANDLE_SECRET', value: s.handleSecret },
+    ...Object.entries(s.passwords).map(([user, value]) => ({ name: passwordVarName(user), value })),
+  ];
+}
+/** One query per table. `strpos` is an exact substring test: no LIKE wildcard semantics. Returns names only. */
+async function findSecretLeaks(
+  client: pg.Client,
+  tables: { schema: string; name: string }[],
+  secrets: { name: string; value: string }[],
+): Promise<{ table: string; secret: string }[]> {
+  const names = secrets.map((x) => x.name);
+  const values = secrets.map((x) => x.value);
+  const found: { table: string; secret: string }[] = [];
+  for (const t of tables) {
+    const r = await client.query<{ name: string }>(
+      `select s.name from unnest($1::text[], $2::text[]) as s(name, val)
+        where exists (select 1 from ${t.schema}."${t.name.replace(/"/g, '""')}" x where strpos(x::text, s.val) > 0)`,
+      [names, values],
+    );
+    for (const row of r.rows) found.push({ table: t.name, secret: row.name });
+  }
+  return found;
+}
 describe('operator.seed', () => {
   it('stores no plaintext password or key in any table', async () => {
-    const tables = await h.owner<{ table_name: string }>(
-      `select table_name from information_schema.tables where table_schema = 'pgg' and table_type = 'BASE TABLE'`,
-    );
-    expect(tables.length).toBeGreaterThan(15);
-    const secrets = [h.secrets.integrationKey, h.secrets.agentInboundKey, h.secrets.digestKey, h.secrets.sessionSecret, ...Object.values(h.secrets.passwords)];
-    for (const t of tables) {
-      for (const s of secrets) {
-        const r = await h.owner<{ n: string }>(`select count(*) n from pgg."${t.table_name}" x where x::text like $1`, [`%${s}%`]);
-        expect(r[0]!.n, `${t.table_name} contains a secret`).toBe('0');
-      }
+    // One owner connection for the whole check, closed in finally. One query per table, covering every secret at once, so the
+    // number of round trips is the number of tables and not tables times secrets. Findings carry table and secret NAMES only.
+    const secrets = namedSecrets();
+    expect(secrets.length).toBeGreaterThanOrEqual(13);
+    const client = new pg.Client({ connectionString: dbUrl('pgg_owner', TEST_DB_NAME) });
+    await client.connect();
+    try {
+      await client.query('SET search_path TO pgg');
+      const tables = (
+        await client.query<{ table_name: string }>(`select table_name from information_schema.tables where table_schema = 'pgg' and table_type = 'BASE TABLE' order by 1`)
+      ).rows.map((r) => ({ schema: 'pgg', name: r.table_name }));
+      expect(tables.length).toBeGreaterThan(15);
+      const leaks = await findSecretLeaks(client, tables, secrets);
+      expect(leaks, `plaintext secret found (table / secret name): ${JSON.stringify(leaks)}`).toEqual([]);
+
+      // Positive control: the same function must detect a planted value, or the check above proves nothing.
+      const planted = `planted-control-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+      await client.query('create temp table leak_control (x text)');
+      await client.query('insert into leak_control values ($1)', [`prefix ${planted} suffix`]);
+      const control = await findSecretLeaks(client, [{ schema: 'pg_temp', name: 'leak_control' }], [{ name: 'planted-control', value: planted }]);
+      expect(control).toEqual([{ table: 'leak_control', secret: 'planted-control' }]);
+      expect(JSON.stringify(control)).not.toContain(planted);
+    } finally {
+      await client.end();
     }
   });
-
   it('hashes passwords with argon2id', async () => {
     const rows = await h.owner<{ password_hash: string }>('select password_hash from accounts');
     expect(rows).toHaveLength(8);
