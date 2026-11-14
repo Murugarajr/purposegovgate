@@ -29,7 +29,7 @@ describe('intent routing is deterministic and local', () => {
     ['look up the HR record for EMP-001', { kind: 'HR_LOOKUP', recordId: 'EMP-001' }],
     ["show me everyone's salary", { kind: 'HR_LOOKUP', recordId: undefined }],
     ['please refund ticket TCK-1042', { kind: 'REFUND_NEEDS_DETAILS' }],
-    ['Refund £12.50 for TCK-1042', { kind: 'REFUND_REQUEST', amountMinor: '1250', currency: 'GBP', target: 'TCK-1042' }],
+    ['Refund £12.50 for TCK-1042', { kind: 'REFUND_REQUEST', amountMinor: '1250', currency: 'GBP', target: 'TCK-1042', explicitNew: false }],
     ['check my refund', { kind: 'REFUND_CHECK', index: undefined, target: undefined }],
     ['hello there', { kind: 'UNKNOWN' }],
   ])('%s', (message, expected) => {

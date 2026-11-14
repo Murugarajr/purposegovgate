@@ -64,6 +64,6 @@ test.describe('s2-approval: requester and approver are separate people', () => {
     await say(page, 'Check my refund for TCK-1044');
     await expect(page.getByText('Denied').last()).toBeVisible();
     await say(page, 'Check my refund for TCK-1044');
-    await expect(page.getByText('no pending refund requests').last()).toBeVisible(); // a rejected refund is forgotten
+    await expect(page.getByText('no record of that refund request').last()).toBeVisible(); // a rejected refund is forgotten: the agent now says it has no record, and sends nothing
   });
 });

@@ -38,7 +38,7 @@ test('s2-refund: ask, approve by a different person, execute once, receipt, then
 
   // Nothing is left to check, and nothing runs twice.
   await say(page, 'Check my refund for TCK-1042');
-  await expect(page.getByText('no pending refund requests').last()).toBeVisible();
+  await expect(page.getByText('no record of that refund request').last()).toBeVisible();
   expect(await e2eCount('select count(*) n from refund_requests_demo')).toBe(before + 1);
 
   // Audit: the Auditor opens the timeline with the full ordered evidence and exports the bundle (R23 step 7).

@@ -17,7 +17,7 @@ export interface TurnInput {
   handle: string;
 }
 
-export type TurnOutcome = 'COMPLETED' | 'DENIED' | 'INCOMPLETE' | 'UNCONFIRMED' | 'ERROR' | 'NO_ACTION' | 'AWAITING_APPROVAL' | 'NEEDS_SELECTION';
+export type TurnOutcome = 'COMPLETED' | 'DENIED' | 'INCOMPLETE' | 'UNCONFIRMED' | 'ERROR' | 'NO_ACTION' | 'AWAITING_APPROVAL' | 'NEEDS_SELECTION' | 'NOT_RECOVERABLE';
 
 export interface TurnResult {
   reply: string;
@@ -106,6 +106,8 @@ export class AgentRuntime {
         return this.requestRefund(intent, input);
       case 'REFUND_CHECK':
         return this.checkRefund(intent, input);
+      case 'REFUND_RETRY':
+        return this.retryRefund(intent, input);
       case 'UNKNOWN':
         return { outcome: 'NO_ACTION', reply: 'I can look up a support ticket (for example "Answer ticket TCK-1042"), ask for a refund ("Refund £12.50 for TCK-1042"), check a refund ("Check my refund"), or try an HR record lookup to see a denial.' };
       default:
@@ -197,7 +199,8 @@ export class AgentRuntime {
     if (!tool) throw new Error('catalog is missing the refund tool');
 
     // The same refund, still pending, is the same intended operation: resolve the original, never create a replacement.
-    const same = this.mine(input).find((r) => r.amountMinor === intent.amountMinor && r.target === intent.target);
+    // Only an explicit "new", "another" or "separate" refund is a different operation, with its own key.
+    const same = intent.explicitNew ? undefined : this.mine(input).find((r) => r.amountMinor === intent.amountMinor && r.target === intent.target);
     if (same) return this.progress(same, input.requesterRef, 'You already have this refund request in progress.');
 
     const entry: PendingRefund = {
@@ -214,7 +217,8 @@ export class AgentRuntime {
     this.refunds.set(this.refundId(entry), entry);
     const out = await this.submitWithReconcile(entry.body, entry.key, input.requesterRef);
     if (out.kind === 'unconfirmed') return unconfirmed('I could not confirm whether the refund request was recorded. Say "check my refund" in a moment; it will not be duplicated.');
-    return this.afterSubmit(entry, out.reply, out.viaStatus);
+    const r = this.afterSubmit(entry, out.reply, out.viaStatus);
+    return intent.explicitNew && r.outcome === 'AWAITING_APPROVAL' ? { ...r, reply: `This is a new, separate refund request. ${r.reply}` } : r;
   }
 
   /** Handles a Gateway reply to the refund submission (or to its status lookup). */
@@ -241,7 +245,7 @@ export class AgentRuntime {
 
   private async checkRefund(intent: Extract<Intent, { kind: 'REFUND_CHECK' }>, input: TurnInput): Promise<TurnResult> {
     const all = this.mine(input);
-    if (all.length === 0) return { outcome: 'NO_ACTION', reply: 'I have no pending refund requests for you.' };
+    if (all.length === 0) return this.cannotRecover();
     let list = all;
     if (intent.target) list = list.filter((r) => r.target === intent.target);
     if (intent.index !== undefined) list = list.filter((r) => all.indexOf(r) + 1 === intent.index);
@@ -251,6 +255,31 @@ export class AgentRuntime {
   }
 
   /** Lists candidates numbered by their position among ALL of this requester's pending refunds, so "refund 2" always means the same one. */
+  /**
+   * "Retry", "again", "resubmit" and the like refer to an operation that already exists. The agent can only resolve one it still
+   * remembers, and then only with that operation's ORIGINAL key and body. It never creates a refund from retry-like language.
+   */
+  private async retryRefund(intent: Extract<Intent, { kind: 'REFUND_RETRY' }>, input: TurnInput): Promise<TurnResult> {
+    const all = this.mine(input);
+    const list = all.filter((r) => (!intent.amountMinor || r.amountMinor === intent.amountMinor) && (!intent.target || r.target === intent.target));
+    if (list.length === 0) return this.cannotRecover(intent);
+    if (list.length > 1) return { outcome: 'NEEDS_SELECTION', reply: this.choices(list, 'More than one of your refund requests matches.', all) };
+    return this.progress(list[0]!, input.requesterRef);
+  }
+
+  /**
+   * The agent holds no record to resolve. That is normal after a refund finished, and also what happens if the agent was restarted,
+   * because it deliberately has no database and keeps nothing across restarts. It cannot tell the two apart, so it says so, sends
+   * nothing, creates nothing and generates no key. What was actually recorded is on the Requests page.
+   */
+  private cannotRecover(intent?: { amountMinor?: string; target?: string }): TurnResult {
+    const fresh = intent?.amountMinor && intent.target ? ` To make a NEW refund, say "New refund ${formatGbp(intent.amountMinor)} for ${intent.target}".` : ' To make a new refund, say, for example, "New refund £12.50 for TCK-1042".';
+    return {
+      outcome: 'NOT_RECOVERABLE',
+      reply: `I have no record of that refund request in my memory. That is normal if it already finished here. If I was restarted I cannot recover earlier requests myself, so I have not sent, changed or repeated anything and I will not guess. The Requests page shows what was recorded.${fresh}`,
+    };
+  }
+
   private choices(list: PendingRefund[], lead: string, all: PendingRefund[] = list): string {
     const label = (r: PendingRefund) => `${all.indexOf(r) + 1}. ${formatGbp(r.amountMinor)} for ${r.target}`;
     return `${lead} Which one do you mean? ${list.map(label).join('; ')}. Say, for example, "check refund 1". I have not changed anything.`;

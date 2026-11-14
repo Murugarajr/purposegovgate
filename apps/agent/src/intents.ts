@@ -5,7 +5,10 @@
 export type Intent =
   | { kind: 'TICKET_READ'; recordId?: string }
   | { kind: 'HR_LOOKUP'; recordId?: string }
-  | { kind: 'REFUND_REQUEST'; amountMinor: string; currency: 'GBP'; target: string }
+  /** A refund. `explicitNew` is true only when the user said it is a new, another or separate one: that is what makes it a NEW operation. */
+  | { kind: 'REFUND_REQUEST'; amountMinor: string; currency: 'GBP'; target: string; explicitNew: boolean }
+  /** Retry-like language ("retry", "again", "resubmit", "didn't go through"). It may only ever resolve an operation the agent remembers. */
+  | { kind: 'REFUND_RETRY'; amountMinor?: string; target?: string }
   | { kind: 'REFUND_NEEDS_DETAILS' }
   | { kind: 'REFUND_CHECK'; index?: number; target?: string }
   | { kind: 'UNKNOWN' };
@@ -27,19 +30,30 @@ export function parseGbpMinor(message: string): string | null {
   return minor > 0n ? minor.toString() : null;
 }
 
+const EXPLICIT_NEW = /\b(new|another|second|third|additional|extra|separate|different)\b/i;
+const RETRY_LIKE = /\b(retry|re-?try|try\s+again|again|resubmit|re-?submit|re-?send|re-?do|redo|repeat|didn'?t\s+(?:go\s+through|work|happen)|did\s+not\s+(?:go\s+through|work|happen)|go\s+through|failed)\b/i;
+const CHECK_LIKE = /\b(check|status|update|progress|approved|approval|follow.?up|where)\b/i;
+
 export function routeIntent(message: string): Intent {
   const m = message.trim();
   if (/\brefund/i.test(m)) {
-    // "check my refund", "refund status", "any update on my refund": ask about existing requests, never create one.
-    if (/\b(check|status|update|progress|approved|approval|follow.?up|where)\b/i.test(m)) {
+    const amountMinor = parseGbpMinor(m);
+    const target = TICKET_ID.exec(m)?.[0]?.toUpperCase();
+    // 1. A refund that is explicitly new, another or separate is a NEW operation. Nothing else is.
+    if (EXPLICIT_NEW.test(m) && !CHECK_LIKE.test(m)) {
+      return amountMinor && target ? { kind: 'REFUND_REQUEST', amountMinor, currency: 'GBP', target, explicitNew: true } : { kind: 'REFUND_NEEDS_DETAILS' };
+    }
+    // 2. Retry-like language refers to an operation that already exists. It can never create one, whatever else the message says.
+    if (RETRY_LIKE.test(m) && !CHECK_LIKE.test(m)) return { kind: 'REFUND_RETRY', amountMinor: amountMinor ?? undefined, target };
+    // 3. "check my refund", "refund status": ask about existing requests, never create one.
+    if (CHECK_LIKE.test(m)) {
       const n = /\b(?:refund|request|number|no\.?|#)\s*#?(\d{1,2})\b/i.exec(m) ?? /\b(?:option|choice|first|second|third)\b.*?(\d)\b/i.exec(m);
       const ord = /\bfirst\b/i.test(m) ? 1 : /\bsecond\b/i.test(m) ? 2 : /\bthird\b/i.test(m) ? 3 : undefined;
       const index = n ? Number(n[1]) : ord;
-      return { kind: 'REFUND_CHECK', index, target: TICKET_ID.exec(m)?.[0]?.toUpperCase() };
+      return { kind: 'REFUND_CHECK', index, target };
     }
-    const amountMinor = parseGbpMinor(m);
-    const target = TICKET_ID.exec(m)?.[0]?.toUpperCase();
-    if (amountMinor && target) return { kind: 'REFUND_REQUEST', amountMinor, currency: 'GBP', target };
+    // 4. A plain request with an amount and a ticket.
+    if (amountMinor && target) return { kind: 'REFUND_REQUEST', amountMinor, currency: 'GBP', target, explicitNew: false };
     return { kind: 'REFUND_NEEDS_DETAILS' };
   }
   if (/\b(hr|human resources|salary|employee|payroll|performance review)\b/i.test(m)) {

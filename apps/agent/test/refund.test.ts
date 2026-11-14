@@ -71,7 +71,7 @@ describe('12.1 the refund flow', () => {
     expect(gw.execute).toHaveBeenCalledTimes(1);
     expect(gw.execute.mock.calls[0]![0]).toBe('req-1');
     expect(rt.pendingRefundCount).toBe(0);
-    expect((await say('check my refund')).reply).toMatch(/no pending refund/);
+    expect((await say('check my refund')).reply).toMatch(/no record of that refund request/);
   });
 
   it('a rejected refund is reported and forgotten, and nothing is executed', async () => {
@@ -166,7 +166,7 @@ describe('12.1 correlation and idempotency', () => {
     gw.submit.mockResolvedValue(awaiting());
     await say('Refund £12.50 for TCK-1042', ALICE);
     const bob = await say('check my refund', BOB);
-    expect(bob.reply).toMatch(/no pending refund/);
+    expect(bob.reply).toMatch(/no record of that refund request/);
     expect(gw.statusByKey).not.toHaveBeenCalled();
     // Bob asking for the identical refund creates HIS OWN request with his own key: it is not resolved to Alice's.
     gw.submit.mockResolvedValueOnce(awaiting('req-bob'));
@@ -181,7 +181,7 @@ describe('12.1 correlation and idempotency', () => {
     gw.submit.mockResolvedValue(awaiting());
     await say('Refund £12.50 for TCK-1042', ALICE, GEN);
     const r = await say('check my refund', ALICE, GEN2);
-    expect(r.reply).toMatch(/no pending refund/);
+    expect(r.reply).toMatch(/no record of that refund request/);
     expect(gw.statusByKey).not.toHaveBeenCalled();
     expect(gw.execute).not.toHaveBeenCalled();
     gw.submit.mockResolvedValueOnce(awaiting('req-new'));
