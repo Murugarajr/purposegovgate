@@ -12,7 +12,7 @@ export type FaultPlan =
    * The caller sees a connection error at COMMIT, but the transaction is kept open and the real COMMIT is only forwarded
    * after `ms`. The outcome cannot be resolved until then (a missing row is not proof of rollback).
    */
-  | { kind: 'delayCommit'; when: RegExp; ms: number }
+  | { kind: 'delayCommit'; when: RegExp; ms: number; /** When given, the real COMMIT is forwarded when this settles, not after `ms`: no wall-clock margin. */ holdUntil?: Promise<void> }
   /** COMMIT is never forwarded to PostgreSQL: `onBlocked` fires right before it would be, and the call then hangs forever (K-01). */
   | { kind: 'blockBeforeCommit'; when: RegExp; onBlocked: () => void }
   /** A statement fails with the given SQLSTATE before it reaches PostgreSQL (R-02: serialization failure and the like). */
@@ -75,9 +75,9 @@ class FaultDriver extends PostgresDriver {
     }
     if (plan.kind === 'delayCommit') {
       state.delayed = true;
-      setTimeout(() => {
-        void super.commitTransaction(connection as never).finally(() => super.releaseConnection(connection as never));
-      }, plan.ms);
+      const forward = () => void super.commitTransaction(connection as never).finally(() => super.releaseConnection(connection as never));
+      if (plan.holdUntil) void plan.holdUntil.then(forward, forward);
+      else setTimeout(forward, plan.ms);
       throw Object.assign(new Error('connection reset at commit (injected)'), { code: 'ECONNRESET' });
     }
   }

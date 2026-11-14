@@ -23,7 +23,12 @@ export interface GovernanceState {
   configVersion: number;
   useCases: { id: string; name: string; status: string; riskTier: string; version: number; owners: Record<string, { id: string; name: string } | null> }[];
   agents: { id: string; name: string; status: string; useCaseId: string }[];
-  suspensions: { id: string; targetType: string; agentId: string | null; useCaseId: string | null; operation: string | null; reason: string; suspendedBy: string; suspendedAt: string; resumedAt: string | null; open: boolean }[];
+  /**
+   * `open` is true only while the suspension is CURRENTLY ENFORCING and can be resumed. For an agent, enforcement is the agent's own status
+   * (SUSPENDED); the row is the record of who suspended it and why. If the agent was retired while suspended, the row is kept as history
+   * (`resumedAt` stays null: it was never resumed), `open` is false and `superseded` is true. For an Action Category the open row IS the marker.
+   */
+  suspensions: { id: string; targetType: string; agentId: string | null; useCaseId: string | null; operation: string | null; reason: string; suspendedBy: string; suspendedAt: string; resumedAt: string | null; open: boolean; superseded: boolean }[];
   suspensionRequests: { id: string; targetType: string; agentId: string | null; useCaseId: string; operation: string | null; reason: string; requestedBy: string; requestedAt: string; status: string; mine: boolean }[];
   permissions: { id: string; agentId: string; agent: string; resource: string; operation: string; purpose: string; validUntil: string; status: string }[];
   proposals: { id: string; useCaseId: string; useCase: string; fromTier: string; toTier: string; reason: string; baseRevision: number; digest: string; proposedBy: string; expiresAt: string; status: string; mine: boolean }[];
@@ -51,6 +56,7 @@ export async function readGovernanceState(db: Db, who: Actor, clock?: Clock): Pr
     const ucRows = (await sql<{ id: string; name: string; status: string; risk_tier: string; version: number }>`select id, name, status, risk_tier, version from use_cases order by name`.execute(q)).rows.filter((u) => seesUc(u.id));
     const owners = (await sql<{ use_case_id: string; role: string; account_id: string }>`select use_case_id, role, account_id from use_case_owners`.execute(q)).rows;
     const agentRows = (await sql<{ id: string; name: string; status: string; use_case_id: string }>`select id, name, status, use_case_id from agents order by name`.execute(q)).rows.filter((a) => seesUc(a.use_case_id));
+    const allAgentStatus = new Map((await sql<{ id: string; status: string }>`select id, status from agents`.execute(q)).rows.map((a) => [a.id, a.status]));
     const agentName = new Map(agentRows.map((a) => [a.id, a.name]));
     const agentUc = new Map(agentRows.map((a) => [a.id, a.use_case_id]));
 
@@ -104,7 +110,9 @@ export async function readGovernanceState(db: Db, who: Actor, clock?: Clock): Pr
       agents: agentRows.map((a) => ({ id: a.id, name: a.name, status: a.status, useCaseId: a.use_case_id })),
       suspensions: suspensions.map((s: any) => ({
         id: s.suspension_id, targetType: s.target_type, agentId: s.agent_id, useCaseId: s.use_case_id ?? agentUc.get(s.agent_id) ?? null, operation: s.operation, reason: s.reason,
-        suspendedBy: nm(s.suspended_by), suspendedAt: new Date(s.suspended_at).toISOString(), resumedAt: s.resumed_at ? new Date(s.resumed_at).toISOString() : null, open: !s.resumed_at,
+        suspendedBy: nm(s.suspended_by), suspendedAt: new Date(s.suspended_at).toISOString(), resumedAt: s.resumed_at ? new Date(s.resumed_at).toISOString() : null,
+        open: !s.resumed_at && !(s.target_type === 'AGENT' && allAgentStatus.get(s.agent_id) !== 'SUSPENDED'),
+        superseded: !s.resumed_at && s.target_type === 'AGENT' && allAgentStatus.get(s.agent_id) !== 'SUSPENDED',
       })),
       suspensionRequests: reqs.map((r: any) => ({
         id: r.id, targetType: r.target_type, agentId: r.agent_id, useCaseId: r.use_case_id, operation: r.operation, reason: r.reason, requestedBy: nm(r.requested_by),

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFaultDb, type FaultPlan } from './faults';
 import { startHarness, type Harness } from './harness';
 import { refundKit } from './refund-kit';
@@ -88,21 +88,30 @@ describe('an outcome that cannot yet be resolved is never reported as success or
   }, 30_000);
 
   it('intake: COMMIT still in flight. outcome_unconfirmed, then ACTION_IN_PROGRESS for the same key, then it resolves to the one original request', async () => {
-    const { h, k } = await withFault({ kind: 'delayCommit', when: /idempotency_mappings/i, ms: 8000 }, 150); // 8 s: the second post waits about 2 s, so a stall of several seconds cannot let the COMMIT land early
+    // The real COMMIT is held behind a gate this test opens. Nothing in the test depends on how long a step takes: while the gate is
+    // closed the COMMIT cannot land, and the test shows that from the database itself (an open, written-to server transaction).
+    let openGate!: () => void;
+    const gate = new Promise<void>((r) => { openGate = r; });
+    const { h, k } = await withFault({ kind: 'delayCommit', when: /idempotency_mappings/i, ms: 0, holdUntil: gate }, 150);
+    const unresolved = () => h.owner<{ pid: number }>(`select pid from pg_stat_activity where datname = current_database() and state = 'idle in transaction' and backend_xid is not null`);
     const body = k.refundBody();
     const ref = await h.ref();
     const first = await h.post(body, { ref });
     expect(first.status).toBe(504);
     expect(first.json.error).toBe('outcome_unconfirmed');
     expect(first.json.request_id).toBeUndefined();
+    // Proof that the outcome is genuinely unresolved when the response is asserted: a server-side transaction that has written is still open, not committed, not rolled back.
+    expect(await unresolved()).toHaveLength(1);
     expect(await k.count('select count(*) n from action_requests where idempotency_key = $1', [body.idempotency_key])).toBe(0); // not visible yet
 
     const during = await h.post(body, { ref }); // same key while the first is uncommitted: waits, then times out
     expect(during.status).toBe(409);
     expect(during.json.error).toBe('ACTION_IN_PROGRESS');
+    expect(await unresolved()).toHaveLength(1); // still unresolved after the second request
     expect(await k.count('select count(*) n from action_requests where idempotency_key = $1', [body.idempotency_key])).toBe(0);
 
-    await sleep(6500); // the delayed COMMIT lands
+    openGate(); // the delayed COMMIT is now forwarded
+    await vi.waitFor(async () => expect(await k.count('select count(*) n from action_requests where idempotency_key = $1', [body.idempotency_key])).toBe(1), { timeout: 10_000, interval: 50 });
     const resolved = await h.post(body, { ref });
     expect(resolved.status).toBe(200);
     expect(resolved.json).toMatchObject({ status: 'AWAITING_APPROVAL', replay: true });

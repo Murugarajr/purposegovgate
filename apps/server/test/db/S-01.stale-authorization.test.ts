@@ -138,6 +138,15 @@ describe('S-02: rule changes and Rule Applicability (R30.3 to R30.7)', () => {
     expect(Number((await h.owner<{ n: string }>(`select count(*) n from policy_rules where rule_id = $1`, [RULE_ID]))[0]!.n)).toBe(0);
   });
 
+  it('REGRESSION (accepted interpretation): narrowing the governing rule\'s scope AWAY from an open request is still an Applicable Policy Change, because the previous scope matched (R30.3)', async () => {
+    const s = await openStates();
+    const r = await g.apply((d) => { g.rule(d).scope.operation = 'DESTRUCTIVE'; g.rule(d).scope.resource = IDS.draftTool; }, { bumpPolicy: true, reason: 'Narrow the rule' });
+    expect(r.status).toBe(200);
+    await expectPolicyDenied(s.awaiting);
+    await expectPolicyDenied(s.authorized);
+    expect((await k.requestOf(s.executed.requestId))!.status).toBe('EXECUTED');
+  });
+
   it('a documentation-only edit leaves every approval valid, adds an audit event, and changes neither the revision nor the Policy Version (R30.7)', async () => {
     const s = await openStates();
     const pvBefore = (await h.owner<{ version: string }>(`select version from policy_versions order by created_at desc, version desc limit 1`))[0]!.version;

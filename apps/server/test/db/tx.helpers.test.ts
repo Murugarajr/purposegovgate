@@ -85,12 +85,15 @@ describe('tx.helpers', () => {
     const order: string[] = [];
     let release!: () => void;
     const bRan = new Promise<void>((r) => { release = r; });
+    let aStarted!: () => void;
+    const aIsOpen = new Promise<void>((r) => { aStarted = r; });
     const a = withExecutionTx(app, 'intake', async () => {
       order.push('a-start');
+      aStarted();
       await Promise.race([bRan, new Promise((_, rej) => setTimeout(() => rej(new Error('B did not run while A was open')), 10_000))]);
       order.push('a-end');
     });
-    await new Promise((r) => setTimeout(r, 50)); // only so that A is the first to begin; the assertion below does not depend on it
+    await aIsOpen; // B starts only once A is open and holding L1: no head-start timer
     const b = withExecutionTx(app, 'intake', async () => {
       order.push('b');
       release();

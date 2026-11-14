@@ -106,14 +106,19 @@ function Suspensions({ state, reload, admin }: { state: GovernanceState; reload:
         <tbody>
           {state.agents.map((ag) => {
             const open = state.suspensions.find((s) => s.open && s.agentId === ag.id);
+            const superseded = state.suspensions.some((s) => s.superseded && s.agentId === ag.id);
             return (
               <tr key={ag.id}>
-                <td>{ag.name}</td><td>{useCaseName(state, ag.useCaseId)}</td><td>{ag.status}</td>
+                <td>{ag.name}</td><td>{useCaseName(state, ag.useCaseId)}</td>
                 <td>
-                  <form className="gov-form" onSubmit={(e) => { const f = form(e); void a.run(() => (open ? api.govPost(`suspensions/${open.id}/resume`, { reason: val(f, 'reason') }) : api.govPost('suspensions', { target_type: 'AGENT', agent_id: ag.id, reason: val(f, 'reason') })), open ? 'Agent resumed. Nothing was restored: new requests and approvals are needed.' : 'Agent suspended. Open requests were denied.'); }}>
+                  {ag.status}
+                  {superseded && <span className="note">Retired while suspended. The suspension is kept as history and cannot be resumed.</span>}
+                </td>
+                <td>
+                  {ag.status === 'RETIRED' ? <span className="muted">Retired. This is final.</span> : <form className="gov-form" onSubmit={(e) => { const f = form(e); void a.run(() => (open ? api.govPost(`suspensions/${open.id}/resume`, { reason: val(f, 'reason') }) : api.govPost('suspensions', { target_type: 'AGENT', agent_id: ag.id, reason: val(f, 'reason') })), open ? 'Agent resumed. Nothing was restored: new requests and approvals are needed.' : 'Agent suspended. Open requests were denied.'); }}>
                     <label>Reason<input name="reason" required maxLength={500} aria-label={`Reason for ${ag.name}`} /></label>
                     <button type="submit" disabled={a.busy || (!open && ag.status !== 'ACTIVE')}>{open ? 'Resume' : 'Suspend'}</button>
-                  </form>
+                  </form>}
                 </td>
               </tr>
             );

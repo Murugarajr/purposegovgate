@@ -142,7 +142,7 @@ export function applyConfig(deps: GovDeps, actor: Actor, body: ConfigApplyBody):
     const bySection = (s: string) => plan.changes.filter((c) => c.section === s);
     const audit = (c: EntityChange, extra: Record<string, unknown> = {}) => {
       const fieldsDetail = Object.fromEntries(c.fields.filter((f) => !f.startsWith('owners.') && f !== 'fields').map((f) => [f, { previous: truncate(f.includes('.') ? f.split('.').reduce((a: any, k) => a?.[k], c.old) : c.old?.[f]), new: truncate(f.includes('.') ? f.split('.').reduce((a: any, k) => a?.[k], c.new) : c.new?.[f]) }]));
-      return insertAudit(trx, { actorId: who.id, actorType: 'USER', action: `CONFIG_ENTITY_${c.op === 'ADD' ? 'ADDED' : c.op === 'CHANGE' ? 'CHANGED' : 'REMOVED'}`, resourceType: c.section.toUpperCase(), resourceId: c.key, payload: { config_version: newVersion, reason: body.reason, fields: c.fields, ...(c.op === 'CHANGE' ? { changes: fieldsDetail } : {}), ...extra } });
+      return insertAudit(trx, { actorId: who.id, actorType: 'USER', action: `CONFIG_ENTITY_${c.op === 'ADD' ? 'ADDED' : c.op === 'CHANGE' ? 'CHANGED' : 'REMOVED'}`, resourceType: c.section.toUpperCase(), resourceId: c.key, payload: { config_version: newVersion, reason: body.reason, fields: c.fields, ...(c.op === 'CHANGE' ? { changes: fieldsDetail } : {}), ...(c.op === 'REMOVE' ? { previous_record: c.old } : {}), ...extra } });
     };
     const write = async (c: EntityChange) => {
       const table = c.section;

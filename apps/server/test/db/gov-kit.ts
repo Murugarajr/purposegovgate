@@ -41,6 +41,7 @@ export function govKit(h: Harness, k: ReturnType<typeof refundKit>) {
       update permissions set status = 'ACTIVE' where id in ('${PERM_REFUND}', '${PERM_TICKETS}');
       update tools set status = 'ACTIVE' where id = '${IDS.refundTool}';
       update agents set status = 'ACTIVE' where id = '${IDS.agent}';
+      update vendors set status = 'ACTIVE'; update models set status = 'ACTIVE'; update datasets set status = 'ACTIVE';
       update use_cases set status = 'ACTIVE', risk_tier = 'HIGH' where id = '${GOV.useCase}';
       update use_case_owners set account_id = '${GOV.acct.business}' where use_case_id = '${GOV.useCase}' and role = 'BUSINESS_OWNER';
       update suspensions set resumed_by = '${GOV.acct.admin}', resumed_at = now(), resume_reason = 'test reset' where resumed_at is null;

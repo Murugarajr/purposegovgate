@@ -117,7 +117,7 @@ export interface GovernanceState {
   configVersion: number;
   useCases: { id: string; name: string; status: string; riskTier: string; version: number; owners: Record<string, { id: string; name: string } | null> }[];
   agents: { id: string; name: string; status: string; useCaseId: string }[];
-  suspensions: { id: string; targetType: string; agentId: string | null; useCaseId: string | null; operation: string | null; reason: string; suspendedBy: string; suspendedAt: string; resumedAt: string | null; open: boolean }[];
+  suspensions: { id: string; targetType: string; agentId: string | null; useCaseId: string | null; operation: string | null; reason: string; suspendedBy: string; suspendedAt: string; resumedAt: string | null; open: boolean; superseded: boolean }[];
   suspensionRequests: { id: string; targetType: string; agentId: string | null; useCaseId: string; operation: string | null; reason: string; requestedBy: string; requestedAt: string; status: string; mine: boolean }[];
   permissions: { id: string; agentId: string; agent: string; resource: string; operation: string; purpose: string; validUntil: string; status: string }[];
   proposals: { id: string; useCaseId: string; useCase: string; fromTier: string; toTier: string; reason: string; baseRevision: number; digest: string; proposedBy: string; expiresAt: string; status: string; mine: boolean }[];
