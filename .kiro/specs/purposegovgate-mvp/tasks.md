@@ -490,6 +490,14 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
 
 ### S3: Governance changes, races and invalidation
 
+**S3 amendments (approved at the S3 preflight).** Design section 4.5.1 records the Rule Applicability algorithm, blocked-cause tracking, configuration-apply semantics, the governance lock-timeout code and the expiry display label.
+- **I-01 is one test obligation in two legs.** The agent and category legs are completed in 14.1. The use-case leg is completed in 14.3 through `config/apply`. I-01 stays unchecked until both legs pass.
+- **Migration `0004_governance`** adds `suspensions`, `suspension_requests`, `risk_tier_proposals`, `config_versions.document` (with an explicit absence reason for older rows), guards and minimum column-level grants.
+- **Race tests use real HTTP endpoints.** Barriers are test-only driver wrappers at COMMIT or at the Nth statement of a governed transaction. No hook was added to `src` unless the preflight's conditions are met.
+- **S-01** asserts the real revoke endpoint's terminal outcome and APPROVAL_POLICY_CHANGED.
+- **`operator.seed.test.ts`** reuses one connection and batches each table's secret checks, adds `REQUESTER_HANDLE_SECRET`, and has a positive control. No timeout was raised.
+
+
 - [ ] 14. Governance mutation paths
   - [ ] 14.1 Suspension, resumption and Suspension Requests
     - **Deliverable:**

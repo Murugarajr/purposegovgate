@@ -606,13 +606,44 @@ All of these run inside T_govern with exclusive L1, unless noted.
 | Action Category suspended | Same, for requests in that category and use case | ACTION_CATEGORY_SUSPENDED | R27.14, R27.17 |
 | Use Case leaves ACTIVE | Same, for every request of the use case | USE_CASE_NOT_ACTIVE | R27.19 |
 | Owner role reassigned | Tasks and approvals that need that role are INVALIDATED; requests DENIED | APPROVAL_INVALIDATED | R12.22 |
-| Policy rule add, change or remove (enforcement content) | Rule Applicability (section 5.5) is evaluated against each open approval and task. Applicable: INVALIDATED and DENIED. Undetermined: BLOCKED. | APPROVAL_POLICY_CHANGED or POLICY_APPLICABILITY_UNKNOWN | R12.16, R30.3 to R30.8 |
+| Policy rule add, change or remove (enforcement content) | Rule Applicability (section 4.5.1) is evaluated against each open approval and task. Applicable: INVALIDATED and DENIED. Undetermined: BLOCKED. | APPROVAL_POLICY_CHANGED or POLICY_APPLICABILITY_UNKNOWN | R12.16, R30.3 to R30.8 |
 | Documentation-only rule edit | Audit event only; no revision change | (none) | R30.7 |
 | Permission changed, revoked or replaced | Treated as an Applicable Policy Change for the approvals it authorizes | APPROVAL_POLICY_CHANGED | R30.6 |
 | Expiry (server time) | Checks treat `expires_at <= now()` as expired immediately. The sweeper (every 15 s) persists EXPIRED for tasks, approvals and requests, including BLOCKED ones. | APPROVAL_EXPIRED | R12.9, R30.16, R31.13, R31.15 |
 | Reviewer, Administrator, or own Security Owner invalidates a blocked request | INVALIDATED and DENIED | APPROVAL_INVALIDATED | R30.9, R30.17 |
 | Re-evaluation of a blocked request | Clean, with the approval valid: back to the previous status. Applicable change: DENIED. Expired: EXPIRED. Undetermined: stays BLOCKED. There is no manual release control. | (per row) | R30.9 to R30.15 |
 | Resume after suspension | Only SUSPENDED goes back to ACTIVE. No permission or approval is restored. | (none) | R27.12, R27.15, R27.20 |
+
+### 4.5.1 Rule Applicability and blocked-request tracking (S3 amendment, R30.3 to R30.17)
+
+The earlier cross-reference to "section 5.5" was stale (5.5 is the generation boundary). The algorithm is derived only from R30.3 to R30.8 and lives in `packages/core/src/applicability.ts` as a pure function with no I/O.
+
+For one changed rule (previous version `O`, new version `N`, either may be absent) and one open request with stored scope values `S` and the approval's (or the initial Decision's) Applicable Rule Set `R`:
+
+| Case | Result | Criterion |
+|---|---|---|
+| `O` and `N` differ only in documentation | UNRELATED. Audit event only. No revision or Policy Version change. | R30.7 |
+| `N` absent (removed) | APPLICABLE if the rule is in `R`, or `O`'s scope matches `S` | R30.3, R30.5 |
+| `O` absent (added) | APPLICABLE if `N`'s scope matches `S`, whatever its enforcement | R30.4 |
+| Changed (scope or enforcement) | APPLICABLE if the rule is in `R`, or `O`'s or `N`'s scope matches `S` | R30.3 to R30.5 |
+| Otherwise | UNRELATED | R30.17 |
+| `S`, `R` or the rule record unreadable or not valid | UNDETERMINED | R30.8 |
+
+A scope field matches when it is the whole-field wildcard `*` or equals the request's value (R30.1). **Interpretation, stated openly:** a rule that governed an approval and whose scope is later narrowed so that it no longer matches is treated as APPLICABLE (the previous version applied, R30.3). This errs toward a fresh approval. Permission changes (R30.6): a Permission that is changed or revoked is APPLICABLE when its previous or new version matches the request's agent, resource, operation, environment and purpose. A newly added Permission only grants, so it is UNRELATED.
+
+An infrastructure failure (database error, timeout) is never an applicability result. The mutation fails and rolls back whole; it is not recorded as UNDETERMINED and never becomes a denial.
+
+**Blocked causes (no new table).** Each time a mutation leaves a request UNDETERMINED, it writes a `REEVAL_APPLICABILITY` Decision whose findings hold one structured `APPLICABILITY_BLOCK` cause: a cause ID, the configuration version, the kind (RULE or PERMISSION), the entity ID, and immutable snapshots of the previous and new records. Causes accumulate; a later clean change never removes an earlier one. A re-evaluation accounts for every cause since the last `APPLICABILITY_CLEARED` Decision, and only a result with no outstanding unresolved cause writes that clearing Decision and returns the request to `previous_status`. Decisions are ordered by `clock_timestamp()` then ID.
+
+**Governance mutations under S3.** Configuration apply takes a full desired-state document of governance entities only (no accounts, credentials, integrations, fixtures or system state), an expected base configuration version, and a reason. The authoritative diff is computed after exclusive L1. Omitting an entity is rejected ("retire instead") except for policy rules. Any change that would lower a CRITICAL risk tier is never applied by `config/apply`: a submission containing exactly one such change and nothing else creates the proposal of section 4.7; a mixed submission is rejected whole with an actionable message. `config_versions.document` holds the governance document only. Versions that predate S3 have no stored document, and that absence is recorded explicitly (`document_absent_reason`), not reconstructed.
+
+**Governance lock timeout.** A governance mutation whose L1 acquisition times out is rejected with HTTP 503 and the stable code `GOVERNANCE_LOCK_TIMEOUT`, fully rolled back, with retry guidance. The transaction helper tracks the phase, so a `55P03` raised elsewhere (an L2 row wait) is not reported as an L1 timeout.
+
+**Expiry display.** Request views derive a display-only label ("expiry time reached; recording pending") from `expires_at` and server time. The stored status is shown separately. The label is never an authorization input and never claims a transition the sweeper has not persisted.
+
+**Sweeper scope.** T_sweep considers only AWAITING_APPROVAL, AUTHORIZED and BLOCKED_PENDING_REVIEW requests. DISPATCHED and RESULT_RECORDED requests are never expired by it (S4 defines their own expiry handling).
+
+**Tier classification.** The policy engine as built does not consult the use-case Risk Tier, so a tier change has no evaluator effect and no applicability effect. This is documented, not invented around.
 
 ### 4.6 Policy engine
 
