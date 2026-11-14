@@ -41,7 +41,7 @@ describe('12.1 the refund flow', () => {
   it('submits the right tool request, says it needs approval, and sends nothing else', async () => {
     const { gw, say } = setup();
     gw.submit.mockResolvedValue(awaiting());
-    const r = await say('Refund £12.50 for TCK-1042');
+    const r = await say('New refund £12.50 for TCK-1042');
     expect(r.outcome).toBe('AWAITING_APPROVAL');
     expect(r.reply).toMatch(/needs approval from the Business Owner/);
     const body = gw.submit.mock.calls[0]![0];
@@ -57,7 +57,7 @@ describe('12.1 the refund flow', () => {
   it('"check my refund": still waiting, then approved: it executes once and returns the receipt exactly as the Gateway gave it', async () => {
     const { gw, say, rt } = setup();
     gw.submit.mockResolvedValue(awaiting());
-    await say('Refund £12.50 for TCK-1042');
+    await say('New refund £12.50 for TCK-1042');
     gw.statusByKey.mockResolvedValueOnce(statusOf('AWAITING_APPROVAL'));
     const wait = await say('check my refund');
     expect(wait.outcome).toBe('AWAITING_APPROVAL');
@@ -77,7 +77,7 @@ describe('12.1 the refund flow', () => {
   it('a rejected refund is reported and forgotten, and nothing is executed', async () => {
     const { gw, say, rt } = setup();
     gw.submit.mockResolvedValue(awaiting());
-    await say('Refund £12.50 for TCK-1042');
+    await say('New refund £12.50 for TCK-1042');
     gw.statusByKey.mockResolvedValueOnce({ status: 200, json: { request_id: 'req-1', decision: 'DENY', status: 'DENIED', primary_reason_code: 'APPROVAL_NOT_GRANTED', explanation: 'Not approved.', replay: true } });
     const r = await say('check my refund');
     expect(r.outcome).toBe('DENIED');
@@ -88,7 +88,7 @@ describe('12.1 the refund flow', () => {
   it('a denial at the commit point is reported with its reason and forgotten', async () => {
     const { gw, say } = setup();
     gw.submit.mockResolvedValue(awaiting());
-    await say('Refund £12.50 for TCK-1042');
+    await say('New refund £12.50 for TCK-1042');
     gw.statusByKey.mockResolvedValueOnce(statusOf('AUTHORIZED'));
     gw.execute.mockResolvedValueOnce({ status: 200, json: { request_id: 'req-1', decision: 'DENY', status: 'DENIED', primary_reason_code: 'AGENT_NOT_ACTIVE', explanation: 'This request is not permitted at this time.', replay: false } });
     const r = await say('check my refund');
@@ -101,7 +101,7 @@ describe('12.1 correlation and idempotency', () => {
   it('a refreshed session (a new reference each turn) still finds the pending refund, and the original key and body are reused for the retry', async () => {
     const { gw, say } = setup();
     gw.submit.mockResolvedValueOnce(awaiting());
-    await say('Refund £12.50 for TCK-1042');
+    await say('New refund £12.50 for TCK-1042');
     const original = gw.submit.mock.calls[0]![0];
     gw.statusByKey.mockResolvedValueOnce({ status: 404, json: { error: 'not_found' } }); // the first submission never landed
     gw.submit.mockResolvedValueOnce(awaiting());
@@ -115,7 +115,7 @@ describe('12.1 correlation and idempotency', () => {
   it('the same refund asked for twice while pending resolves to the original instead of creating a replacement', async () => {
     const { gw, say, rt } = setup();
     gw.submit.mockResolvedValue(awaiting());
-    await say('Refund £12.50 for TCK-1042');
+    await say('New refund £12.50 for TCK-1042');
     gw.statusByKey.mockResolvedValueOnce(statusOf('AWAITING_APPROVAL'));
     const again = await say('Refund £12.50 for TCK-1042');
     expect(again.reply).toMatch(/already have this refund request in progress/);
@@ -126,8 +126,8 @@ describe('12.1 correlation and idempotency', () => {
   it('two different refunds for one requester stay distinct, each with its own key', async () => {
     const { gw, say, rt } = setup();
     gw.submit.mockResolvedValueOnce(awaiting('req-1')).mockResolvedValueOnce(awaiting('req-2'));
-    await say('Refund £12.50 for TCK-1042');
-    await say('Refund £3.00 for TCK-1043');
+    await say('New refund £12.50 for TCK-1042');
+    await say('New refund £3.00 for TCK-1043');
     expect(rt.pendingRefundCount).toBe(2);
     expect(gw.submit.mock.calls[0]![0].idempotency_key).not.toBe(gw.submit.mock.calls[1]![0].idempotency_key);
   });
@@ -135,8 +135,8 @@ describe('12.1 correlation and idempotency', () => {
   it('"check my refund" with several pending asks the user to choose and does not guess or call the Gateway', async () => {
     const { gw, say } = setup();
     gw.submit.mockResolvedValueOnce(awaiting('req-1')).mockResolvedValueOnce(awaiting('req-2'));
-    await say('Refund £12.50 for TCK-1042');
-    await say('Refund £3.00 for TCK-1043');
+    await say('New refund £12.50 for TCK-1042');
+    await say('New refund £3.00 for TCK-1043');
     const r = await say('check my refund');
     expect(r.outcome).toBe('NEEDS_SELECTION');
     expect(r.reply).toMatch(/Which one do you mean\? 1\. £12\.50 for TCK-1042; 2\. £3\.00 for TCK-1043/);
@@ -147,8 +147,8 @@ describe('12.1 correlation and idempotency', () => {
   it('the user can pick by number or by ticket, and only the chosen refund is touched', async () => {
     const { gw, say, rt } = setup();
     gw.submit.mockResolvedValueOnce(awaiting('req-1')).mockResolvedValueOnce(awaiting('req-2'));
-    await say('Refund £12.50 for TCK-1042');
-    await say('Refund £3.00 for TCK-1043');
+    await say('New refund £12.50 for TCK-1042');
+    await say('New refund £3.00 for TCK-1043');
     const key2 = gw.submit.mock.calls[1]![0].idempotency_key;
     gw.statusByKey.mockResolvedValueOnce(statusOf('AWAITING_APPROVAL', 'req-2'));
     await say('check refund 2');
@@ -164,13 +164,13 @@ describe('12.1 correlation and idempotency', () => {
   it('cross-account isolation: another requester never sees or resolves this requester\'s pending refund', async () => {
     const { gw, say, rt } = setup();
     gw.submit.mockResolvedValue(awaiting());
-    await say('Refund £12.50 for TCK-1042', ALICE);
+    await say('New refund £12.50 for TCK-1042', ALICE);
     const bob = await say('check my refund', BOB);
     expect(bob.reply).toMatch(/no record of that refund request/);
     expect(gw.statusByKey).not.toHaveBeenCalled();
     // Bob asking for the identical refund creates HIS OWN request with his own key: it is not resolved to Alice's.
     gw.submit.mockResolvedValueOnce(awaiting('req-bob'));
-    await say('Refund £12.50 for TCK-1042', BOB);
+    await say('New refund £12.50 for TCK-1042', BOB);
     expect(gw.submit).toHaveBeenCalledTimes(2);
     expect(gw.submit.mock.calls[1]![0].idempotency_key).not.toBe(gw.submit.mock.calls[0]![0].idempotency_key);
     expect(rt.pendingRefundCount).toBe(2);
@@ -179,13 +179,13 @@ describe('12.1 correlation and idempotency', () => {
   it('environment-generation separation: a pending refund from another generation is invisible and is never executed', async () => {
     const { gw, say } = setup();
     gw.submit.mockResolvedValue(awaiting());
-    await say('Refund £12.50 for TCK-1042', ALICE, GEN);
+    await say('New refund £12.50 for TCK-1042', ALICE, GEN);
     const r = await say('check my refund', ALICE, GEN2);
     expect(r.reply).toMatch(/no record of that refund request/);
     expect(gw.statusByKey).not.toHaveBeenCalled();
     expect(gw.execute).not.toHaveBeenCalled();
     gw.submit.mockResolvedValueOnce(awaiting('req-new'));
-    await say('Refund £12.50 for TCK-1042', ALICE, GEN2); // a new request in the new generation, with a new key
+    await say('New refund £12.50 for TCK-1042', ALICE, GEN2); // a new request in the new generation, with a new key
     expect(gw.submit.mock.calls[1]![0].environment_generation).toBe(GEN2);
     expect(gw.submit.mock.calls[1]![0].idempotency_key).not.toBe(gw.submit.mock.calls[0]![0].idempotency_key);
   });
@@ -206,7 +206,7 @@ describe('12.1 reconciling timeouts (R31.17)', () => {
     const { gw, say } = setup();
     gw.submit.mockImplementationOnce(transport);
     gw.statusByKey.mockResolvedValueOnce(statusOf('AWAITING_APPROVAL'));
-    const r = await say('Refund £12.50 for TCK-1042');
+    const r = await say('New refund £12.50 for TCK-1042');
     expect(gw.submit).toHaveBeenCalledTimes(1);
     expect(gw.statusByKey.mock.calls[0]![0]).toBe(gw.submit.mock.calls[0]![0].idempotency_key);
     expect(r.outcome).toBe('AWAITING_APPROVAL');
@@ -215,7 +215,7 @@ describe('12.1 reconciling timeouts (R31.17)', () => {
   it('a lost /execute response: the agent asks for status by key, and never blindly executes again', async () => {
     const { gw, say } = setup();
     gw.submit.mockResolvedValue(awaiting());
-    await say('Refund £12.50 for TCK-1042');
+    await say('New refund £12.50 for TCK-1042');
     gw.statusByKey.mockResolvedValueOnce(statusOf('AUTHORIZED'));
     gw.execute.mockImplementationOnce(transport);
     gw.statusByKey.mockResolvedValueOnce(executedWith(null, true)); // it did commit
@@ -230,7 +230,7 @@ describe('12.1 reconciling timeouts (R31.17)', () => {
   it('a 504 outcome_unconfirmed from /execute is treated like a timeout: status first, no second execute, and still pending', async () => {
     const { gw, say, rt } = setup();
     gw.submit.mockResolvedValue(awaiting());
-    await say('Refund £12.50 for TCK-1042');
+    await say('New refund £12.50 for TCK-1042');
     gw.statusByKey.mockResolvedValueOnce(statusOf('AUTHORIZED'));
     gw.execute.mockResolvedValueOnce({ status: 504, json: { error: 'outcome_unconfirmed' } });
     gw.statusByKey.mockImplementationOnce(transport);
@@ -243,7 +243,7 @@ describe('12.1 reconciling timeouts (R31.17)', () => {
   it('ACTION_IN_PROGRESS from /execute is reported as in progress, with no resubmission', async () => {
     const { gw, say } = setup();
     gw.submit.mockResolvedValue(awaiting());
-    await say('Refund £12.50 for TCK-1042');
+    await say('New refund £12.50 for TCK-1042');
     gw.statusByKey.mockResolvedValueOnce(statusOf('AUTHORIZED'));
     gw.execute.mockResolvedValueOnce({ status: 409, json: { error: 'ACTION_IN_PROGRESS' } });
     const r = await say('check my refund');
@@ -254,7 +254,7 @@ describe('12.1 reconciling timeouts (R31.17)', () => {
   it('the receipt is never built by the agent: without one from the Gateway it says so', async () => {
     const { gw, say } = setup();
     gw.submit.mockResolvedValue(awaiting());
-    await say('Refund £12.50 for TCK-1042');
+    await say('New refund £12.50 for TCK-1042');
     gw.statusByKey.mockResolvedValueOnce(statusOf('AUTHORIZED'));
     gw.execute.mockResolvedValueOnce(executedWith(null));
     const r = await say('check my refund');
@@ -266,7 +266,7 @@ describe('12.1 reconciling timeouts (R31.17)', () => {
   it('never puts a reference or the handle in a result', async () => {
     const { gw, say } = setup();
     gw.submit.mockResolvedValue(awaiting());
-    const r = await say('Refund £12.50 for TCK-1042');
+    const r = await say('New refund £12.50 for TCK-1042');
     expect(JSON.stringify(r)).not.toMatch(/pgg_rsr_/);
     expect(JSON.stringify(r)).not.toContain(ALICE);
   });

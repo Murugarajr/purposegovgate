@@ -17,7 +17,7 @@ export interface TurnInput {
   handle: string;
 }
 
-export type TurnOutcome = 'COMPLETED' | 'DENIED' | 'INCOMPLETE' | 'UNCONFIRMED' | 'ERROR' | 'NO_ACTION' | 'AWAITING_APPROVAL' | 'NEEDS_SELECTION' | 'NOT_RECOVERABLE';
+export type TurnOutcome = 'COMPLETED' | 'DENIED' | 'INCOMPLETE' | 'UNCONFIRMED' | 'ERROR' | 'NO_ACTION' | 'AWAITING_APPROVAL' | 'NEEDS_SELECTION' | 'NOT_RECOVERABLE' | 'NEEDS_INTENT';
 
 export interface TurnResult {
   reply: string;
@@ -203,6 +203,11 @@ export class AgentRuntime {
     const same = intent.explicitNew ? undefined : this.mine(input).find((r) => r.amountMinor === intent.amountMinor && r.target === intent.target);
     if (same) return this.progress(same, input.requesterRef, 'You already have this refund request in progress.');
 
+    // No remembered operation matches, and the user did not say this is a new one. The agent cannot tell a first request from one
+    // whose memory it lost (it has no database), and a request may already exist at the Gateway. So it creates nothing, generates
+    // no key, sends nothing, and asks. Only an explicit "New refund ..." is new-operation intent.
+    if (!intent.explicitNew) return this.askNewOrExisting(intent);
+
     const entry: PendingRefund = {
       handle: input.handle, generation: input.generation, key: newKey(), amountMinor: intent.amountMinor, target: intent.target,
       createdAt: this.now(), expires: this.now() + this.ttl,
@@ -243,6 +248,21 @@ export class AgentRuntime {
     return this.describe(j, reply.status, viaStatus);
   }
 
+  /** Sends nothing, creates no pending entry and no key. It does not claim that no request exists: the agent simply cannot see one. */
+  private askNewOrExisting(intent: Extract<Intent, { kind: 'REFUND_REQUEST' }>): TurnResult {
+    const what = `${formatGbp(intent.amountMinor)} for ${intent.target}`;
+    return {
+      outcome: 'NEEDS_INTENT',
+      reply:
+        `Is this a genuinely new refund, or are you trying to continue one you asked for earlier? I only remember refund requests from my current memory, ` +
+        `so I cannot tell, and a request for ${what} may already exist at the governance gateway even though I cannot see it. ` +
+        `I have not sent anything and have not created a request. ` +
+        `If it is a new refund, say "New refund ${what}". ` +
+        `If you meant to continue an earlier one, I cannot resume it once I have lost track of it: the Requests page is view-only (it shows what was recorded, ` +
+        `and cannot run or resume a refund), and an approved refund that I can no longer see is not run by me and its approval lapses on its own.`,
+    };
+  }
+
   private async checkRefund(intent: Extract<Intent, { kind: 'REFUND_CHECK' }>, input: TurnInput): Promise<TurnResult> {
     const all = this.mine(input);
     if (all.length === 0) return this.cannotRecover();
@@ -270,13 +290,13 @@ export class AgentRuntime {
   /**
    * The agent holds no record to resolve. That is normal after a refund finished, and also what happens if the agent was restarted,
    * because it deliberately has no database and keeps nothing across restarts. It cannot tell the two apart, so it says so, sends
-   * nothing, creates nothing and generates no key. What was actually recorded is on the Requests page.
+   * nothing, creates nothing and generates no key. The Requests page shows what was recorded but is view-only: it cannot resume a refund.
    */
   private cannotRecover(intent?: { amountMinor?: string; target?: string }): TurnResult {
     const fresh = intent?.amountMinor && intent.target ? ` To make a NEW refund, say "New refund ${formatGbp(intent.amountMinor)} for ${intent.target}".` : ' To make a new refund, say, for example, "New refund £12.50 for TCK-1042".';
     return {
       outcome: 'NOT_RECOVERABLE',
-      reply: `I have no record of that refund request in my memory. That is normal if it already finished here. If I was restarted I cannot recover earlier requests myself, so I have not sent, changed or repeated anything and I will not guess. The Requests page shows what was recorded.${fresh}`,
+      reply: `I have no record of that refund request in my memory. That is normal if it already finished here. If I was restarted I cannot recover earlier requests myself, so I have not sent, changed or repeated anything and I will not guess. The Requests page is view-only: it shows what was recorded, but it cannot run or resume a refund, and an approved refund that I can no longer see is not run by me (its approval lapses on its own).${fresh}`,
     };
   }
 

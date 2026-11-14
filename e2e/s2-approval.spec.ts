@@ -5,7 +5,7 @@ import { personAs, say, signIn } from './support';
 test.describe('s2-approval: requester and approver are separate people', () => {
   test('the requester sees their own task without controls, the Business Owner approves it, and others see nothing', async ({ page, browser }) => {
     await signIn(page, 'demo-requester');
-    await say(page, 'Refund £7.25 for TCK-1043');
+    await say(page, 'New refund £7.25 for TCK-1043');
     await expect(page.getByText('needs approval from the Business Owner')).toBeVisible();
     await expect(page.getByText('Waiting for human approval')).toBeVisible();
 
@@ -52,7 +52,7 @@ test.describe('s2-approval: requester and approver are separate people', () => {
 
   test('the Business Owner can reject, and the request is denied', async ({ page, browser }) => {
     await signIn(page, 'demo-requester');
-    await say(page, 'Refund £2.10 for TCK-1044');
+    await say(page, 'New refund £2.10 for TCK-1044');
     await expect(page.getByText('needs approval')).toBeVisible();
     const owner = await personAs(browser, 'demo-business-owner');
     await owner.getByRole('link', { name: 'Approvals' }).click();

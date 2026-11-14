@@ -7,6 +7,9 @@ import { AgentRuntime } from '../src/runtime';
 // S2 closeout decision 3. The agent has no database by design, so a restart loses its correlation memory. After that it must
 // say plainly that it cannot recover the operation, and it must never create a refund, send a request or generate a key because
 // the user used retry-like words. A genuinely new refund is a deliberate, explicit act, distinguishable from a retry.
+// Final closeout: the same holds for a PLAIN refund command ("Refund £12.50 for TCK-1042") whenever the agent holds no matching
+// pending operation. It cannot tell a first request from one whose memory it lost, so it asks, and submits only after an
+// explicit "New refund ...".
 const catalog = loadCatalog();
 const GEN = '01a1d660-04c0-7ff6-b9b7-bcc03bc6a6f6';
 const ALICE = 'a'.repeat(64);
@@ -54,7 +57,7 @@ describe('after the agent restarts (all correlation memory gone)', () => {
     const { gw, boot, say, calls } = world();
     gw.submit.mockResolvedValue(awaiting('req-1'));
     const before = boot();
-    await say(before, 'Refund £12.50 for TCK-1042');
+    await say(before, 'New refund £12.50 for TCK-1042');
     const originalKey = gw.submit.mock.calls[0]![0].idempotency_key as string;
     const submitsBefore = gw.submit.mock.calls.length;
 
@@ -78,7 +81,7 @@ describe('after the agent restarts (all correlation memory gone)', () => {
     async (message) => {
       const { gw, boot, say, calls } = world();
       gw.submit.mockResolvedValue(awaiting('req-1'));
-      await say(boot(), 'Refund £12.50 for TCK-1042');
+      await say(boot(), 'New refund £12.50 for TCK-1042');
       const after = boot();
       const callsBefore = calls();
       const r = await say(after, message);
@@ -93,7 +96,7 @@ describe('after the agent restarts (all correlation memory gone)', () => {
     const { gw, boot, say, calls } = world();
     gw.submit.mockResolvedValue(awaiting('req-1'));
     const before = boot();
-    await say(before, 'Refund £12.50 for TCK-1042');
+    await say(before, 'New refund £12.50 for TCK-1042');
     gw.statusByKey.mockResolvedValueOnce({ status: 200, json: { request_id: 'req-1', status: 'AUTHORIZED', decision: 'REQUIRE_APPROVAL', replay: true } });
     gw.execute.mockResolvedValueOnce({ status: 200, json: { request_id: 'req-1', decision: 'ALLOW', status: 'EXECUTED', primary_reason_code: null, replay: false, receipt: RECEIPT } });
     expect((await say(before, 'check my refund')).outcome).toBe('COMPLETED');
@@ -114,7 +117,7 @@ describe('after the agent restarts (all correlation memory gone)', () => {
     const { gw, boot, say } = world();
     gw.submit.mockResolvedValueOnce(awaiting('req-1')).mockResolvedValueOnce(awaiting('req-2'));
     const rt = boot();
-    await say(rt, 'Refund £12.50 for TCK-1042');
+    await say(rt, 'New refund £12.50 for TCK-1042');
     await say(rt, 'New refund £12.50 for TCK-1042'); // an explicit second one for the SAME amount and ticket
     expect(rt.pendingRefundCount).toBe(2);
     const r = await say(rt, 'retry refund £12.50 for TCK-1042');
@@ -129,7 +132,7 @@ describe('a genuinely new refund is distinguishable from a retry', () => {
   it('after a restart, an explicit "New refund" creates a NEW operation: a new key, never the original one, labeled as separate', async () => {
     const { gw, boot, say } = world();
     gw.submit.mockResolvedValueOnce(awaiting('req-1')).mockResolvedValueOnce(awaiting('req-2'));
-    await say(boot(), 'Refund £12.50 for TCK-1042');
+    await say(boot(), 'New refund £12.50 for TCK-1042');
     const original = gw.submit.mock.calls[0]![0];
 
     const after = boot();
@@ -148,7 +151,7 @@ describe('a genuinely new refund is distinguishable from a retry', () => {
     gw.submit.mockResolvedValueOnce(awaiting('req-1')).mockResolvedValueOnce(awaiting('req-2'));
     gw.statusByKey.mockResolvedValue({ status: 200, json: { request_id: 'req-1', status: 'AWAITING_APPROVAL', decision: 'REQUIRE_APPROVAL', replay: true } });
     const rt = boot();
-    await say(rt, 'Refund £12.50 for TCK-1042');
+    await say(rt, 'New refund £12.50 for TCK-1042');
     await say(rt, 'Refund £12.50 for TCK-1042'); // the same words: the same operation
     expect(gw.submit).toHaveBeenCalledTimes(1);
     await say(rt, 'Another refund of £12.50 for TCK-1042');
@@ -160,7 +163,7 @@ describe('a genuinely new refund is distinguishable from a retry', () => {
     const { gw, boot, say } = world();
     gw.submit.mockResolvedValue(awaiting('req-1'));
     const rt = boot();
-    await say(rt, 'Refund £12.50 for TCK-1042');
+    await say(rt, 'New refund £12.50 for TCK-1042');
     const r = await say(rt, 'retry refund £99.00 for TCK-1043'); // matches nothing it remembers
     expect(r.outcome).toBe('NOT_RECOVERABLE');
     expect(gw.submit).toHaveBeenCalledTimes(1);
@@ -172,10 +175,117 @@ describe('requester isolation of the restart message', () => {
     const { gw, boot, say, calls } = world();
     gw.submit.mockResolvedValue(awaiting('req-1'));
     const rt = boot();
-    await say(rt, 'Refund £12.50 for TCK-1042', ALICE);
+    await say(rt, 'New refund £12.50 for TCK-1042', ALICE);
     const callsBefore = calls();
     const bob = await say(rt, 'retry refund £12.50 for TCK-1042', 'b'.repeat(64));
     expect(bob.outcome).toBe('NOT_RECOVERABLE');
     expect(calls()).toBe(callsBefore);
+  });
+});
+
+describe('a plain refund command without a remembered matching operation', () => {
+  const PLAIN = 'Refund £12.50 for TCK-1042';
+
+  it('asks whether it is new or an attempt to continue, and creates no request, no key and no pending entry (agent just started)', async () => {
+    const { gw, boot, say, calls } = world();
+    const rt = boot();
+    const r = await say(rt, PLAIN);
+    expect(r.outcome).toBe('NEEDS_INTENT');
+    expect(r.action).toBeUndefined();
+    expect(r.reply).toMatch(/genuinely new refund/);
+    expect(r.reply).toMatch(/say "New refund £12\.50 for TCK-1042"/);
+    expect(calls()).toBe(0); // not a submit, not a status lookup, not an execute
+    expect(gw.submit).not.toHaveBeenCalled();
+    expect(rt.pendingRefundCount).toBe(0);
+    expect(rt.unresolvedCount).toBe(0);
+  });
+
+  it('after a restart that lost an existing request: asks, and sends nothing, so no replacement request and no replacement key', async () => {
+    const { gw, boot, say, calls } = world();
+    gw.submit.mockResolvedValue(awaiting('req-1'));
+    await say(boot(), 'New refund £12.50 for TCK-1042');
+    const originalKey = gw.submit.mock.calls[0]![0].idempotency_key as string;
+
+    const after = boot(); // restart: the original request still exists at the gateway, but the agent cannot see it
+    const before = calls();
+    const r = await say(after, PLAIN);
+    expect(r.outcome).toBe('NEEDS_INTENT');
+    expect(calls()).toBe(before);
+    expect(after.pendingRefundCount).toBe(0);
+    expect(gw.submit).toHaveBeenCalledTimes(1);
+    expect(new Set(gw.submit.mock.calls.map((c) => c[0].idempotency_key))).toEqual(new Set([originalKey]));
+  });
+
+  it('asking again, any number of times, still creates nothing', async () => {
+    const { gw, boot, say, calls } = world();
+    const rt = boot();
+    for (let i = 0; i < 5; i++) expect((await say(rt, PLAIN)).outcome).toBe('NEEDS_INTENT');
+    expect((await say(rt, 'refund £12.50 for TCK-1042 please')).outcome).toBe('NEEDS_INTENT');
+    expect(calls()).toBe(0);
+    expect(gw.submit).not.toHaveBeenCalled();
+    expect(rt.pendingRefundCount).toBe(0);
+  });
+
+  it('does not describe lost agent memory as proof that no gateway request exists, and does not imply the Requests page can resume anything', async () => {
+    const { boot, say } = world();
+    const asks = (await say(boot(), PLAIN)).reply;
+    const recover = (await say(boot(), 'check my refund')).reply;
+    for (const text of [asks, recover]) {
+      expect(text).not.toMatch(/no (such )?(refund )?request (exists|was (made|recorded|sent))|does not exist|never (made|recorded)|nothing (has been )?recorded|there is no (such )?request/i);
+      expect(text).toMatch(/view-only/);
+      expect(text).toMatch(/cannot (run or )?resume|cannot run or resume/);
+      expect(text).not.toMatch(/(use|open|go to|click)[^.]*Requests page[^.]*(to|and) (resume|continue|run|execute|retry)/i);
+    }
+    expect(asks).toMatch(/may already exist at the governance gateway/);
+    expect(recover).toMatch(/not sent, changed or repeated anything/);
+  });
+
+  it('only an explicit "New refund ..." creates an operation, with exactly one new key, and the plain words then resolve to that one', async () => {
+    const { gw, boot, say } = world();
+    gw.submit.mockResolvedValue(awaiting('req-1'));
+    gw.statusByKey.mockResolvedValue({ status: 200, json: { request_id: 'req-1', status: 'AWAITING_APPROVAL', decision: 'REQUIRE_APPROVAL', replay: true } });
+    const rt = boot();
+    expect((await say(rt, PLAIN)).outcome).toBe('NEEDS_INTENT');
+    expect(gw.submit).not.toHaveBeenCalled();
+
+    const created = await say(rt, 'New refund £12.50 for TCK-1042');
+    expect(created.outcome).toBe('AWAITING_APPROVAL');
+    expect(gw.submit).toHaveBeenCalledTimes(1);
+    expect(rt.pendingRefundCount).toBe(1);
+
+    const again = await say(rt, PLAIN); // now the agent remembers it: the same words are the same operation
+    expect(again.reply).toMatch(/already have this refund request in progress/);
+    expect(gw.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('a different amount or ticket than the remembered one is not a match: it asks and sends nothing', async () => {
+    const { gw, boot, say } = world();
+    gw.submit.mockResolvedValue(awaiting('req-1'));
+    const rt = boot();
+    await say(rt, 'New refund £12.50 for TCK-1042');
+    for (const m of ['Refund £99.00 for TCK-1042', 'Refund £12.50 for TCK-1043']) expect((await say(rt, m)).outcome).toBe('NEEDS_INTENT');
+    expect(gw.submit).toHaveBeenCalledTimes(1);
+    expect(rt.pendingRefundCount).toBe(1);
+  });
+
+  it('is scoped to the requester: another requester\'s remembered refund never satisfies this one\'s plain command', async () => {
+    const { gw, boot, say } = world();
+    gw.submit.mockResolvedValue(awaiting('req-1'));
+    const rt = boot();
+    await say(rt, 'New refund £12.50 for TCK-1042', ALICE);
+    const bob = await say(rt, PLAIN, 'b'.repeat(64));
+    expect(bob.outcome).toBe('NEEDS_INTENT');
+    expect(gw.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('missing details are still reported as missing details, and a stale generation never matches', async () => {
+    const { gw, boot, say } = world();
+    gw.submit.mockResolvedValue(awaiting('req-1'));
+    const rt = boot();
+    expect((await say(rt, 'Refund TCK-1042')).outcome).toBe('NO_ACTION');
+    await say(rt, 'New refund £12.50 for TCK-1042');
+    const other = await rt.handleTurn({ message: PLAIN, requesterRef: refN(), generation: '01a1d660-04c0-7ff6-b9b7-bcc03bc6a6f7', handle: ALICE });
+    expect(other.outcome).toBe('NEEDS_INTENT');
+    expect(gw.submit).toHaveBeenCalledTimes(1);
   });
 });

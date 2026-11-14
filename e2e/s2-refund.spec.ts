@@ -6,7 +6,7 @@ test('s2-refund: ask, approve by a different person, execute once, receipt, then
   const before = await e2eCount('select count(*) n from refund_requests_demo');
 
   await signIn(page, 'demo-requester');
-  await say(page, 'Refund £12.50 for TCK-1042');
+  await say(page, 'New refund £12.50 for TCK-1042');
   await expect(page.getByText('needs approval from the Business Owner')).toBeVisible();
   expect(await e2eCount('select count(*) n from refund_requests_demo')).toBe(before); // asking is not doing
 
@@ -70,9 +70,9 @@ test('s2-refund: ask, approve by a different person, execute once, receipt, then
 
 test('s2-refund: two refunds in flight stay separate, and "check my refund" asks which one', async ({ page }) => {
   await signIn(page, 'demo-requester');
-  await say(page, 'Refund £3.00 for TCK-1043');
+  await say(page, 'New refund £3.00 for TCK-1043');
   await expect(page.getByText('needs approval').last()).toBeVisible();
-  await say(page, 'Refund £4.00 for TCK-1044');
+  await say(page, 'New refund £4.00 for TCK-1044');
   await expect(page.getByText('needs approval').last()).toBeVisible();
   await say(page, 'Check my refund');
   const ask = page.getByText(/Which one do you mean\?/).last();
@@ -80,4 +80,15 @@ test('s2-refund: two refunds in flight stay separate, and "check my refund" asks
   await expect(ask).toContainText('£3.00 for TCK-1043');
   await expect(ask).toContainText('£4.00 for TCK-1044');
   await expect(ask).toContainText('I have not changed anything');
+});
+test('s2-refund: a plain refund command asks whether it is new, and creates no request until "New refund ..." is said', async ({ page }) => {
+  await signIn(page, 'demo-requester');
+  const before = await e2eCount("select count(*) as n from action_requests where material_params::text like '%TCK-1077%'");
+  await say(page, 'Refund £5.55 for TCK-1077');
+  await expect(page.getByText(/genuinely new refund/).last()).toBeVisible();
+  await expect(page.getByText(/view-only/).last()).toBeVisible();
+  expect(await e2eCount("select count(*) as n from action_requests where material_params::text like '%TCK-1077%'")).toBe(before);
+  await say(page, 'New refund £5.55 for TCK-1077');
+  await expect(page.getByText('needs approval').last()).toBeVisible();
+  expect(await e2eCount("select count(*) as n from action_requests where material_params::text like '%TCK-1077%'")).toBe(before + 1);
 });

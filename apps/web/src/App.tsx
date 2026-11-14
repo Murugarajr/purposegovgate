@@ -58,7 +58,7 @@ interface ChatLine {
   text: string;
   turn?: Turn;
 }
-const EXAMPLES = ['Answer ticket TCK-1042', 'Look up the HR record for EMP-001', 'Refund £12.50 for TCK-1042', 'Check my refund'];
+const EXAMPLES = ['Answer ticket TCK-1042', 'Look up the HR record for EMP-001', 'New refund £12.50 for TCK-1042', 'Check my refund'];
 
 function Records({ records }: { records: Record<string, unknown>[] }) {
   if (records.length === 0) return <p className="muted">No records.</p>;
