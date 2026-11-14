@@ -5,6 +5,8 @@ npm run check:secrets
 node scripts/check-secrets.mjs --selftest
 npm run check:mcp-deps
 node scripts/check-mcp-deps.mjs --selftest
+npm run check:test-code
+node scripts/check-test-code.mjs --selftest
 npm run lint
 npm run lint:selftest
 npm run typecheck

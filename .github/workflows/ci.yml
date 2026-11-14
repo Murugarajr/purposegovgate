@@ -39,6 +39,8 @@ jobs:
       - run: node scripts/check-secrets.mjs --selftest
       - run: npm run check:mcp-deps
       - run: node scripts/check-mcp-deps.mjs --selftest
+      - run: npm run check:test-code
+      - run: node scripts/check-test-code.mjs --selftest
       - run: npm run lint
       - run: npm run lint:selftest
       - run: npm run typecheck

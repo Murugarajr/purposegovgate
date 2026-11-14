@@ -23,6 +23,7 @@
     "dev": "node scripts/dev.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
     "check:mcp-deps": "node scripts/check-mcp-deps.mjs",
+    "check:test-code": "node scripts/check-test-code.mjs",
     "gen:secrets": "node scripts/gen-secrets.mjs",
     "db:local": "node scripts/db-local.mjs",
     "db:create": "tsx --env-file=.env scripts/db-admin.ts create",
