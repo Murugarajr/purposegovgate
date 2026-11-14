@@ -25,6 +25,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await g.resetBaseline();
+  await g.removeTestAccounts();
   await h.close();
 });
 afterEach(async () => {

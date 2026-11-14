@@ -80,15 +80,20 @@ describe('tx.helpers', () => {
   });
 
   it('two execution transactions run concurrently (shared mode)', async () => {
+    // Deterministic, no wall-clock margin: A stays open until B has run INSIDE its own transaction. If shared L1 made B wait for A,
+    // B could never run while A is open, A would never be released, and the bounded wait below would fail the test.
     const order: string[] = [];
+    let release!: () => void;
+    const bRan = new Promise<void>((r) => { release = r; });
     const a = withExecutionTx(app, 'intake', async () => {
       order.push('a-start');
-      await new Promise((r) => setTimeout(r, 300));
+      await Promise.race([bRan, new Promise((_, rej) => setTimeout(() => rej(new Error('B did not run while A was open')), 10_000))]);
       order.push('a-end');
     });
-    await new Promise((r) => setTimeout(r, 80));
+    await new Promise((r) => setTimeout(r, 50)); // only so that A is the first to begin; the assertion below does not depend on it
     const b = withExecutionTx(app, 'intake', async () => {
       order.push('b');
+      release();
     });
     await Promise.all([a, b]);
     expect(order).toEqual(['a-start', 'b', 'a-end']);

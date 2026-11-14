@@ -63,7 +63,7 @@ describe('I-01 agent leg: suspend, close every open request, resume restores not
     const ev = await h.owner<{ action: string; actor_id: string; ts: Date; payload_summary: any; request_id: string | null }>(
       `select action, actor_id, ts, payload_summary, request_id from audit_events where action in ('AGENT_SUSPENDED','ACTION_REQUEST_DENIED_BY_GOVERNANCE','APPROVAL_TASK_INVALIDATED','APPROVAL_INVALIDATED') and ts >= now() - interval '1 minute' order by seq`,
     );
-    const suspended = ev.find((e) => e.action === 'AGENT_SUSPENDED')!;
+    const suspended = [...ev].reverse().find((e) => e.action === 'AGENT_SUSPENDED')!; // the latest: other test files share this database
     expect(suspended.actor_id).toBe(GOV.acct.admin);
     expect(suspended.payload_summary).toMatchObject({ reason: 'Unusual refund volume', previous_status: 'ACTIVE', new_status: 'SUSPENDED' });
     for (const x of [s.awaiting, s.authorized, s.blocked]) {

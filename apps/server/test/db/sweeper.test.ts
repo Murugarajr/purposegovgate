@@ -22,6 +22,10 @@ beforeAll(async () => {
   h = await startHarness({ clock: () => current }, {}, { makeDb: (url) => (bdb = createBarrierDb(url)).db });
   k = refundKit(h);
   g = govKit(h, k);
+  // Other test files share this database and leave open requests behind. Expire them all first, so counts here are exact.
+  at(1000 * HOUR);
+  await sweepOnce(deps(), 100_000);
+  at(0);
 });
 afterAll(async () => {
   await g.resetBaseline();

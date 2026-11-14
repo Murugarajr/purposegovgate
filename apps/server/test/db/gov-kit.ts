@@ -47,7 +47,16 @@ export function govKit(h: Harness, k: ReturnType<typeof refundKit>) {
       update risk_tier_proposals set status = 'REJECTED' where status = 'PENDING';
     `);
   }
+  /** Removes the extra accounts some tests create, so later files (and operator.seed's count of 8) see the seeded state. */
+  async function removeTestAccounts() {
+    const names = `'second-business-owner','no-role-user','admin-reviewer','second-legal'`;
+    await k.govern(`
+      delete from risk_tier_proposals where proposed_by_account in (select id from accounts where username in (${names})) or decided_by_account in (select id from accounts where username in (${names}));
+      delete from use_case_owners where account_id in (select id from accounts where username in (${names}));
+      delete from sessions where account_id in (select id from accounts where username in (${names}));
+      delete from accounts where username in (${names});`);
+  }
   const count = async (sqlText: string, params: unknown[] = []) => Number((await h.owner<{ n: string }>(sqlText, params))[0]!.n);
   const auditCount = (where = 'true') => count(`select count(*) n from audit_events where ${where}`);
-  return { config, apply, rule, newRule, resetBaseline, nextPolicyVersion, count, auditCount };
+  return { config, apply, rule, newRule, resetBaseline, removeTestAccounts, nextPolicyVersion, count, auditCount };
 }

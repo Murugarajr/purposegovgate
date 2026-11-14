@@ -88,7 +88,7 @@ describe('an outcome that cannot yet be resolved is never reported as success or
   }, 30_000);
 
   it('intake: COMMIT still in flight. outcome_unconfirmed, then ACTION_IN_PROGRESS for the same key, then it resolves to the one original request', async () => {
-    const { h, k } = await withFault({ kind: 'delayCommit', when: /idempotency_mappings/i, ms: 4000 }, 150);
+    const { h, k } = await withFault({ kind: 'delayCommit', when: /idempotency_mappings/i, ms: 8000 }, 150); // 8 s: the second post waits about 2 s, so a stall of several seconds cannot let the COMMIT land early
     const body = k.refundBody();
     const ref = await h.ref();
     const first = await h.post(body, { ref });
@@ -102,7 +102,7 @@ describe('an outcome that cannot yet be resolved is never reported as success or
     expect(during.json.error).toBe('ACTION_IN_PROGRESS');
     expect(await k.count('select count(*) n from action_requests where idempotency_key = $1', [body.idempotency_key])).toBe(0);
 
-    await sleep(2500); // the delayed COMMIT lands
+    await sleep(6500); // the delayed COMMIT lands
     const resolved = await h.post(body, { ref });
     expect(resolved.status).toBe(200);
     expect(resolved.json).toMatchObject({ status: 'AWAITING_APPROVAL', replay: true });

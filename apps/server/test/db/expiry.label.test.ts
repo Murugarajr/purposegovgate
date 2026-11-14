@@ -5,7 +5,8 @@ import { refundKit } from './refund-kit';
 
 // D6: the "expiry reached, recording pending" label is DISPLAY ONLY. It is derived from the stored expires_at and SERVER time, it sits
 // beside (never in place of) the stored status, it never claims the sweeper has recorded anything, and it never extends validity.
-const T0 = new Date('2026-11-14T10:00:00.000Z');
+// Later than every other test file's clock, so these are the newest requests and appear in the (newest 50) list. Inside the Permission window (to 2030).
+const T0 = new Date('2026-12-20T10:00:00.000Z');
 let current = new Date(T0);
 const at = (ms: number) => (current = new Date(T0.getTime() + ms));
 const HOUR = 3_600_000;

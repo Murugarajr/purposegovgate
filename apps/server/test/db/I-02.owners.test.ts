@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { startHarness, type Harness } from './harness';
 import { GOV, refundKit } from './refund-kit';
+import { govKit } from './gov-kit';
 
 // I-02 and the owner-removal rejection (task 14.2), through the real endpoint `POST /api/v1/governance/owners`.
 let h: Harness;
@@ -15,7 +16,11 @@ beforeAll(async () => {
     ('${NEW_BO}', 'second-business-owner', 'Second Business Owner (synthetic)', 'x', '{"Business Owner"}'),
     ('${NO_ROLE}', 'no-role-user', 'No Role (synthetic)', 'x', '{}') on conflict do nothing`);
 });
-afterAll(async () => h.close());
+afterAll(async () => {
+  await govKit(h, k).resetBaseline();
+  await govKit(h, k).removeTestAccounts();
+  await h.close();
+});
 afterEach(async () => {
   await k.govern(`update use_case_owners set account_id = '${GOV.acct.business}' where use_case_id = '${GOV.useCase}' and role = 'BUSINESS_OWNER';
     insert into use_case_owners (use_case_id, role, account_id) values ('${GOV.useCase}', 'DATA_OWNER', '${GOV.acct.data}') on conflict (use_case_id, role) do nothing;
