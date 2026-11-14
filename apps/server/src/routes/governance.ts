@@ -1,4 +1,5 @@
 import {
+  OwnersBodySchema,
   ResumeBodySchema,
   SuspensionRequestDecisionSchema,
   SuspensionTargetSchema,
@@ -12,6 +13,7 @@ import type { AppConfig } from '../config/env';
 import type { Db } from '../db/pool';
 import type { Clock } from '../time';
 import type { GovDeps, GovResult } from '../governance/common';
+import { reassignOwners } from '../governance/owners';
 import { decideSuspensionRequest, resume, submitSuspensionRequest, suspend, withdrawSuspensionRequest } from '../governance/suspensions';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -114,5 +116,13 @@ export function registerGovernanceRoutes(app: FastifyInstance, deps: GovernanceR
     if (!id) return;
     if (!(await precheckRoles(deps, reply, c.who, ['Administrator', 'Security Owner'], { action: 'SUSPENSION_REQUEST_REJECTED', resourceType: 'SUSPENSION_REQUEST', resourceId: id }))) return;
     return send(reply, await decideSuspensionRequest(gov, c.who, id, c.body.decision, c.body.reason));
+  });
+
+  // --- 14.2 owner reassignment (Administrator, R6.1) ---------------------------------------------------------------------------------
+  app.post(`${P}/owners`, async (req, reply) => {
+    const c = await begin(req, reply, OwnersBodySchema);
+    if (!c) return;
+    if (!(await precheckRoles(deps, reply, c.who, ['Administrator'], { action: 'OWNER_CHANGE_REJECTED', resourceType: 'USE_CASE', resourceId: c.body.use_case_id }))) return;
+    return send(reply, await reassignOwners(gov, c.who, c.body));
   });
 }

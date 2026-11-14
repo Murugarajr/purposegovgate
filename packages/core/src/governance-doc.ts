@@ -9,13 +9,21 @@ import { SeedConfigSchema, type SeedConfig } from './seed-schema';
  * so an unsupported field is rejected rather than ignored.
  */
 const S = SeedConfigSchema.shape;
+const ownerId = z.uuid().nullable();
+/** A use case may have an unassigned owner only while it is not ACTIVE (R6.2, R6.8). The owners endpoint is how such a state arises. */
+const UseCaseGov = z
+  .strictObject({ ...S.use_cases.element.shape, owners: z.strictObject({ business: ownerId, data: ownerId, security: ownerId, legal: ownerId }) })
+  .superRefine((u, ctx) => {
+    const missing = (Object.entries(u.owners) as [string, string | null][]).filter(([, v]) => v === null).map(([k]) => k);
+    if (u.status === 'ACTIVE' && missing.length) ctx.addIssue({ code: 'custom', path: ['owners'], message: `an ACTIVE use case needs every owner (unassigned: ${missing.join(', ')})` });
+  });
 export const GovernanceDocSchema = z
   .strictObject({
     schema_version: z.literal(1),
     policy_version: S.policy_version,
     vendors: S.vendors,
     models: S.models,
-    use_cases: S.use_cases,
+    use_cases: z.array(UseCaseGov),
     agents: S.agents,
     datasets: S.datasets,
     tools: S.tools,
