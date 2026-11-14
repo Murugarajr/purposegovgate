@@ -408,7 +408,8 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - **Dependencies:** 10.1
     - **Verify:** `npm run test:e2e -- s2-approval` *(planning addition)*: `demo-requester` can't approve (REQUESTER_CANNOT_APPROVE); `demo-business-owner` approves.
     - **Accept:** R23 steps 4 and 5 work in the browser.
-    - **S2 verification (run):** `e2e/s2-approval.spec.ts`, 2 tests in Chromium with separate browser contexts: the requester sees only a no-controls task, an unrelated role sees nothing, the Business Owner approves or rejects.
+    - **S2 verification (run):** `e2e/s2-approval.spec.ts`, 2 tests in Chromium
+    - **Expiry (closeout):** `expiry.test.ts`, 7 tests, with server-controlled time. Task period 24 h from creation, approval period 60 min from APPROVE, one millisecond before and exactly at expiry for both, and never extended by polling, retries, refused or failed decisions, or an agent restart. Mutating `<=` to `<` fails the boundary tests. with separate browser contexts: the requester sees only a no-controls task, an unrelated role sees nothing, the Business Owner approves or rejects.
     - _Requirements: 12.3, 12.12, 12.14, 20.3, 23.8, 23.18, 23.19; Design: §9.1, §9.2_
 
 - [x] 11. Execution Commit Point and operation receipts
@@ -445,7 +446,8 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - **Dependencies:** 11.1, 6.3
     - **Verify:** `npm run test:db -- H-03 H-04 H-10 H-02.write P-03 P-04`
     - **Accept:** H-03, H-04, H-10, the write cases of H-02, P-03 and P-04 are implemented. One added assertion *(planning addition)*: the status lookup for the same EXECUTED write returns no receipt body, which documents behavior 1 above.
-    - **S2 verification (run):** `H-03.receipts.test.ts`, 11 tests: byte-equal receipts, a Re-evaluation Record and Audit Event per retry, H-04 for revoked permission and suspended agent, lookups never returning a receipt, H-02, H-10, P-03 across two integrations, P-04, and no receipt when the recheck cannot be recorded or the engine fails.
+    - **S2 verification (run):** `H-03.receipts.test.ts`, 15 tests (11 at first, 4 added at the S2 closeout for the withheld-receipt path):
+ byte-equal receipts, a Re-evaluation Record and Audit Event per retry, H-04 for revoked permission and suspended agent, lookups never returning a receipt, H-02, H-10, P-03 across two integrations, P-04, and no receipt when the recheck cannot be recorded or the engine fails.
     - **S2 amendment (approved at S2 start):** a matching retry or `/execute` retry returns the redacted receipt only after fresh authentication and the R33.4 recheck. "No new evidence" in H-03 means no new Execution Evidence and no second effect. It does not skip the authorization check or the Audit Event that R14.5 requires.
     - _Requirements: 14.5, 14.8, 32.18, 34.2, 34.7, 34.8, 34.11, 34.14 to 34.16, 34.22; Design: §5.4, §12.3_
 
@@ -474,7 +476,7 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
 
 - [ ] 13. **Checkpoint S2: human review** (implementation and verification complete; awaiting your review)
   - Review: the full refund flow with separated accounts; the receipt-retry behavior and the lookup status-only behavior; tests C-01, C-05 to C-07, K-01, K-02, R-01, R-02, P-01, P-03, P-04, H-02 (write), H-03, H-04 and H-10 implemented.
-  - **Run results** (final `npm run ci:local`, exit 0): unit 151 (core 55, agent 50, mcp 13, server 28, web 5); server DB tests 204 across 18 files, three consecutive runs; e2e 10 (S1 6, S2 4) in Chromium against `pgg_e2e`. Every S1 test still passes.
+  - **Run results** (final `npm run ci:local`, exit 0): unit 234 (core 55, agent 73, mcp 13, server 88, web 5); server DB tests 218 across 20 files (one full run after the S2 closeout; the earlier 204-test suite was stable over three runs); e2e 10 (S1 6, S2 4) in Chromium against `pgg_e2e`. Every S1 test still passes.
   - **Not verified, carried over:** V-01 Docker Compose startup and V-02 remote GitHub Actions stay **NOT RUN**. See [Verification exceptions](#verification-exceptions-at-the-s1-checkpoint).
   - **S2 limitations:** invalidation sources, the expiry sweeper and governance endpoints are S3 and were simulated by test helpers; pending refunds are agent-memory only; approval validity and task expiry are fixed defaults.
   - Stop for your approval before S3.
