@@ -6,6 +6,8 @@ import { AuditWriteError } from '../audit/audit';
 import { EXPORT_ROLES, exportEvidence } from '../export/evidence';
 import { bestEffortAudit } from '../audit/audit';
 import { requesterHandle } from '../security/handle';
+import { expiryOf } from '../governance/read';
+import { serverNow } from '../time';
 import { registerGovernanceRoutes } from './governance';
 import type { Clock } from '../time';
 import {
@@ -271,10 +273,18 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
       requester_name: string | null;
       decision: string | null;
       resource_name: string | null;
+      previous_status: string | null;
+      task_status: string | null;
+      task_expires: Date | null;
+      appr_status: string | null;
+      appr_expires: Date | null;
     }>`
       select r.id, r.status, r.primary_reason_code, r.action_type, r.created_at, a.display_name as requester_name, d.decision,
-             coalesce(ds.name, t.name) as resource_name
+             coalesce(ds.name, t.name) as resource_name, r.previous_status,
+             tk.status as task_status, tk.expires_at as task_expires, ap.status as appr_status, ap.expires_at as appr_expires
       from action_requests r
+        left join approval_tasks tk on tk.request_id = r.id
+        left join approvals ap on ap.request_id = r.id
         left join decisions d on d.request_id = r.id and d.kind = 'INITIAL'
         left join accounts a on a.id = r.requester_account_id
         left join datasets ds on ds.id = r.resource_id
@@ -282,10 +292,13 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
       where ${all} or r.requester_account_id = ${s.account.id}
       order by r.created_at desc limit 50
     `.execute(db);
+    const now = await serverNow(db, deps.clock);
     return reply.code(200).send({
       requests: r.rows.map((x) => ({
         id: x.id,
         status: x.status,
+        // Display only: derived from the stored expiry time and server time. The stored status above is what is recorded.
+        expiry: expiryOf(x, now),
         decision: x.decision,
         primaryReasonCode: x.primary_reason_code,
         actionType: x.action_type,
@@ -311,10 +324,18 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
       decision: string | null;
       policy_version: string | null;
       resource_name: string | null;
+      previous_status: string | null;
+      task_status: string | null;
+      task_expires: Date | null;
+      appr_status: string | null;
+      appr_expires: Date | null;
     }>`
       select r.id, r.status, r.primary_reason_code, r.action_type, r.created_at, r.requester_account_id, a.display_name as requester_name,
-             d.decision, d.policy_version, coalesce(ds.name, t.name) as resource_name
+             d.decision, d.policy_version, coalesce(ds.name, t.name) as resource_name, r.previous_status,
+             tk.status as task_status, tk.expires_at as task_expires, ap.status as appr_status, ap.expires_at as appr_expires
       from action_requests r
+        left join approval_tasks tk on tk.request_id = r.id
+        left join approvals ap on ap.request_id = r.id
         left join decisions d on d.request_id = r.id and d.kind = 'INITIAL'
         left join accounts a on a.id = r.requester_account_id
         left join datasets ds on ds.id = r.resource_id
@@ -347,6 +368,7 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
       request: {
         id: row.id,
         status: row.status,
+        expiry: expiryOf(row, await serverNow(db, deps.clock)), // display only, see /requests
         decision: row.decision,
         primaryReasonCode: row.primary_reason_code,
         actionType: row.action_type,

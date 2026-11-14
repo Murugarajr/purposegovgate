@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ApiError, api, setCsrfToken, type QueueTask, type RequestSummary, type SessionBody, type Timeline, type Turn } from './api';
+import { Governance } from './Governance';
 import { decisionLabel, decisionTone, errorText, eventText, formatTime } from './text';
 
 function useHash(): string {
@@ -12,6 +13,18 @@ function useHash(): string {
   return hash;
 }
 
+const OPEN_STATUSES = ['AWAITING_APPROVAL', 'AUTHORIZED', 'BLOCKED_PENDING_REVIEW'];
+const GOVERNANCE_ROLES = ['Administrator', 'Reviewer', 'Security Owner', 'Business Owner', 'Data Owner', 'Legal Owner'];
+/** Display-only (D6): the server derived it from the stored expiry time and ITS clock. It sits beside the recorded status and never replaces it. */
+function ExpiryNote({ expiry, status }: { expiry?: { kind: string; reached: boolean } | null; status: string }) {
+  if (!expiry?.reached || !OPEN_STATUSES.includes(status)) return null;
+  return (
+    <>
+      <span className="note">Expiry time reached; recording pending</span>
+      <span className="recorded">Recorded status: {status}</span>
+    </>
+  );
+}
 const errorMessage = (e: unknown) => (e instanceof ApiError ? errorText(e.code, e.status) : errorText('', -1));
 
 function Badge({ decision, status }: { decision: string | null; status: string }) {
@@ -271,7 +284,7 @@ function Requests() {
                 <td>{formatTime(r.createdAt)}</td>
                 <td>{r.requester ?? 'unknown'}</td>
                 <td>{r.resourceName ?? r.actionType}</td>
-                <td><Badge decision={r.decision} status={r.status} /></td>
+                <td><Badge decision={r.decision} status={r.status} /><ExpiryNote expiry={r.expiry} status={r.status} /></td>
                 <td>{r.primaryReasonCode ? <code>{r.primaryReasonCode}</code> : <span className="muted">none</span>}</td>
                 <td><a href={`#/requests/${r.id}`}>Timeline</a></td>
               </tr>
@@ -320,6 +333,7 @@ function TimelineView({ id, canExport }: { id: string; canExport: boolean }) {
         <>
           <p>
             <Badge decision={data.request.decision} status={data.request.status} />{' '}
+            <ExpiryNote expiry={data.request.expiry} status={data.request.status} />
             {data.request.primaryReasonCode && <code>{data.request.primaryReasonCode}</code>}
           </p>
           <dl className="facts">
@@ -395,6 +409,7 @@ export function App() {
           <a href="#/" aria-current={route === '/' ? 'page' : undefined}>Demo console</a>
           <a href="#/approvals" aria-current={route === '/approvals' ? 'page' : undefined}>Approvals</a>
           <a href="#/requests" aria-current={route.startsWith('/requests') ? 'page' : undefined}>Requests</a>
+          {session.account.roles.some((r) => GOVERNANCE_ROLES.includes(r)) && <a href="#/governance" aria-current={route === '/governance' ? 'page' : undefined}>Governance</a>}
         </nav>
         <span className="who-am-i">{session.account.displayName}</span>
         <button type="button" className="secondary" onClick={() => void logout()}>Sign out</button>
@@ -404,6 +419,8 @@ export function App() {
           <TimelineView id={timelineId} canExport={session.account.roles.some((r) => r === 'Auditor' || r === 'Administrator')} />
         ) : route === '/requests' ? (
           <Requests />
+        ) : route === '/governance' ? (
+          <Governance roles={session.account.roles} />
         ) : route === '/approvals' ? (
           <ApprovalQueue />
         ) : (

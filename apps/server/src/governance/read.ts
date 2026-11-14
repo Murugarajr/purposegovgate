@@ -127,3 +127,27 @@ export async function readGovernanceState(db: Db, who: Actor, clock?: Clock): Pr
     };
   });
 }
+
+export interface ExpiryLabel {
+  /** Which period applies to the stored status. */
+  kind: 'TASK' | 'APPROVAL';
+  expiresAt: string;
+  /** True once server time has reached `expiresAt`. DISPLAY ONLY: it is never an authorization input, never extends validity, and never says the sweeper has recorded anything. */
+  reached: boolean;
+}
+export interface ExpiryColumns {
+  status: string;
+  previous_status: string | null;
+  task_status: string | null;
+  task_expires: Date | string | null;
+  appr_status: string | null;
+  appr_expires: Date | string | null;
+}
+/** The period a still-open request is waiting on (D6). The stored status is shown separately by the caller and is not changed here. */
+export function expiryOf(r: ExpiryColumns, now: Date): ExpiryLabel | null {
+  const base = r.status === 'BLOCKED_PENDING_REVIEW' ? r.previous_status : r.status;
+  const mk = (kind: 'TASK' | 'APPROVAL', at: Date | string): ExpiryLabel => ({ kind, expiresAt: new Date(at).toISOString(), reached: new Date(at).getTime() <= now.getTime() });
+  if (base === 'AWAITING_APPROVAL' && r.task_status === 'PENDING' && r.task_expires) return mk('TASK', r.task_expires);
+  if (base === 'AUTHORIZED' && r.appr_status === 'APPROVED' && r.appr_expires) return mk('APPROVAL', r.appr_expires);
+  return null;
+}

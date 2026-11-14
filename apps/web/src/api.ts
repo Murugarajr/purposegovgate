@@ -42,9 +42,16 @@ export interface QueueTask {
   canDecide: boolean;
   reason: 'REQUESTER_CANNOT_APPROVE' | 'NO_ELIGIBLE_APPROVER' | null;
 }
+/** Display-only: derived by the server from the stored expiry time and SERVER time. Never an authorization input. */
+export interface ExpiryLabel {
+  kind: 'TASK' | 'APPROVAL';
+  expiresAt: string;
+  reached: boolean;
+}
 export interface RequestSummary {
   id: string;
   status: string;
+  expiry?: ExpiryLabel | null;
   decision: string | null;
   primaryReasonCode: string | null;
   actionType: string;
@@ -73,7 +80,7 @@ export interface Timeline {
 }
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string) {
+  constructor(readonly status: number, readonly code: string, readonly body: Record<string, unknown> | null = null) {
     super(`${status} ${code}`);
     this.name = 'ApiError';
   }
@@ -101,11 +108,34 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown):
   } catch {
     /* non-JSON body */
   }
-  if (!res.ok) throw new ApiError(res.status, (json as { error?: string } | null)?.error ?? 'request_failed');
+  if (!res.ok) throw new ApiError(res.status, (json as { error?: string } | null)?.error ?? 'request_failed', json as Record<string, unknown> | null);
   return json as T;
 }
 
+export interface GovernanceState {
+  serverTime: string;
+  configVersion: number;
+  useCases: { id: string; name: string; status: string; riskTier: string; version: number; owners: Record<string, { id: string; name: string } | null> }[];
+  agents: { id: string; name: string; status: string; useCaseId: string }[];
+  suspensions: { id: string; targetType: string; agentId: string | null; useCaseId: string | null; operation: string | null; reason: string; suspendedBy: string; suspendedAt: string; resumedAt: string | null; open: boolean }[];
+  suspensionRequests: { id: string; targetType: string; agentId: string | null; useCaseId: string; operation: string | null; reason: string; requestedBy: string; requestedAt: string; status: string; mine: boolean }[];
+  permissions: { id: string; agentId: string; agent: string; resource: string; operation: string; purpose: string; validUntil: string; status: string }[];
+  proposals: { id: string; useCaseId: string; useCase: string; fromTier: string; toTier: string; reason: string; baseRevision: number; digest: string; proposedBy: string; expiresAt: string; status: string; mine: boolean }[];
+  blocked: { requestId: string; agent: string; resource: string | null; useCaseId: string; previousStatus: string | null; createdAt: string; causes: { causeId: string; kind: string; entityId: string; configVersion: number | null; reasons: string[] }[]; expiresAt: string | null; expiryReached: boolean }[];
+  accounts: { id: string; name: string; roles: string[] }[];
+}
+export interface PlanSummary {
+  base_config_version: number;
+  authoritative: false;
+  changes: { section: string; key: string; op: string; fields: string[] }[];
+  problems: { code: string; section?: string; key?: string; message: string }[];
+  downgrade_proposal_only: boolean;
+}
 export const api = {
+  govState: () => request<GovernanceState>('GET', '/governance/state'),
+  govConfig: () => request<{ config_version: number; document: unknown }>('GET', '/governance/config'),
+  govPost: <T = Record<string, unknown>>(path: string, body: unknown) => request<T>('POST', `/governance/${path}`, body),
+  govDiff: (document: unknown) => request<PlanSummary>('POST', '/governance/config/diff', { document }),
   session: () => request<SessionBody>('GET', '/session'),
   login: (username: string, password: string) => request<SessionBody>('POST', '/login', { username, password }),
   logout: () => request<{ ok: boolean }>('POST', '/logout', {}),
