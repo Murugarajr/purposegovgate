@@ -474,12 +474,18 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - **S2 verification (run):** `export.contract.test.ts`, 7 tests, and the browser export in `s2-refund`. Role check, redaction, required fields, label, no key, explicit unknown outcomes, an audit event per export, no bundle when the audit write fails, never written to a public path.
     - _Requirements: 19.1 to 19.7, 23.16, 25.1; Design: §5.2, §9.2, §13 notes items 2 and 3_
 
-- [ ] 13. **Checkpoint S2: human review** (implementation and verification complete; awaiting your review)
+- [x] 13. **Checkpoint S2: human review** (accepted with documented limitations and verification exceptions)
   - Review: the full refund flow with separated accounts; the receipt-retry behavior and the lookup status-only behavior; tests C-01, C-05 to C-07, K-01, K-02, R-01, R-02, P-01, P-03, P-04, H-02 (write), H-03, H-04 and H-10 implemented.
-  - **Run results** (final `npm run ci:local`, exit 0): unit 260 (core 55, agent 81, mcp 13, server 106, web 5); server DB tests 224 across 21 files (second consecutive run recorded in the final report; the earlier 204-test suite was stable over three runs); e2e 11 (S1 6, S2 5) in Chromium against `pgg_e2e`. Every S1 test still passes.
-  - **Not verified, carried over:** V-01 Docker Compose startup and V-02 remote GitHub Actions stay **NOT RUN**. See [Verification exceptions](#verification-exceptions-at-the-s1-checkpoint).
-  - **S2 limitations:** invalidation sources, the expiry sweeper and governance endpoints are S3 and were simulated by test helpers; pending refunds are agent-memory only; approval validity and task expiry are fixed defaults.
-  - Stop for your approval before S3.
+  - **Run results** (final `npm run ci:local`, exit 0, log `.local/logs/ci-s2-final.txt`): unit 260 (core 55, agent 81, mcp 13, server 106, web 5); server DB tests **224 passed in 21 files**; e2e 11 (S1 6, S2 5) in Chromium against `pgg_e2e`. Every S1 test still passes. The earlier 204-test DB suite had been stable over three runs.
+  - **`operator.seed.test.ts` timeouts (recorded as observed).** After that CI run, a separate `npm run test:db` (retained log `.local/logs/db-final-2.txt`) ended with 223 passed and 1 failed: "stores no plaintext password or key in any table" timed out at its 30000 ms limit. A rerun of that file alone (output not retained as a file) timed out the same way. The load average was 120 to 210 at the time. After a 90 second wait with the load average at about 30, that file passed (9 of 9, output not retained as a file), and the next full `npm run test:db` (retained log `.local/logs/db-final-3.txt`) passed 224 of 224 in 21 files. **Load is correlated with the timeouts but is not established as the cause.** The test is slow by construction (about 300 separate connections, one per table and secret pair) and it was not changed, and its timeout was not raised. A narrow improvement is proposed in the S3 preflight.
+  - **Accepted at this checkpoint:**
+    - An explicit "New refund ..." is required whenever the agent holds no matching pending operation (it cannot tell a first request from one whose memory it lost). Retry-like and check wording never create anything.
+    - An approved but not yet executed refund whose agent memory is lost cannot be executed through the agent in this MVP. Its approval lapses on its own. This is documented, not hidden.
+    - Configured expiry periods (`PGG_APPROVAL_VALIDITY_MINUTES`, default 60, from APPROVE; `PGG_APPROVAL_TASK_EXPIRY_HOURS`, default 24, from creation), stored at creation and never rewritten.
+    - The 10-year defensive upper bound on those two values (a choice made during implementation, not from the requirements).
+  - **Not verified, carried over:** V-01 Docker Compose startup and V-02 remote GitHub Actions stay **NOT RUN / unverified**. The user pushed the commits manually, which does not verify the workflow. See [Verification exceptions](#verification-exceptions-at-the-s1-checkpoint).
+  - **S2 limitations:** invalidation sources, the expiry sweeper and governance endpoints are S3 and were simulated by test helpers; until the sweeper exists, an untouched expired task keeps its stored status in the Requests list; pending refunds are agent-memory only.
+  - S2 is accepted. S3 starts only after its preflight is approved.
 ---
 
 ### S3: Governance changes, races and invalidation

@@ -4,7 +4,7 @@
 
 An AI agent never touches data directly. Every action goes through a gateway that checks it against registered purposes, permissions and policy, records the decision in an append-only audit trail, and only then lets it run.
 
-> **Status: slice S2 (refund approval, atomic local effect and receipts), awaiting review.** S1 (allowed read, denied read, idempotent intake, audit timeline) was accepted with the documented limits below. Hosted drafting, governance changes, monitoring, MCP and reset are later slices. See `.kiro/specs/purposegovgate-mvp/tasks.md`.
+> **Status: slice S2 (refund approval, atomic local effect and receipts) is accepted with the documented limits below.** S1 (allowed read, denied read, idempotent intake, audit timeline) was accepted earlier with the same kind of limits. S3 (governance changes, races and invalidation) has not started. Hosted drafting, governance changes, monitoring, MCP and reset are later slices. See `.kiro/specs/purposegovgate-mvp/tasks.md`.
 
 All data is synthetic. Nothing here calls a hosted AI model, a cloud service or a paid resource. License: not chosen yet.
 
