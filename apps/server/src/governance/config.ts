@@ -7,7 +7,7 @@ import type { Trx } from '../db/tx';
 import { serverNow } from '../time';
 import { permissionV, planConfig, ruleV, USE_CASE_VERSIONED, type ConfigPlan, type EntityChange } from './config-plan';
 import { GovernanceError, hasRole, runGovernance, type GovDeps, type GovResult } from './common';
-import { exportGovernanceDoc, latestConfigVersion, recordConfigVersion } from './config-state';
+import { exportGovernanceDoc, latestConfigVersion, recordConfigVersion, reservedRuleProblems } from './config-state';
 import { applyAgentLifecycle, type Lifecycle } from './lifecycle';
 import { changeOwnersTx } from './owners';
 import { applyPolicyChanges, type PolicyChange } from './policy-changes';
@@ -29,6 +29,8 @@ export interface ConfigPreview {
   changes: { section: string; key: string; op: string; fields: string[] }[];
   problems: { code: string; section?: string; key?: string; message: string }[];
   downgrade_proposal_only: boolean;
+  /** Use cases whose Risk Tier this document changes, so the editor can show the tier guidance and consequences (R7.3) before anything is saved. */
+  tier_changes: { use_case_id: string; from: string; to: string }[];
 }
 export const summarizePlan = (plan: ConfigPlan) => plan.changes.map((c) => ({ section: c.section, key: c.key, op: c.op, fields: c.fields }));
 
@@ -36,8 +38,10 @@ export async function previewConfig(db: Db, raw: unknown): Promise<{ status: num
   const parsed = parseGovernanceDocument(raw);
   if (!parsed.ok) return { status: 422, body: { error: 'CONFIG_INVALID', issues: parsed.issues } };
   const plan = planConfig(await exportGovernanceDoc(db), parsed.doc);
+  plan.problems.push(...(await reservedRuleProblems(db, plan.changes.filter((c) => c.section === 'policy_rules' && c.op === 'ADD').map((c) => c.key))));
   const body: ConfigPreview = {
     base_config_version: await latestConfigVersion(db), authoritative: false, changes: summarizePlan(plan), problems: plan.problems, downgrade_proposal_only: plan.proposalOnly,
+    tier_changes: plan.changes.filter((c) => c.section === 'use_cases' && c.op === 'CHANGE' && c.fields.includes('risk_tier')).map((c) => ({ use_case_id: c.key, from: c.old.risk_tier, to: c.new.risk_tier })),
   };
   return { status: 200, body: body as unknown as Record<string, unknown> };
 }
@@ -123,6 +127,8 @@ export function applyConfig(deps: GovDeps, actor: Actor, body: ConfigApplyBody):
     // The authoritative diff: computed now, under exclusive L1, from the state no other mutation can change.
     const current = await exportGovernanceDoc(trx);
     const plan = planConfig(current, desired);
+    // Reserved rule IDs are read from durable history, never from the current rules, and BEFORE any write, so a reuse rejects the whole document.
+    plan.problems.push(...(await reservedRuleProblems(trx, plan.changes.filter((c) => c.section === 'policy_rules' && c.op === 'ADD').map((c) => c.key))));
     if (plan.problems.length) {
       const stale = plan.problems.some((p) => p.code.startsWith('STALE_') || p.code === 'MIXED_DOWNGRADE_SUBMISSION' || p.code === 'NO_CHANGE');
       throw new GovernanceError(stale ? 409 : 422, 'CONFIG_REJECTED', { problems: plan.problems, explanation: 'Nothing was applied. No part of the document took effect.' },

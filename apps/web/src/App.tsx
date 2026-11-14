@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ApiError, api, setCsrfToken, type QueueTask, type RequestSummary, type SessionBody, type Timeline, type Turn } from './api';
 import { Governance } from './Governance';
+import { TierBadge, TierLegend } from './Tier';
 import { decisionLabel, decisionTone, errorText, eventText, formatTime } from './text';
 
 function useHash(): string {
@@ -182,7 +183,7 @@ function TaskCard({ task, onDone }: { task: QueueTask; onDone: () => void }) {
         <dt>Requester</dt><dd>{task.requester}</dd>
         <dt>Requested</dt><dd>{formatTime(task.requestedAt)}</dd>
         <dt>Expires</dt><dd>{formatTime(task.expiresAt)}</dd>
-        <dt>Risk tier</dt><dd>{task.riskTier}</dd>
+        <dt>Risk tier</dt><dd><TierBadge tier={task.riskTier} /></dd>
         <dt>Required approver</dt><dd>{task.requiredRole}</dd>
         <dt>Policy version</dt><dd>{task.policyVersion ?? 'none'}</dd>
         <dt>Request digest</dt><dd><code>{task.requestDigest.slice(0, 16)}…</code></dd>
@@ -238,6 +239,7 @@ function ApprovalQueue() {
     <section aria-labelledby="aq-h">
       <h1 id="aq-h">Approval queue</h1>
       <p className="muted">Tasks you can decide, and your own requests waiting for someone else. Parameters you may not see are not displayed.</p>
+      <TierLegend />
       <button type="button" className="secondary" onClick={() => void load()}>Refresh</button>
       {done && <p role="status" className="ok">Decision recorded.</p>}
       {error && <p role="alert" className="error">{error}</p>}

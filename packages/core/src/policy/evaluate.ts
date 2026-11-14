@@ -9,7 +9,7 @@ import type {
   RuleScope,
 } from './types';
 
-const HIGH_IMPACT_OPERATIONS = new Set(['FINANCIAL', 'DEPLOYMENT', 'DESTRUCTIVE']);
+export const HIGH_IMPACT_OPERATIONS = new Set(['FINANCIAL', 'DEPLOYMENT', 'DESTRUCTIVE']);
 
 /** Decision from a set of Findings (R11.3): context problems, then any deny, then approval, then allow. */
 export function decisionFor(findings: readonly Finding[]): Decision {

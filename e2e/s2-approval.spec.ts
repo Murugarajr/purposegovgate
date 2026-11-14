@@ -35,6 +35,8 @@ test.describe('s2-approval: requester and approver are separate people', () => {
     await expect(task.getByRole('table', { name: 'Request parameters' })).toContainText('725');
     await expect(task.getByRole('table', { name: 'Request parameters' })).toContainText('GBP');
     await expect(task).toContainText('Request digest');
+    await expect(task).toContainText('HIGH (internal governance classification)'); // R7.8: a tier is never shown bare
+    await expect(owner.getByText('Risk tiers are internal governance classifications under configured Policy')).toBeVisible();
     await task.getByRole('button', { name: 'Approve' }).click();
     await expect(owner.getByRole('status').filter({ hasText: 'Decision recorded' })).toBeVisible();
     await expect(group.getByRole('listitem').filter({ hasText: 'TCK-1043' })).toHaveCount(0);

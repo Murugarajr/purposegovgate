@@ -123,6 +123,7 @@ export interface GovernanceState {
   proposals: { id: string; useCaseId: string; useCase: string; fromTier: string; toTier: string; reason: string; baseRevision: number; digest: string; proposedBy: string; expiresAt: string; status: string; mine: boolean }[];
   blocked: { requestId: string; agent: string; resource: string | null; useCaseId: string; previousStatus: string | null; createdAt: string; causes: { causeId: string; kind: string; entityId: string; configVersion: number | null; reasons: string[] }[]; expiresAt: string | null; expiryReached: boolean }[];
   accounts: { id: string; name: string; roles: string[] }[];
+  tierGuidance: { useCaseId: string; actions: { tool: string; operation: string; riskLevel: string; reasons: string[] }[] }[];
 }
 export interface PlanSummary {
   base_config_version: number;
@@ -130,6 +131,7 @@ export interface PlanSummary {
   changes: { section: string; key: string; op: string; fields: string[] }[];
   problems: { code: string; section?: string; key?: string; message: string }[];
   downgrade_proposal_only: boolean;
+  tier_changes: { use_case_id: string; from: string; to: string }[];
 }
 export const api = {
   govState: () => request<GovernanceState>('GET', '/governance/state'),

@@ -39,7 +39,7 @@ export function govKit(h: Harness, k: ReturnType<typeof refundKit>) {
         where not exists (select 1 from policy_rules where rule_id = '${RULE_ID}');
       delete from policy_versions where version <> '1.0.0';
       update permissions set status = 'ACTIVE' where id in ('${PERM_REFUND}', '${PERM_TICKETS}');
-      update tools set status = 'ACTIVE' where id = '${IDS.refundTool}';
+      update tools set status = 'ACTIVE' where id in ('${IDS.refundTool}', '${IDS.draftTool}');
       update agents set status = 'ACTIVE' where id = '${IDS.agent}';
       update vendors set status = 'ACTIVE'; update models set status = 'ACTIVE'; update datasets set status = 'ACTIVE';
       update use_cases set status = 'ACTIVE', risk_tier = 'HIGH' where id = '${GOV.useCase}';

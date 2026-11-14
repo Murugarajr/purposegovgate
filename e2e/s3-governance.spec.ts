@@ -87,4 +87,70 @@ test.describe('s3-governance', () => {
     await expect(admin.getByRole('alert').filter({ hasText: /Nothing was applied|matches the current configuration|Nothing changed/ })).toBeVisible();
     await admin.context().close();
   });
+
+  test('R7.2, R7.3: choosing a risk tier shows the guidelines, the consequences, the actions needing approval and what the tier does not do, BEFORE anything is saved', async ({ browser }) => {
+    const admin = await personAs(browser, 'demo-admin');
+    await admin.getByRole('link', { name: 'Governance' }).click();
+    const section = admin.getByRole('region', { name: 'Risk tier', exact: true });
+    await expect(section).toContainText('Risk tiers are internal governance classifications under configured Policy. They are not legal, regulatory or compliance determinations.');
+    const tier = section.getByRole('combobox', { name: 'Risk tier' });
+    const save = section.getByRole('button', { name: 'Save tier' });
+    await expect(save).toBeDisabled(); // the current tier is chosen: nothing to save
+
+    await tier.selectOption('MEDIUM');
+    const panel = section.getByRole('region', { name: 'Guidance for the MEDIUM risk tier' });
+    await expect(panel).toBeVisible();
+    // R7.2, in the requirement's own words, for all four tiers, with the chosen one marked.
+    await expect(panel).toContainText('LOW for internal drafting, research, or non-sensitive summarization');
+    await expect(panel).toContainText('MEDIUM for internal operational workflows using limited sensitive data');
+    await expect(panel).toContainText('HIGH for customer communication, financial decision support, hiring-related processing, or production-affecting actions');
+    await expect(panel).toContainText('CRITICAL for payments, legal commitments, production deployments, or irreversible destructive operations');
+    await expect(panel.getByRole('listitem').filter({ hasText: '(the tier you chose)' })).toContainText('MEDIUM');
+    // R7.3: what actually happens, which actions need approval, and what the tier does NOT do.
+    await expect(panel.getByRole('list', { name: 'What happens' })).toContainText('increments the use case');
+    const actions = panel.getByRole('list', { name: 'Actions that will require human approval' });
+    await expect(actions).toContainText('refund_request_tool');
+    await expect(actions).toContainText('its operation type is FINANCIAL');
+    await expect(actions).not.toContainText('draft_response_tool');
+    await expect(panel.getByRole('list', { name: 'Not enforced by the tier' })).toContainText('does not read the tier');
+    await expect(save).toBeEnabled();
+
+    await tier.selectOption('CRITICAL');
+    await expect(section.getByRole('region', { name: 'Guidance for the CRITICAL risk tier' })).toContainText('Reviewer other than the person who proposed it');
+    await tier.selectOption('HIGH');
+    await expect(save).toBeDisabled();
+    // Nothing was saved by looking.
+    await expect(admin.getByRole('table', { name: 'Use cases and owners' })).toContainText('HIGH');
+    await admin.context().close();
+  });
+
+  test('R7.8: every view that shows a risk tier labels it as an internal governance classification', async ({ browser }) => {
+    const admin = await personAs(browser, 'demo-admin');
+    await admin.getByRole('link', { name: 'Governance' }).click();
+    const uc = admin.getByRole('table', { name: 'Use cases and owners' });
+    await expect(uc).toContainText('HIGH (internal governance classification)');
+    await expect(admin.getByRole('region', { name: 'Accountable owners' })).toContainText('Risk tiers are internal governance classifications under configured Policy');
+    await expect(admin.getByRole('region', { name: 'Configuration' })).toContainText('Risk tiers are internal governance classifications under configured Policy');
+    await expect(admin.getByRole('region', { name: 'Risk-tier downgrade proposals' })).toContainText('Risk tiers are internal governance classifications under configured Policy');
+    await admin.getByRole('link', { name: 'Approvals' }).click();
+    await expect(admin.getByRole('heading', { name: 'Approval queue' })).toBeVisible();
+    await expect(admin.getByText('Risk tiers are internal governance classifications under configured Policy')).toBeVisible();
+    await admin.context().close();
+  });
+
+  test('the configuration preview shows the tier guidance for a tier change, before it is applied', async ({ browser }) => {
+    const admin = await personAs(browser, 'demo-admin');
+    await admin.getByRole('link', { name: 'Governance' }).click();
+    await admin.getByRole('button', { name: 'Load current document' }).click();
+    const editor = admin.getByRole('textbox', { name: 'Governance document (JSON)' });
+    await expect(editor).toHaveValue(/"risk_tier": "HIGH"/);
+    await editor.fill((await editor.inputValue()).replace('"risk_tier": "HIGH"', '"risk_tier": "MEDIUM"'));
+    await admin.getByRole('button', { name: 'Preview changes' }).click();
+    const preview = admin.getByLabel('Preview');
+    await expect(preview).toContainText('Risk tier change for Customer Support Refund Assistant');
+    await expect(preview.getByRole('region', { name: 'Guidance for the MEDIUM risk tier' })).toContainText('Actions that will require human approval');
+    await expect(admin.getByRole('table', { name: 'Use cases and owners' })).toContainText('HIGH (internal governance classification)'); // still HIGH: previewing applies nothing
+    await admin.context().close();
+  });
 });
+

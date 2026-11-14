@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, api, type GovernanceState, type PlanSummary } from './api';
+import { TierBadge, TierGuidance, TierLegend } from './Tier';
+import { TIERS, type Tier } from './tier-text';
 
 /**
  * Governance actions (task 15). Every control here only SENDS a request; the server decides, per request, from the current account and
@@ -88,8 +90,9 @@ export function Governance({ roles }: { roles: string[] }) {
       {requester && <SuspensionRequests state={state} reload={load} canDecide={securityOrAdmin} />}
       {!requester && securityOrAdmin && <SuspensionRequests state={state} reload={load} canDecide />}
       {admin && <Owners state={state} reload={load} />}
+      {admin && <Tiers state={state} reload={load} />}
       {admin && <Permissions state={state} reload={load} />}
-      {admin && <Config reload={load} />}
+      {admin && <Config reload={load} state={state} />}
       {(admin || reviewer) && <Proposals state={state} reload={load} canDecide={reviewer} />}
       {(admin || reviewer || has('Security Owner')) && <Blocked state={state} reload={load} />}
     </section>
@@ -185,11 +188,12 @@ function Owners({ state, reload }: { state: GovernanceState; reload: () => Promi
   const a = useAction(reload);
   return (
     <Section id="gov-owners" title="Accountable owners">
+      <TierLegend />
       <table aria-label="Use cases and owners">
-        <thead><tr><th scope="col">Use case</th><th scope="col">Status</th><th scope="col">Version</th>{Object.values(ROLE_LABEL).map((l) => <th key={l} scope="col">{l}</th>)}</tr></thead>
+        <thead><tr><th scope="col">Use case</th><th scope="col">Status</th><th scope="col">Risk tier</th><th scope="col">Version</th>{Object.values(ROLE_LABEL).map((l) => <th key={l} scope="col">{l}</th>)}</tr></thead>
         <tbody>
           {state.useCases.map((u) => (
-            <tr key={u.id}><td>{u.name}</td><td>{u.status}</td><td>{u.version}</td>{Object.keys(ROLE_LABEL).map((r) => <td key={r}>{u.owners[r]?.name ?? <span className="muted">unassigned</span>}</td>)}</tr>
+            <tr key={u.id}><td>{u.name}</td><td>{u.status}</td><td><TierBadge tier={u.riskTier} /></td><td>{u.version}</td>{Object.keys(ROLE_LABEL).map((r) => <td key={r}>{u.owners[r]?.name ?? <span className="muted">unassigned</span>}</td>)}</tr>
           ))}
         </tbody>
       </table>
@@ -200,6 +204,40 @@ function Owners({ state, reload }: { state: GovernanceState; reload: () => Promi
         <label>Reason<input name="reason" required maxLength={500} /></label>
         <button type="submit" disabled={a.busy}>Reassign</button>
       </form>
+      <Note msg={a.msg} />
+    </Section>
+  );
+}
+
+/**
+ * The tier-selection point (R7.2, R7.3). Choosing a tier shows the guidelines, the consequences and the actions that will require approval
+ * BEFORE the Save button does anything. Saving goes through the same configuration apply as every other change, so lowering a CRITICAL
+ * tier becomes a proposal for a different Reviewer and never takes effect here.
+ */
+function Tiers({ state, reload }: { state: GovernanceState; reload: () => Promise<void> }) {
+  const a = useAction(reload);
+  const [ucId, setUcId] = useState(state.useCases[0]?.id ?? '');
+  const uc = state.useCases.find((u) => u.id === ucId);
+  const [tier, setTier] = useState<Tier>((uc?.riskTier as Tier) ?? 'HIGH');
+  if (!uc) return null;
+  const actions = state.tierGuidance.find((g) => g.useCaseId === uc.id)?.actions ?? [];
+  return (
+    <Section id="gov-tier" title="Risk tier">
+      <TierLegend />
+      <form className="gov-form" aria-label="Choose a risk tier" onSubmit={(e) => { const f = form(e); void a.run(async () => {
+        const c = await api.govConfig();
+        const doc = c.document as { use_cases: { id: string; risk_tier: string }[] };
+        doc.use_cases.find((u) => u.id === uc.id)!.risk_tier = tier;
+        const r = await api.govPost<{ applied: boolean; risk_tier_proposal_id?: string }>('config/apply', { base_config_version: c.config_version, reason: val(f, 'reason'), document: doc });
+        if (r.applied === false) a.setMsg({ kind: 'ok', text: `The tier was NOT lowered. A proposal was created (${r.risk_tier_proposal_id}) and waits for a different Reviewer.` });
+      }, 'Risk tier saved. The use case version was incremented.'); }}>
+        <label>Use case<select name="uc" value={ucId} onChange={(e) => { setUcId(e.target.value); setTier((state.useCases.find((u) => u.id === e.target.value)?.riskTier as Tier) ?? 'HIGH'); }}>{state.useCases.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
+        <label>Risk tier<select name="tier" value={tier} onChange={(e) => setTier(e.target.value as Tier)}>{TIERS.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+        <label>Reason<input name="reason" required maxLength={500} /></label>
+        <button type="submit" disabled={a.busy || tier === uc.riskTier}>Save tier</button>
+      </form>
+      <p>Current tier of {uc.name}: <TierBadge tier={uc.riskTier} />. Chosen: <TierBadge tier={tier} />.</p>
+      <TierGuidance tier={tier} actions={actions} />
       <Note msg={a.msg} />
     </Section>
   );
@@ -232,7 +270,7 @@ function Permissions({ state, reload }: { state: GovernanceState; reload: () => 
   );
 }
 
-function Config({ reload }: { reload: () => Promise<void> }) {
+function Config({ reload, state }: { reload: () => Promise<void>; state: GovernanceState }) {
   const [text, setText] = useState('');
   const [base, setBase] = useState<number | null>(null);
   const [plan, setPlan] = useState<PlanSummary | null>(null);
@@ -254,6 +292,7 @@ function Config({ reload }: { reload: () => Promise<void> }) {
   return (
     <Section id="gov-config" title="Configuration">
       <p className="muted">Edit the governance document (no accounts, credentials or fixtures). Preview shows the difference; apply recomputes it under the governance lock and rejects a document based on an older version. Lowering a CRITICAL risk tier creates a proposal and must be submitted alone.</p>
+      <TierLegend />
       <button type="button" onClick={() => void loadCurrent()} disabled={a.busy}>Load current document</button>
       {base !== null && <span className="muted"> Based on version {base}.</span>}
       <label className="sr-only" htmlFor="gov-json">Governance document (JSON)</label>
@@ -269,6 +308,12 @@ function Config({ reload }: { reload: () => Promise<void> }) {
       </form>
       {plan && (
         <div aria-label="Preview">
+          {plan.tier_changes.map((t) => (
+            <div key={t.use_case_id}>
+              <p>Risk tier change for {useCaseName(state, t.use_case_id)}: <TierBadge tier={t.from} /> to <TierBadge tier={t.to} />. Read the guidance before applying.</p>
+              <TierGuidance tier={t.to as Tier} actions={state.tierGuidance.find((g) => g.useCaseId === t.use_case_id)?.actions ?? []} />
+            </div>
+          ))}
           {plan.problems.length > 0 && <ul className="problems error" role="alert">{plan.problems.map((p, i) => <li key={i}><code>{p.code}</code> {p.message}</li>)}</ul>}
           <table aria-label="Changes">
             <thead><tr><th scope="col">Section</th><th scope="col">Entry</th><th scope="col">Change</th><th scope="col">Fields</th></tr></thead>
@@ -288,14 +333,15 @@ function Proposals({ state, reload, canDecide }: { state: GovernanceState; reloa
   const a = useAction(reload);
   return (
     <Section id="gov-prop" title="Risk-tier downgrade proposals">
-      <p className="muted">Risk tiers are internal governance classifications. A downgrade from CRITICAL needs a Reviewer other than the proposer. You approve exactly the digest shown here.</p>
+      <TierLegend />
+      <p className="muted">A downgrade from CRITICAL needs a Reviewer other than the proposer. You approve exactly the digest shown here.</p>
       <table aria-label="Risk-tier proposals">
         <thead><tr><th scope="col">Use case</th><th scope="col">Change</th><th scope="col">Reason</th><th scope="col">Proposed by</th><th scope="col">Digest</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
         <tbody>
           {state.proposals.length === 0 && <tr><td colSpan={7} className="muted">None.</td></tr>}
           {state.proposals.map((p) => (
             <tr key={p.id}>
-              <td>{p.useCase}</td><td>{p.fromTier} to {p.toTier}</td><td>{p.reason}</td><td>{p.proposedBy}</td><td><code title={p.digest}>{p.digest.slice(0, 12)}…</code></td><td>{p.status}</td>
+              <td>{p.useCase}</td><td><TierBadge tier={p.fromTier} /> to <TierBadge tier={p.toTier} /></td><td>{p.reason}</td><td>{p.proposedBy}</td><td><code title={p.digest}>{p.digest.slice(0, 12)}…</code></td><td>{p.status}</td>
               <td>
                 {p.status === 'PENDING' && canDecide && (p.mine
                   ? <span className="muted">You proposed this, so you cannot decide it.</span>

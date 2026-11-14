@@ -72,3 +72,41 @@ export async function recordConfigVersion(trx: Trx, who: Actor): Promise<number>
   return version;
 }
 
+
+/**
+ * Rule IDs that may never be used again (decision from review round 1). A rule ID is reserved once it has existed, so a historical
+ * `(ruleId, revision)` reference keeps exactly one meaning forever. This is NOT derived from the current rules. It is read from durable,
+ * append-only history that survives restarts and later configuration versions, in any of three forms:
+ *  - the `CONFIG_ENTITY_REMOVED` audit event the removal wrote in the same transaction (audit events are never deleted, R16.8);
+ *  - any Decision or Approval whose Applicable Rule Set names the ID (they hold it as JSON, with no foreign key);
+ *  - any stored applicability finding that names the ID.
+ * The third and second forms also cover a rule that was deleted by some other route and left no removal event. No new table is needed.
+ */
+export async function findReservedRuleIds(q: Q, ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!ids.length) return out;
+  const t = q as Trx;
+  const removed = await sql<{ id: string }>`select distinct resource_id as id from audit_events where action = 'CONFIG_ENTITY_REMOVED' and resource_type = 'POLICY_RULES' and resource_id = any(${ids}::text[])`.execute(t);
+  for (const r of removed.rows) out.set(r.id, 'it was removed by an earlier configuration change');
+  for (const id of ids) {
+    if (out.has(id)) continue;
+    const ref = await sql<{ n: number }>`
+      select 1 as n where
+        exists (select 1 from decisions d where d.applicable_rule_set @> jsonb_build_array(jsonb_build_object('ruleId', ${id}::text)))
+        or exists (select 1 from approvals a where a.applicable_rule_set @> jsonb_build_array(jsonb_build_object('ruleId', ${id}::text)))
+        or exists (select 1 from decisions d where d.kind = 'REEVAL_APPLICABILITY' and d.findings @> jsonb_build_array(jsonb_build_object('kind', 'RULE', 'entity_id', ${id}::text)))`.execute(t);
+    if (ref.rows.length) out.set(id, 'earlier Decisions or Approvals name it');
+  }
+  return out;
+}
+
+/** Plan problems for every ADD of a policy rule whose ID is reserved. Used by the preview and, under exclusive L1, by apply. */
+export async function reservedRuleProblems(q: Q, adds: string[]): Promise<{ code: string; section: string; key: string; message: string }[]> {
+  const reserved = await findReservedRuleIds(q, adds);
+  return [...reserved].map(([key, why]) => ({
+    code: 'RULE_ID_RETIRED',
+    section: 'policy_rules',
+    key,
+    message: `Rule ID ${key} can never be used again (${why}), so that an earlier (rule, revision) reference keeps one meaning. Use a new ID. An existing rule can still be edited: its revision only goes up.`,
+  }));
+}

@@ -1,3 +1,4 @@
+import { actionsNeedingApproval, type ApprovalAction } from '@pgg/core';
 import { sql } from 'kysely';
 import type { Actor } from '../approvals/approvals';
 import type { Db } from '../db/pool';
@@ -34,6 +35,8 @@ export interface GovernanceState {
   proposals: { id: string; useCaseId: string; useCase: string; fromTier: string; toTier: string; reason: string; baseRevision: number; digest: string; proposedBy: string; expiresAt: string; status: string; mine: boolean }[];
   blocked: { requestId: string; agent: string; resource: string | null; useCaseId: string; previousStatus: string | null; createdAt: string; causes: { causeId: string; kind: string; entityId: string; configVersion: number | null; reasons: string[] }[]; expiresAt: string | null; expiryReached: boolean }[];
   accounts: { id: string; name: string; roles: string[] }[];
+  /** R7.3: the actions of each use case that will require human approval today, from the facts the policy engine uses. The tier is not one of them. Administrators only. */
+  tierGuidance: { useCaseId: string; actions: ApprovalAction[] }[];
 }
 
 /**
@@ -97,6 +100,22 @@ export async function readGovernanceState(db: Db, who: Actor, clock?: Clock): Pr
       return out;
     };
 
+    const tierGuidance = admin
+      ? await (async () => {
+          const tools = (await sql<{ id: string; name: string; operation: string; risk_level: string; use_case_id: string }>`
+            select t.id, t.name, t.operation, t.risk_level, a.use_case_id from tools t join use_case_assets a on a.asset_type = 'TOOL' and a.asset_id = t.id where t.status = 'ACTIVE'`.execute(q)).rows;
+          const rules = (await sql<{ rule_id: string; scope_use_case: string; scope_resource: string; scope_operation: string; enforcement: { effect?: string } }>`
+            select rule_id, scope_use_case, scope_resource, scope_operation, enforcement from policy_rules`.execute(q)).rows;
+          return ucRows.map((u) => ({
+            useCaseId: u.id,
+            actions: actionsNeedingApproval(
+              tools.filter((t) => t.use_case_id === u.id).map((t) => ({ id: t.id, name: t.name, operation: t.operation, riskLevel: t.risk_level })),
+              rules.map((r) => ({ ruleId: r.rule_id, scopeUseCase: r.scope_use_case, scopeResource: r.scope_resource, scopeOperation: r.scope_operation, effect: r.enforcement?.effect ?? '' })),
+              u.id,
+            ),
+          }));
+        })()
+      : [];
     return {
       serverTime: now.toISOString(),
       configVersion: await latestConfigVersion(q),
@@ -131,6 +150,7 @@ export async function readGovernanceState(db: Db, who: Actor, clock?: Clock): Pr
         };
       }),
       // The Administrator's owner-reassignment form needs the people who hold an owner role. Names and roles only.
+      tierGuidance,
       accounts: admin ? [...names.values()].filter((a) => a.roles.some((r) => /Owner$/.test(r))).slice(0, 100).map((a) => ({ id: a.id, name: a.display_name, roles: a.roles })) : [],
     };
   });

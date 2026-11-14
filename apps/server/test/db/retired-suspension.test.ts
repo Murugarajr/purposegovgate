@@ -21,7 +21,8 @@ afterAll(async () => {
 afterEach(async () => g.resetBaseline());
 
 const agentStatus = async () => (await h.owner<{ status: string }>('select status from agents where id = $1', [IDS.agent]))[0]!.status;
-const rows = () => h.owner<{ suspension_id: string; resumed_at: Date | null; reason: string }>('select suspension_id, resumed_at, reason from suspensions where agent_id = $1 order by suspended_at', [IDS.agent]);
+let mine = '';
+const rows = () => h.owner<{ suspension_id: string; resumed_at: Date | null; reason: string }>('select suspension_id, resumed_at, reason from suspensions where agent_id = $1 and suspension_id = $2', [IDS.agent, mine]);
 
 describe('retired while suspended', () => {
   it('keeps the suspension as history, cannot be undone by Resume, restores nothing, and is not offered as resumable', async () => {
@@ -30,6 +31,7 @@ describe('retired while suspended', () => {
     expect((await k.gov('demo-admin', 'suspensions', { target_type: 'AGENT', agent_id: IDS.agent, reason: 'Misbehaving' })).status).toBe(200);
     const suspensionId = (await h.owner<{ suspension_id: string }>('select suspension_id from suspensions where resumed_at is null and agent_id = $1', [IDS.agent]))[0]!.suspension_id;
 
+    mine = suspensionId;
     // While SUSPENDED, the read model shows it as enforcing and resumable.
     const during = (await k.api('demo-admin', 'GET', '/api/v1/governance/state')).json.suspensions.find((s: any) => s.id === suspensionId);
     expect(during).toMatchObject({ open: true, superseded: false });

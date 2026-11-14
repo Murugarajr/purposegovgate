@@ -63,26 +63,38 @@ describe('K-02 committed, but the response was dropped', () => {
 
 describe('an outcome that cannot yet be resolved is never reported as success or as rollback', () => {
   it('execute: COMMIT is still in flight after the connection error. The answer is outcome_unconfirmed, a retry sees ACTION_IN_PROGRESS, and once it lands there is exactly one effect', async () => {
-    const { h, k } = await withFault({ kind: 'delayCommit', when: /insert into "?operation_receipts"?/i, ms: 2500 }, 150);
+    // Separate from the committed-but-response-lost case above: here the COMMIT has NOT happened. It is held behind a gate this test opens,
+    // so nothing depends on how long a step takes, and the test shows from the database that the transaction is unresolved at each assertion.
+    let openGate!: () => void;
+    const gate = new Promise<void>((r) => { openGate = r; });
+    const { h, k } = await withFault({ kind: 'delayCommit', when: /insert into "?operation_receipts"?/i, ms: 0, holdUntil: gate }, 150);
+    const unresolved = () => h.owner<{ pid: number }>(`select pid from pg_stat_activity where datname = current_database() and state = 'idle in transaction' and backend_xid is not null`);
     const a = await k.authorized();
     const first = await k.execute(a.requestId, a.ref);
     expect(first.status).toBe(504);
     expect(first.json.error).toBe('outcome_unconfirmed');
     expect(first.json.status).toBeUndefined(); // no success claimed
     expect(first.json.receipt).toBeUndefined();
-    // The attempt row is missing right now, and that is NOT proof of rollback: the transaction is still open and holds the request row.
+    // Proof the outcome is unresolved right now: a server transaction that has written is still open (neither committed nor rolled back), so
+    // the missing rows are NOT evidence of rollback. It still holds the request row.
+    expect(await unresolved()).toHaveLength(1);
     expect(await k.refundRows(a.requestId)).toBe(0);
+    expect((await k.approvalOf(a.requestId))!.status).toBe('APPROVED'); // not consumed yet
     const during = await k.execute(a.requestId, a.ref);
     expect(during.status).toBe(409);
     expect(during.json.error).toBe('ACTION_IN_PROGRESS');
+    expect(await unresolved()).toHaveLength(1); // still unresolved after the retry
     expect(await k.refundRows(a.requestId)).toBe(0);
+    expect(await k.count(`select count(*) n from audit_events where request_id = $1 and action = 'EXECUTION_COMMITTED'`, [a.requestId])).toBe(0);
 
-    await sleep(2800); // the delayed COMMIT lands
-    expect(await k.refundRows(a.requestId)).toBe(1);
+    openGate(); // the held COMMIT is forwarded now
+    await vi.waitFor(async () => expect(await k.refundRows(a.requestId)).toBe(1), { timeout: 10_000, interval: 50 });
+    expect(await unresolved()).toHaveLength(0);
     const after = await k.execute(a.requestId, a.ref);
     expect(after.json).toMatchObject({ status: 'EXECUTED', primary_reason_code: 'ACTION_ALREADY_EXECUTED' });
     expect(after.json.receipt).toBeDefined();
     expect(await k.refundRows(a.requestId)).toBe(1);
+    expect((await k.approvalOf(a.requestId))!.status).toBe('CONSUMED');
     expect(await k.count(`select count(*) n from audit_events where request_id = $1 and action = 'EXECUTION_COMMITTED'`, [a.requestId])).toBe(1);
     void h;
   }, 30_000);

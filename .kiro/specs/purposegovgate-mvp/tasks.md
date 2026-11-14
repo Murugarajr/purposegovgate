@@ -579,7 +579,7 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - Item 2 (suspended then retired): `retired-suspension.test.ts` (1) and `e2e/s3-zz-retired.spec.ts` (1). The read model reports such a suspension as superseded history, not open, and the view offers no resume or suspend.
     - Item 4 (S2 timing tests): `K-02` now holds the COMMIT behind a gate and proves from `pg_stat_activity` that a written, open server transaction exists when the response is asserted; `tx.helpers` has no timer.
     - **Required but not implemented (reported, not built):** R7.2 and R7.3 (tier guidelines and consequences on choosing a tier; task 14.5 lists them), R7.8 in every view, R2.3 integration registration through the application, and reuse of a removed rule's ID. **Not required in the MVP:** the risk tier affecting the evaluator (R7.4, R7.5 define High-Impact by Tool and operation), notifications for blocked requests (no requirement or design text), account provisioning through the application (R24.10).
-    - Results of this round: server DB tests **374 passed in 35 files** in the full run; `S-01` gained one more test afterwards (12 passed, run alone), so the suite is now 375; e2e **15 passed**; the full `ci:local` was not rerun. The unit-test counts above are unchanged.
+    - Results of this round: server DB tests: **374 passed in 35 files** in the full run; after it the updated `S-01` file was run separately (12 passed). No full-suite total after that addition has been executed yet; e2e **15 passed**; the full `ci:local` was not rerun. The unit-test counts above are unchanged.
   - Stop for your approval before S4.
 
 ---
