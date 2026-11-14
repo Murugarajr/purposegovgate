@@ -155,7 +155,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
     - **Dependencies:** 1.1 to 1.3
     - **Verify:** `act`-free local equivalent `npm run ci:local`
     - **Accept:** the workflow file is valid YAML and `ci:local` runs the same steps locally.
-    - **Verification status:** valid YAML and `ci:local` exit 0 are verified locally. The workflow has **NOT RUN** on GitHub Actions (nothing was pushed). Tracked as V-02 in [Verification exceptions](#verification-exceptions-at-the-s1-checkpoint).
+    - **Verification status:** valid YAML and `ci:local` exit 0 are verified locally. The workflow has **NOT RUN** on GitHub Actions (no workflow result has been checked; the user later pushed the commits manually, which does not verify it). Tracked as V-02 in [Verification exceptions](#verification-exceptions-at-the-s1-checkpoint).
     - _Design: §10.2_
 
 - [ ] 2. Database, roles and migrations
@@ -378,7 +378,7 @@ Execution waves. Tasks in the same wave can proceed in parallel; every checkpoin
 | ID | Item | Status | Needed before claiming it | Tasks affected |
 | --- | --- | --- | --- | --- |
 | V-01 | Docker Compose startup (`docker compose up -d db`, then migrate, seed and run) | **NOT RUN.** The Docker daemon was not running and was not started. `docker-compose.yml` is written and parses as YAML. | Run the README steps with Docker in place of the project-local cluster, on a free port, and record the result. Until then do not describe Docker-based startup as supported or verified. | 2.1 (stays unchecked), 8 (verified on the local cluster only) |
-| V-02 | Remote GitHub Actions run of `.github/workflows/ci.yml` | **NOT RUN.** Nothing was pushed. The workflow parses as YAML and its steps are what `npm run ci:local` runs locally. | Push to a repository you choose, with your approval, and record the run. | 1.4 (local equivalent verified) |
+| V-02 | Remote GitHub Actions run of `.github/workflows/ci.yml` | **NOT RUN / unverified.** The agent never pushed. The user later pushed the commits manually (their action, recorded in the implementation notes), but no workflow result has been checked, so this stays unverified. The workflow parses as YAML and its steps are what `npm run ci:local` runs locally. | Push to a repository you choose, with your approval, and record the run. | 1.4 (local equivalent verified) |
 
 Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or pushing for that purpose alone; both need your approval.
 
@@ -408,8 +408,9 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - **Dependencies:** 10.1
     - **Verify:** `npm run test:e2e -- s2-approval` *(planning addition)*: `demo-requester` can't approve (REQUESTER_CANNOT_APPROVE); `demo-business-owner` approves.
     - **Accept:** R23 steps 4 and 5 work in the browser.
-    - **S2 verification (run):** `e2e/s2-approval.spec.ts`, 2 tests in Chromium
-    - **Expiry (closeout):** `expiry.test.ts`, 7 tests, with server-controlled time. Task period 24 h from creation, approval period 60 min from APPROVE, one millisecond before and exactly at expiry for both, and never extended by polling, retries, refused or failed decisions, or an agent restart. Mutating `<=` to `<` fails the boundary tests. with separate browser contexts: the requester sees only a no-controls task, an unrelated role sees nothing, the Business Owner approves or rejects.
+    - **S2 verification (run):** `e2e/s2-approval.spec.ts`, 2 tests in Chromium with separate browser contexts: the requester sees only a no-controls task, an unrelated role sees nothing, the Business Owner approves or rejects.
+    - **Expiry (closeout):** `expiry.test.ts`, 7 tests, with server-controlled time. Task period 24 h from creation, approval period 60 min from APPROVE, one millisecond before and exactly at expiry for both, and never extended by polling, retries, refused or failed decisions, or an agent restart. Mutating `<=` to `<` fails the boundary tests.
+    - **Configured periods (final closeout):** R12.9 and R12.10 say "configured", so both periods are validated startup configuration: `PGG_APPROVAL_VALIDITY_MINUTES` (default 60, counted from the APPROVE transaction) and `PGG_APPROVAL_TASK_EXPIRY_HOURS` (default 24, counted from the creating transaction). Each period's `expires_at` is stored when the row is created, so a restart with other values never rewrites an existing one. No configuration UI, live update or S3 configuration subsystem. `expiry.config.test.ts` (6 tests: non-default values, exact boundaries, restart with different values) and 18 more cases in `env.config.test.ts` (units, defaults, invalid values).
     - _Requirements: 12.3, 12.12, 12.14, 20.3, 23.8, 23.18, 23.19; Design: §9.1, §9.2_
 
 - [x] 11. Execution Commit Point and operation receipts
@@ -446,8 +447,7 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - **Dependencies:** 11.1, 6.3
     - **Verify:** `npm run test:db -- H-03 H-04 H-10 H-02.write P-03 P-04`
     - **Accept:** H-03, H-04, H-10, the write cases of H-02, P-03 and P-04 are implemented. One added assertion *(planning addition)*: the status lookup for the same EXECUTED write returns no receipt body, which documents behavior 1 above.
-    - **S2 verification (run):** `H-03.receipts.test.ts`, 15 tests (11 at first, 4 added at the S2 closeout for the withheld-receipt path):
- byte-equal receipts, a Re-evaluation Record and Audit Event per retry, H-04 for revoked permission and suspended agent, lookups never returning a receipt, H-02, H-10, P-03 across two integrations, P-04, and no receipt when the recheck cannot be recorded or the engine fails.
+    - **S2 verification (run):** `H-03.receipts.test.ts`, 15 tests (11 at first, 4 added at the S2 closeout for the withheld-receipt path): byte-equal receipts, a Re-evaluation Record and Audit Event per retry, H-04 for revoked permission and suspended agent, lookups never returning a receipt, H-02, H-10, P-03 across two integrations, P-04, and no receipt when the recheck cannot be recorded or the engine fails.
     - **S2 amendment (approved at S2 start):** a matching retry or `/execute` retry returns the redacted receipt only after fresh authentication and the R33.4 recheck. "No new evidence" in H-03 means no new Execution Evidence and no second effect. It does not skip the authorization check or the Audit Event that R14.5 requires.
     - _Requirements: 14.5, 14.8, 32.18, 34.2, 34.7, 34.8, 34.11, 34.14 to 34.16, 34.22; Design: §5.4, §12.3_
 
@@ -476,7 +476,7 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
 
 - [ ] 13. **Checkpoint S2: human review** (implementation and verification complete; awaiting your review)
   - Review: the full refund flow with separated accounts; the receipt-retry behavior and the lookup status-only behavior; tests C-01, C-05 to C-07, K-01, K-02, R-01, R-02, P-01, P-03, P-04, H-02 (write), H-03, H-04 and H-10 implemented.
-  - **Run results** (final `npm run ci:local`, exit 0): unit 234 (core 55, agent 73, mcp 13, server 88, web 5); server DB tests 218 across 20 files (one full run after the S2 closeout; the earlier 204-test suite was stable over three runs); e2e 10 (S1 6, S2 4) in Chromium against `pgg_e2e`. Every S1 test still passes.
+  - **Run results** (final `npm run ci:local`, exit 0): unit 260 (core 55, agent 81, mcp 13, server 106, web 5); server DB tests 224 across 21 files (second consecutive run recorded in the final report; the earlier 204-test suite was stable over three runs); e2e 11 (S1 6, S2 5) in Chromium against `pgg_e2e`. Every S1 test still passes.
   - **Not verified, carried over:** V-01 Docker Compose startup and V-02 remote GitHub Actions stay **NOT RUN**. See [Verification exceptions](#verification-exceptions-at-the-s1-checkpoint).
   - **S2 limitations:** invalidation sources, the expiry sweeper and governance endpoints are S3 and were simulated by test helpers; pending refunds are agent-memory only; approval validity and task expiry are fixed defaults.
   - Stop for your approval before S3.
