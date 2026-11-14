@@ -91,3 +91,39 @@ describe('env.config: required secrets fail clearly', () => {
     expect(new URL(dbUrl('pgg_operator', 'pgg_dev', { ...base, DATABASE_URL: 'postgres://x' })).username).toBe('pgg_operator');
   });
 });
+describe('env.config: approval periods (R12.9, R12.10)', () => {
+  it('default to 60 minutes of approval validity and 24 hours of task expiry, stored in milliseconds', () => {
+    const cfg = loadConfig(base);
+    expect(cfg.approvalValidityMs).toBe(60 * 60_000);
+    expect(cfg.approvalTaskExpiryMs).toBe(24 * 3_600_000);
+    const empty = loadConfig({ ...base, PGG_APPROVAL_VALIDITY_MINUTES: '', PGG_APPROVAL_TASK_EXPIRY_HOURS: '' });
+    expect(empty.approvalValidityMs).toBe(60 * 60_000);
+    expect(empty.approvalTaskExpiryMs).toBe(24 * 3_600_000);
+  });
+  it('read minutes for the approval and hours for the task, including decimals', () => {
+    const cfg = loadConfig({ ...base, PGG_APPROVAL_VALIDITY_MINUTES: '15', PGG_APPROVAL_TASK_EXPIRY_HOURS: '2' });
+    expect(cfg.approvalValidityMs).toBe(15 * 60_000);
+    expect(cfg.approvalTaskExpiryMs).toBe(2 * 3_600_000);
+    const frac = loadConfig({ ...base, PGG_APPROVAL_VALIDITY_MINUTES: '0.5', PGG_APPROVAL_TASK_EXPIRY_HOURS: '1.5' });
+    expect(frac.approvalValidityMs).toBe(30_000);
+    expect(frac.approvalTaskExpiryMs).toBe(5_400_000);
+  });
+  it.each(['0', '-5', 'abc', 'NaN', 'Infinity', '-Infinity', '1e3', '0x10', '10m', '5 minutes', '1,5', '+5', '.', '99999999999999999999'])(
+    'reject the invalid value %j, naming the variable and the unit, before anything starts',
+    (bad) => {
+      expect(() => loadConfig({ ...base, PGG_APPROVAL_VALIDITY_MINUTES: bad })).toThrow(/PGG_APPROVAL_VALIDITY_MINUTES must be a positive number of minutes/);
+      expect(() => loadConfig({ ...base, PGG_APPROVAL_TASK_EXPIRY_HOURS: bad })).toThrow(/PGG_APPROVAL_TASK_EXPIRY_HOURS must be a positive number of hours/);
+    },
+  );
+  it('accept the upper bound (10 years) and reject one unit above it', () => {
+    expect(() => loadConfig({ ...base, PGG_APPROVAL_TASK_EXPIRY_HOURS: String(24 * 365 * 10) })).not.toThrow();
+    expect(() => loadConfig({ ...base, PGG_APPROVAL_TASK_EXPIRY_HOURS: String(24 * 365 * 10 + 1) })).toThrow(/PGG_APPROVAL_TASK_EXPIRY_HOURS/);
+    expect(() => loadConfig({ ...base, PGG_APPROVAL_VALIDITY_MINUTES: String(24 * 365 * 10 * 60 + 1) })).toThrow(/PGG_APPROVAL_VALIDITY_MINUTES/);
+  });
+  it('also reject an invalid programmatic override, so the stored period can never be zero, negative or not finite', () => {
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => loadConfig(base, { approvalValidityMs: bad })).toThrow(/approvalValidityMs/);
+      expect(() => loadConfig(base, { approvalTaskExpiryMs: bad })).toThrow(/approvalTaskExpiryMs/);
+    }
+  });
+});

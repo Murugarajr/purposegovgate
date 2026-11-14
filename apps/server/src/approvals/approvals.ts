@@ -1,7 +1,7 @@
 import { digestsEqual, explain, uuidv7, type ReasonCode } from '@pgg/core';
 import { sql } from 'kysely';
 import { AuditWriteError, insertAudit } from '../audit/audit';
-import type { AppConfig } from '../config/env';
+import { DEFAULT_APPROVAL_TASK_EXPIRY_HOURS, DEFAULT_APPROVAL_VALIDITY_MINUTES, type AppConfig } from '../config/env';
 import { classifyDbError } from '../db/errors';
 import type { Db } from '../db/pool';
 import { withExecutionTx, type Trx } from '../db/tx';
@@ -15,9 +15,12 @@ export const OWNER_ROLE_LABEL: Record<OwnerRole, string> = {
   SECURITY_OWNER: 'Security Owner',
   LEGAL_OWNER: 'Legal Owner',
 };
-/** R12.9 and R12.10 say "configured". These are the defaults, checked against server time (R31.13). */
-export const APPROVAL_TASK_TTL_MS = 24 * 3600_000;
-export const APPROVAL_VALIDITY_MS = 60 * 60_000;
+/**
+ * R12.9 and R12.10 say "configured": the live values come from AppConfig (PGG_APPROVAL_TASK_EXPIRY_HOURS and
+ * PGG_APPROVAL_VALIDITY_MINUTES, read once at startup). These are only the defaults, checked against server time (R31.13).
+ */
+export const APPROVAL_TASK_TTL_MS = DEFAULT_APPROVAL_TASK_EXPIRY_HOURS * 3600_000;
+export const APPROVAL_VALIDITY_MS = DEFAULT_APPROVAL_VALIDITY_MINUTES * 60_000;
 export const QUEUE_LIMIT = 50;
 
 export interface Actor {
@@ -41,10 +44,10 @@ export async function isCurrentOwner(trx: Trx | Db, args: { useCaseId: string; r
 /** Creates the PENDING task in the intake transaction. A failure here rolls back the whole intake (R12.23). */
 export async function createApprovalTask(
   trx: Trx,
-  args: { requestId: string; useCaseId: string; role: OwnerRole; digest: Buffer; now: Date },
+  args: { requestId: string; useCaseId: string; role: OwnerRole; digest: Buffer; now: Date; ttlMs: number },
 ): Promise<{ taskId: string; expiresAt: Date }> {
   const taskId = uuidv7();
-  const expiresAt = new Date(args.now.getTime() + APPROVAL_TASK_TTL_MS);
+  const expiresAt = new Date(args.now.getTime() + args.ttlMs);
   await trx
     .insertInto('approval_tasks')
     .values({
@@ -87,7 +90,7 @@ const reject = (code: ReasonCode, httpStatus: number): DecideResult => ({
  */
 export async function decideApproval(deps: DecideDeps, input: DecideInput): Promise<DecideResult> {
   try {
-    return await withExecutionTx(deps.db, 'decide', (trx) => decideTx(trx, input, deps.clock));
+    return await withExecutionTx(deps.db, 'decide', (trx) => decideTx(trx, input, deps.config.approvalValidityMs, deps.clock));
   } catch (err) {
     if (err instanceof AuditWriteError) return { httpStatus: 503, body: { error: 'AUDIT_WRITE_FAILED', explanation: explain('AUDIT_WRITE_FAILED') } };
     const f = classifyDbError(err);
@@ -101,7 +104,7 @@ export async function decideApproval(deps: DecideDeps, input: DecideInput): Prom
   }
 }
 
-async function decideTx(trx: Trx, input: DecideInput, clock?: Clock): Promise<DecideResult> {
+async function decideTx(trx: Trx, input: DecideInput, validityMs: number, clock?: Clock): Promise<DecideResult> {
   const { actor } = input;
   const sys = await trx.selectFrom('system_state').select(['environment_generation', 'mode']).executeTakeFirst();
   if (!sys) throw new Error('the environment is not seeded');
@@ -173,7 +176,7 @@ async function decideTx(trx: Trx, input: DecideInput, clock?: Clock): Promise<De
   const initial = await trx.selectFrom('decisions').select('applicable_rule_set').where('request_id', '=', request.id).where('kind', '=', 'INITIAL').executeTakeFirst();
   const pv = await sql<{ version: string }>`select version from policy_versions order by created_at desc, version desc limit 1`.execute(trx);
   const approvalId = uuidv7();
-  const approvalExpires = new Date(now.getTime() + APPROVAL_VALIDITY_MS);
+  const approvalExpires = new Date(now.getTime() + validityMs);
   await trx.updateTable('approval_tasks').set({ status: 'APPROVED', decided_by: actor.id, decided_at: now }).where('id', '=', task.id).execute();
   await trx
     .insertInto('approvals')

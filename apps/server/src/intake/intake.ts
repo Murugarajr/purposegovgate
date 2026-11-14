@@ -416,7 +416,7 @@ async function intakeTx(
     const applicable = new Set((ev?.applicableRuleSet ?? []).map((r) => r.ruleId));
     const role: OwnerRole = snapshot.rules.filter((r) => applicable.has(r.ruleId) && r.effect === 'REQUIRE_APPROVAL' && r.approverRole)
       .map((r) => r.approverRole!)[0] ?? 'BUSINESS_OWNER';
-    const task = await createApprovalTask(trx, { requestId: ids.requestId, useCaseId: snapshot.agent!.useCaseId, role, digest, now });
+    const task = await createApprovalTask(trx, { requestId: ids.requestId, useCaseId: snapshot.agent!.useCaseId, role, digest, now, ttlMs: deps.config.approvalTaskExpiryMs });
     await insertAudit(trx, {
       ...common, actorId: 'policy-engine', actorType: 'SYSTEM', action: 'APPROVAL_TASK_CREATED', resourceType: 'APPROVAL_TASK', resourceId: task.taskId,
       decision, policyVersion, payload: { required_role: role, expires_at: task.expiresAt.toISOString() },

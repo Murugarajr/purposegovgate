@@ -76,6 +76,9 @@ export async function startHarness(
       SESSION_SECRET: secrets.sessionSecret,
       REQUESTER_HANDLE_SECRET: secrets.handleSecret,
       PUBLIC_ORIGINS: 'http://localhost:4000',
+      // The tests always start from the defaults, whatever the developer's shell holds. Tests set periods through configOverrides.
+      PGG_APPROVAL_VALIDITY_MINUTES: undefined,
+      PGG_APPROVAL_TASK_EXPIRY_HOURS: undefined,
     },
     configOverrides,
   );
