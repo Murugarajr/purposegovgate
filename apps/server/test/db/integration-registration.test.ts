@@ -336,12 +336,16 @@ describe('retirement (R2.5, R2.6): immediate, closes open local requests, keeps 
     expect((await row(integ.id)).status).toBe('RETIRED');
     expect((await g.config()).config_version).toBe(configBefore); // not a governance-document change
 
-    // Closed with existing conventions: DENIED, AGENT_NOT_REGISTERED, task and approval INVALIDATED (reason LIFECYCLE), never restored.
-    for (const x of [pending, approved]) expect(await reqStatus(x.requestId)).toMatchObject({ status: 'DENIED', primary_reason_code: 'AGENT_NOT_REGISTERED', previous_status: x === pending ? 'AWAITING_APPROVAL' : 'AUTHORIZED' });
+    // Closed with existing conventions: DENIED, INTEGRATION_RETIRED, task and approval INVALIDATED (reason LIFECYCLE), never restored.
+    for (const x of [pending, approved]) expect(await reqStatus(x.requestId)).toMatchObject({ status: 'DENIED', primary_reason_code: 'INTEGRATION_RETIRED', previous_status: x === pending ? 'AWAITING_APPROVAL' : 'AUTHORIZED' });
     expect(await k.taskOf(pending.requestId)).toMatchObject({ status: 'INVALIDATED' });
     expect(await k.approvalOf(approved.requestId)).toMatchObject({ status: 'INVALIDATED', invalidation_reason: 'LIFECYCLE' });
     const closedAudit = await h.owner<{ payload_summary: any; reason_code: string }>(`select payload_summary, reason_code from audit_events where action = 'ACTION_REQUEST_DENIED_BY_GOVERNANCE' and request_id = $1`, [approved.requestId]);
-    expect(closedAudit[0]).toMatchObject({ reason_code: 'AGENT_NOT_REGISTERED', payload_summary: { closure: 'INTEGRATION_RETIRED', integration_id: integ.id, invalidation_reason: 'LIFECYCLE' } });
+    expect(closedAudit[0]).toMatchObject({ reason_code: 'INTEGRATION_RETIRED', payload_summary: { closure: 'INTEGRATION_RETIRED', integration_id: integ.id, invalidation_reason: 'LIFECYCLE' } });
+    // Authorized users see the stored closure reason in request metadata (the requester's own timeline); it is never part of a gateway response.
+    const tl = await k.api('demo-requester', 'GET', `/api/v1/requests/${approved.requestId}/timeline`);
+    expect(tl.status).toBe(200);
+    expect(tl.text).toContain('INTEGRATION_RETIRED');
     // Preserved: the completed effect, its stored receipt rows, its approval and every historical audit event.
     expect(await reqStatus(done.requestId)).toMatchObject({ status: 'EXECUTED' });
     expect(await k.refundRows(done.requestId)).toBe(refundsBefore);
@@ -364,6 +368,10 @@ describe('retirement (R2.5, R2.6): immediate, closes open local requests, keeps 
     expect(await countAudits('GATEWAY_AUTHENTICATION_FAILED')).toBeGreaterThanOrEqual(failedBefore + 6);
 
     // Retirement is final, audited with the closure counts, and the integration is still listed with its history.
+    // The retired caller learns nothing beyond the generic failure: no reason code, no mention of retirement or identity.
+    const generic = await h.post(k.refundBody({ idempotency_key: k.newKey() }), { ref: freshRef, key: integ.key });
+    expect(generic.json).toEqual({ error: 'unauthorized' });
+    expect(generic.text).not.toMatch(/INTEGRATION_RETIRED|retired|AGENT_NOT/i);
     expect((await retire(integ.id)).status).toBe(409);
     const a = await audits('INTEGRATION_RETIRED', integ.id);
     expect(a).toHaveLength(1);
@@ -465,7 +473,7 @@ describe('retirement racing the real paths (a pre-lock authentication check alon
     expect(i.status).toBe(200);
     expect(r.status).toBe(200);
     expect(r.json.denied_requests).toBe(1);
-    expect(await reqStatus(i.json.request_id)).toMatchObject({ status: 'DENIED', primary_reason_code: 'AGENT_NOT_REGISTERED' });
+    expect(await reqStatus(i.json.request_id)).toMatchObject({ status: 'DENIED', primary_reason_code: 'INTEGRATION_RETIRED' });
   });
 
   it('a matching retry racing the retirement: the retirement commits first, so the retry is refused with no receipt', async () => {
@@ -496,7 +504,7 @@ describe('retirement racing the real paths (a pre-lock authentication check alon
     armed1.release();
     const [, d1] = await Promise.all([ret1, decision]);
     expect(d1.status).not.toBe(200);
-    expect(await reqStatus(s1.requestId)).toMatchObject({ status: 'DENIED', primary_reason_code: 'AGENT_NOT_REGISTERED' });
+    expect(await reqStatus(s1.requestId)).toMatchObject({ status: 'DENIED', primary_reason_code: 'INTEGRATION_RETIRED' });
     expect(await k.taskOf(s1.requestId)).toMatchObject({ status: 'INVALIDATED' });
     expect(await k.approvalOf(s1.requestId)).toBeUndefined();
     // The approval holds shared L1 first and commits; the retirement waits, then closes the now AUTHORIZED request and invalidates its approval.
@@ -511,7 +519,7 @@ describe('retirement racing the real paths (a pre-lock authentication check alon
     const [d2, r2] = await Promise.all([decision2, ret2]);
     expect(d2.status).toBe(200);
     expect(r2.status).toBe(200);
-    expect(await reqStatus(s2.requestId)).toMatchObject({ status: 'DENIED', primary_reason_code: 'AGENT_NOT_REGISTERED', previous_status: 'AUTHORIZED' });
+    expect(await reqStatus(s2.requestId)).toMatchObject({ status: 'DENIED', primary_reason_code: 'INTEGRATION_RETIRED', previous_status: 'AUTHORIZED' });
     expect(await k.approvalOf(s2.requestId)).toMatchObject({ status: 'INVALIDATED', invalidation_reason: 'LIFECYCLE' });
   });
 
@@ -528,7 +536,7 @@ describe('retirement racing the real paths (a pre-lock authentication check alon
     expect(e1.status).toBe(401);
     expect(await k.refundRows(s1.requestId)).toBe(0);
     expect(await k.count('select count(*) n from execution_attempts where request_id = $1', [s1.requestId])).toBe(0);
-    expect(await reqStatus(s1.requestId)).toMatchObject({ status: 'DENIED', primary_reason_code: 'AGENT_NOT_REGISTERED' });
+    expect(await reqStatus(s1.requestId)).toMatchObject({ status: 'DENIED', primary_reason_code: 'INTEGRATION_RETIRED' });
     expect(await k.approvalOf(s1.requestId)).toMatchObject({ status: 'INVALIDATED' });
     // Execution holds shared L1 just before its commit; the retirement waits; the execute commits exactly once, and the retirement then leaves it alone.
     const b = await newIntegration();
@@ -572,6 +580,7 @@ describe('retirement racing the real paths (a pre-lock authentication check alon
     const [, e] = await Promise.all([rev, exec]);
     expect(e.status).toBe(401);
     expect(await k.refundRows(s.requestId)).toBe(0);
+    expect((await reqStatus(s.requestId)).primary_reason_code).not.toBe('INTEGRATION_RETIRED'); // and never uses the retirement closure reason
     expect(await reqStatus(s.requestId)).toMatchObject({ status: 'AUTHORIZED' }); // revocation closes nothing: the same integration can be re-credentialed
   });
 });

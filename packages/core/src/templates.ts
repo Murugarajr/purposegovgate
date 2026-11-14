@@ -55,6 +55,8 @@ export function explain(code: ReasonCode | null, ctx: ExplainContext = {}, audie
       return 'Another attempt for this request is in progress.';
     case 'ACTION_ALREADY_EXECUTED':
       return 'This request already completed; no further effect was applied.';
+    case 'INTEGRATION_RETIRED':
+      return 'The integration this request was submitted through was retired, so the open request was closed. Nothing was executed by the closure.';
     case 'AUDIT_WRITE_FAILED':
       return 'Required audit evidence could not be recorded, so nothing was executed.';
     default:

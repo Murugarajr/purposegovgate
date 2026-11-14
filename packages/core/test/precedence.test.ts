@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   APPROVAL_DECISION_PRECEDENCE,
+  explain,
   EXECUTION_PRECEDENCE,
   INTAKE_PRECEDENCE,
   LIFECYCLE_CODES,
@@ -50,5 +51,12 @@ describe('reason codes and precedence tables match requirements.md', () => {
   });
   it('selectPrimary returns null for no codes', () => {
     expect(selectPrimary([], INTAKE_PRECEDENCE)).toBeNull();
+  });
+  it('INTEGRATION_RETIRED is a stored closure reason only: no precedence table can select it, and it is not one of the four generic lifecycle codes of R11.12', () => {
+    expect(REASON_CODES).toContain('INTEGRATION_RETIRED');
+    for (const table of [INTAKE_PRECEDENCE, APPROVAL_DECISION_PRECEDENCE, EXECUTION_PRECEDENCE]) expect(table as readonly string[]).not.toContain('INTEGRATION_RETIRED');
+    expect(LIFECYCLE_CODES.has('INTEGRATION_RETIRED')).toBe(false);
+    expect(LIFECYCLE_CODES.has('AGENT_NOT_REGISTERED')).toBe(true); // unchanged: not broadened
+    expect(explain('INTEGRATION_RETIRED', {}, 'authorized')).toMatch(/retired/);
   });
 });

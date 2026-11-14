@@ -7,12 +7,11 @@ import { GovernanceError, hasRole, runGovernance, type GovDeps, type GovResult }
 // logs a credential. A registered integration cannot authenticate until the operator issues a credential on the server (integration-credentials.ts).
 // Integrations are not part of the governance document: configuration apply and export never see them.
 /**
- * Reason Code used when retirement closes an open local request. The approved glossary has no code that means "the integration this request was
- * submitted through was retired". AGENT_NOT_REGISTERED ("no registered agent matches the authenticated caller") is the closest existing one, and
- * it is the code the evaluator already returns when an integration is not ACTIVE (the agent cannot be derived from the credential, R9.1). The audit
- * payload of every closed request states `closure: INTEGRATION_RETIRED`. A dedicated code would need a requirements decision.
+ * Reason Code stored on every open local request that retirement closes. INTEGRATION_RETIRED is a dedicated glossary code (an explicitly approved
+ * semantic correction). It is NOT AGENT_NOT_REGISTERED, and it is never used for credential revocation alone. A retired integration's caller still
+ * gets only the generic 401, so this code appears in authorized request metadata and audit evidence, never in a gateway response.
  */
-export const INTEGRATION_RETIRED_CLOSURE_CODE = 'AGENT_NOT_REGISTERED' as const;
+export const INTEGRATION_RETIRED_CLOSURE_CODE = 'INTEGRATION_RETIRED' as const;
 const notAdmin = (action: string, resourceId: string) =>
   new GovernanceError(403, 'GOVERNANCE_NOT_AUTHORIZED', { explanation: 'Only an Administrator can register or retire an integration.' }, { action, resourceType: 'INTEGRATION', resourceId });
 /** Fields of an integration that are safe to return and show. The credential hash is never selected here. */
