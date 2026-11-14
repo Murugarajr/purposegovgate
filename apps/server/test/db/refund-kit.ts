@@ -6,6 +6,15 @@ import { TEST_DB_NAME, assertTestDatabaseName } from './test-target';
 
 const ORIGIN = 'http://localhost:4000';
 
+/** Ids of the seeded governance entities that S3 tests use. */
+export const GOV = {
+  useCase: '00000000-0000-4000-8000-0000000000c1',
+  acct: {
+    admin: '00000000-0000-4000-8000-0000000000a1', requester: '00000000-0000-4000-8000-0000000000a2',
+    business: '00000000-0000-4000-8000-0000000000a3', data: '00000000-0000-4000-8000-0000000000a4',
+    security: '00000000-0000-4000-8000-0000000000a5',
+  },
+} as const;
 export interface Submitted {
   requestId: string;
   key: string;
@@ -37,6 +46,24 @@ export function refundKit(h: Harness) {
     return { cookie: String(res.headers['set-cookie']).split(';')[0]!, csrf: JSON.parse(res.body).csrfToken as string };
   }
 
+  const sessions = new Map<string, { cookie: string; csrf: string }>();
+  /** A real HTTP call to the human API as `who` (cookie session and CSRF token). Sessions are cached per user. */
+  async function api(who: string, method: 'GET' | 'POST', url: string, body?: unknown, opts: { csrf?: boolean; origin?: string | null } = {}) {
+    let sess = sessions.get(who);
+    if (!sess) {
+      sess = await login(who);
+      sessions.set(who, sess);
+    }
+    const headers: Record<string, string> = { cookie: sess.cookie };
+    if (opts.origin !== null) headers.origin = opts.origin ?? ORIGIN;
+    if (method === 'POST') headers['content-type'] = 'application/json';
+    if (opts.csrf !== false && method === 'POST') headers['x-csrf-token'] = sess.csrf;
+    const res = await h.app.inject({ method, url, headers, ...(method === 'POST' ? { payload: JSON.stringify(body ?? {}) } : {}) });
+    let json: any = null;
+    try { json = JSON.parse(res.body); } catch { /* not JSON */ }
+    return { status: res.statusCode, json, text: res.body, headers: res.headers };
+  }
+  const gov = (who: string, path: string, body: unknown) => api(who, 'POST', `/api/v1/governance/${path}`, body);
   const taskOf = (requestId: string) => one<{ id: string; status: string; request_digest: Buffer; expires_at: Date; required_role: string }>(`select * from approval_tasks where request_id = $1`, [requestId]);
   const approvalOf = (requestId: string) => one<{ id: string; status: string; invalidation_reason: string | null; approver_account_id: string; expires_at: Date }>(`select * from approvals where request_id = $1`, [requestId]);
   const requestOf = (requestId: string) => one<{ status: string; primary_reason_code: string | null; previous_status: string | null }>(`select status, primary_reason_code, previous_status from action_requests where id = $1`, [requestId]);
@@ -119,5 +146,5 @@ export function refundKit(h: Harness) {
     return false;
   }
 
-  return { refundBody, login, taskOf, approvalOf, requestOf, refundRows, submit, decide, authorized, execute, lookup, govern, holdRequestRow, waitForLockWait, count, one, newKey: () => uuidv7().replaceAll('-', '') };
+  return { api, gov, refundBody, login, taskOf, approvalOf, requestOf, refundRows, submit, decide, authorized, execute, lookup, govern, holdRequestRow, waitForLockWait, count, one, newKey: () => uuidv7().replaceAll('-', '') };
 }

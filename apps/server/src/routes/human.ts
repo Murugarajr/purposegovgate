@@ -6,6 +6,7 @@ import { AuditWriteError } from '../audit/audit';
 import { EXPORT_ROLES, exportEvidence } from '../export/evidence';
 import { bestEffortAudit } from '../audit/audit';
 import { requesterHandle } from '../security/handle';
+import { registerGovernanceRoutes } from './governance';
 import type { Clock } from '../time';
 import {
   SESSION_ABSOLUTE_HOURS,
@@ -234,6 +235,9 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
     if (result.retryAfter) reply.header('Retry-After', String(result.retryAfter));
     return reply.code(result.httpStatus).send(result.body);
   });
+
+  // --- governance mutations and reads (S3). Same session, CSRF, Origin and JSON rules as everything above. ----------------------
+  registerGovernanceRoutes(app, { db, config, clock: deps.clock, requireSession });
 
   // --- per-request evidence export (R19) -----------------------------------------------------------------------------------
   app.post<{ Params: { id: string } }>('/requests/:id/export', async (req, reply) => {

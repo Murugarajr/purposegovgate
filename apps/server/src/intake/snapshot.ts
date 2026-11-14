@@ -74,6 +74,17 @@ export async function loadRegistrySnapshot(
         .where('resource_id', '=', req.resourceId)
         .execute()
     : [];
+  // R27.6: an open Action Category suspension for this use case and operation type. Read after L1 was granted, like everything here.
+  const categorySuspension = agentRow
+    ? await trx
+        .selectFrom('suspensions')
+        .select('suspension_id')
+        .where('target_type', '=', 'ACTION_CATEGORY')
+        .where('use_case_id', '=', agentRow.use_case_id)
+        .where('operation', '=', req.operation)
+        .where('resumed_at', 'is', null)
+        .executeTakeFirst()
+    : undefined;
   const rules = await trx.selectFrom('policy_rules').selectAll().execute();
   const pv = await sql<{ version: string }>`select version from policy_versions order by created_at desc, version desc limit 1`.execute(trx);
 
@@ -106,7 +117,7 @@ export async function loadRegistrySnapshot(
       validUntil: new Date(p.valid_until),
       status: p.status,
     })),
-    categorySuspended: false, // suspension state arrives in slice S3 (R27)
+    categorySuspended: !!categorySuspension,
     policyVersion: pv.rows[0]?.version ?? '(none)',
     rules: rules.map((r) => ({
       ruleId: r.rule_id,

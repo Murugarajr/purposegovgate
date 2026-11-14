@@ -9,7 +9,7 @@ export const GOV_LOCK_KEY = 5201;
 
 export type Trx = Transaction<Database>;
 export type LockMode = 'shared' | 'exclusive';
-export type ExecutionKind = 'intake' | 'commit' | 'close' | 'reserve' | 'result' | 'release' | 'decide' | 'sweep' | 'export';
+export type ExecutionKind = 'intake' | 'commit' | 'close' | 'reserve' | 'result' | 'release' | 'decide' | 'sweep' | 'export' | 'suspension_request';
 export type TimeoutProfile = 'execution' | 'governance' | 'maintenance';
 
 /** Bounded waits per design 3.2.5. */
@@ -25,6 +25,15 @@ export const TIMEOUTS: Record<TimeoutProfile, { lock: string; statement: string 
  */
 export const COMMIT_PHASE = Symbol('pggCommitPhase');
 export const isCommitPhaseError = (err: unknown): boolean => !!err && typeof err === 'object' && (err as Record<symbol, unknown>)[COMMIT_PHASE] === true;
+/**
+ * Set on an error that was raised while the transaction was acquiring L1 itself (a `55P03` there means "a governance or execution
+ * transaction held L1 too long"). A `55P03` raised later, for instance while waiting for a request row (L2), does NOT carry this
+ * mark, so it is never reported as a governance-lock timeout (design 3.2.6).
+ */
+export const L1_PHASE = Symbol('pggL1Phase');
+export const isL1AcquisitionTimeout = (err: unknown): boolean =>
+  !!err && typeof err === 'object' && (err as Record<symbol, unknown>)[L1_PHASE] === true && (err as { code?: string }).code === '55P03';
+
 interface GovernedContext {
   mode: LockMode;
   kind: string;
@@ -55,6 +64,7 @@ async function runGoverned<T>(
 ): Promise<T> {
   if (storage.getStore()) throw new NestedGovernedTransactionError();
   let bodyDone = false;
+  let phase = 'setup' as 'setup' | 'l1' | 'body'; // assigned inside the transaction callback
   try {
     return await storage.run({ mode, kind }, () =>
       db
@@ -64,8 +74,10 @@ async function runGoverned<T>(
           const t = TIMEOUTS[profile];
           await sql`select set_config('lock_timeout', ${t.lock}, true), set_config('statement_timeout', ${t.statement}, true)`.execute(trx);
           // L1 is always the first locking statement, and its mode never changes inside the transaction (no upgrades).
+          phase = 'l1';
           if (mode === 'shared') await sql`select pg_advisory_xact_lock_shared(${GOV_LOCK_KEY})`.execute(trx);
           else await sql`select pg_advisory_xact_lock(${GOV_LOCK_KEY})`.execute(trx);
+          phase = 'body';
           const result = await fn(trx);
           bodyDone = true;
           return result;
@@ -73,6 +85,7 @@ async function runGoverned<T>(
     );
   } catch (err) {
     if (bodyDone && err && typeof err === 'object') (err as Record<symbol, unknown>)[COMMIT_PHASE] = true;
+    if (phase === 'l1' && err && typeof err === 'object') (err as Record<symbol, unknown>)[L1_PHASE] = true;
     // The transaction has fully rolled back here. If it failed because it tried to modify an Audit Event, append a sanitized
     // rejection event in a fresh transaction (R16.2). This never throws, and the original error is always rethrown unchanged.
     await recordIfAuditModification(db, err, kind);

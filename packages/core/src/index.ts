@@ -11,3 +11,4 @@ export * from './policy/types';
 export * from './policy/evaluate';
 export * from './applicability';
 export * from './governance-doc';
+export * from './governance-schemas';
