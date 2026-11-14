@@ -34,6 +34,17 @@ export function assertIsolatedDevTarget(env: NodeJS.ProcessEnv = process.env): v
   const resolved = `${host}:${port}/${name}`;
   const expected = `${DEV_RESET_TARGET.host}:${DEV_RESET_TARGET.port}/${DEV_RESET_TARGET.name}`;
   if (resolved !== expected) throw new Error(`refusing to reset: the configuration resolves to ${resolved}, not ${expected}`);
+  // libpq's own variables are connection overrides too. A value is tolerated only when it names the very same target, and a
+  // service definition (PGSERVICE) is never tolerated because it can redirect everything.
+  const pgOverrides: [string, string | undefined, string][] = [
+    ['PGHOST', env.PGHOST, DEV_RESET_TARGET.host],
+    ['PGPORT', env.PGPORT, DEV_RESET_TARGET.port],
+    ['PGDATABASE', env.PGDATABASE, DEV_RESET_TARGET.name],
+  ];
+  for (const [variable, value, want] of pgOverrides) {
+    if (value !== undefined && value !== want) throw new Error(`refusing to reset: ${variable} is set to a different target than ${expected}`);
+  }
+  if (env.PGSERVICE !== undefined || env.PGSERVICEFILE !== undefined) throw new Error('refusing to reset: PGSERVICE or PGSERVICEFILE is set and could redirect the connection');
   if (env.DATABASE_URL) {
     let u: URL;
     try {
