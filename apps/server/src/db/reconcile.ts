@@ -25,5 +25,9 @@ export async function confirmCommit(probe: () => Promise<boolean>, opts: { reche
 export const intakeAttemptCommitted = (db: Db, attemptId: string) => async (): Promise<boolean> =>
   (await sql<{ n: number }>`select 1 as n from action_requests where intake_attempt_id = ${attemptId}`.execute(db)).rows.length > 0;
 
+/** True when the durable invocation start of this attempt exists (T_start, S5 repair of D3). */
+export const usageStartRecorded = (db: Db, attemptId: string) => async (): Promise<boolean> =>
+  (await sql<{ n: number }>`select 1 as n from usage_starts where start_id = ${attemptId}`.execute(db)).rows.length > 0;
+
 export const commitAttemptCommitted = (db: Db, attemptId: string) => async (): Promise<boolean> =>
   (await sql<{ n: number }>`select 1 as n from execution_attempts where attempt_id = ${attemptId} and outcome in ('COMMITTED', 'DISPATCHED')`.execute(db)).rows.length > 0;

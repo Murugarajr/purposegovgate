@@ -236,7 +236,7 @@ export interface Database {
     consumed_at: Ts | null;
     created_at: GenTs;
   };
-  execution_attempts: { attempt_id: string; request_id: string; kind: 'LOCAL' | 'HOSTED'; outcome: string; dispatch_attempt_id: ColumnType<string | null, string | null | undefined, never>; created_at: GenTs };
+  execution_attempts: { attempt_id: string; request_id: string; kind: 'LOCAL' | 'HOSTED'; outcome: string; dispatch_attempt_id: ColumnType<string | null, string | null | undefined, never>; start_id: ColumnType<string | null, string | null | undefined, never>; created_at: GenTs };
   dispatch_leases: { request_id: string; dispatch_attempt_id: string; owner_process: string; heartbeat_at: GenTs; released_at: Date | null };
   model_outputs: { request_id: string; dispatch_attempt_id: string; output: string; output_sha256: string; stored_at: GenTs };
   late_results: { id: string; request_id: string; dispatch_attempt_id: string; received_at: Date; summary: Jsonb };
@@ -269,6 +269,7 @@ export interface Database {
   };
   alert_evidence: { alert_id: string; source_type: string; source_id: string; request_id: string | null; config_version: number; observed_value: string | number; recorded_at: GenTs };
   monitor_processed: { source_type: string; source_id: string; processed_at: GenTs };
+  usage_starts: { start_id: string; request_id: string; agent_id: string; kind: 'MODEL' | 'TOOL'; units: string | number; config_version: number; started_at: Ts; recorded_at: GenTs };
   usage_facts: { fact_id: string; request_id: string; agent_id: string; kind: 'MODEL' | 'TOOL'; units: string | number; config_version: number; occurred_at: Ts; recorded_at: GenTs };
   monitor_state: { singleton: Generated<boolean>; last_scan_at: Ts; gap_from: Ts | null; gap_to: Ts | null };
   monitor_check_status: { check_id: string; status: 'EVALUATED' | 'NOT_EVALUATED'; reason: string | null; last_attempt_at: Ts; last_evaluated_at: Ts | null; config_version: number | null };

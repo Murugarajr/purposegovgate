@@ -12,14 +12,15 @@ import {
   type MaterialParams,
   type ReasonCode,
 } from '@pgg/core';
+import { sql } from 'kysely';
 import { isCurrentOwner } from '../approvals/approvals';
 import { credentialNoLongerValid, integrationStillAuthenticates, resolveRequesterRef, type IntegrationIdentity } from '../auth/auth';
 import { AuditWriteError, insertAudit, type AuditInput } from '../audit/audit';
 import type { AppConfig } from '../config/env';
 import { classifyDbError, DeterministicOperationError, NotImplementedInSliceError, UnsupportedOperationError } from '../db/errors';
 import type { Db } from '../db/pool';
-import { commitAttemptCommitted, confirmCommit } from '../db/reconcile';
-import { withExecutionTx, type Trx } from '../db/tx';
+import { commitAttemptCommitted, confirmCommit, usageStartRecorded } from '../db/reconcile';
+import { isCommitPhaseError, withExecutionTx, type Trx } from '../db/tx';
 import type { BusinessResult, ResponseOnly } from '../intake/intake';
 import { applyLocalWrite, localWriteFor } from '../intake/local-writes';
 import { modelOf } from '../intake/intake';
@@ -29,6 +30,7 @@ import { loadRegistrySnapshot } from '../intake/snapshot';
 import { describeRequest, statusBody } from '../intake/status';
 import { serverNow, type Clock } from '../time';
 import { RecheckFailure, evalRequestOf, executedWriteRetryBody, type Receipt } from './receipt';
+import { insertUsageStart } from './usage-start';
 
 export interface ExecuteDeps {
   db: Db;
@@ -88,6 +90,10 @@ const transient = (code: string, explanation = 'The attempt could not be complet
  */
 export async function runExecute(deps: ExecuteDeps, input: ExecuteInput, depth = 0): Promise<ExecuteResult> {
   const attemptId = uuidv7();
+  // T_start (S5 repair of D3): an authorized local attempt is recorded as STARTED, and priced, in its own short transaction BEFORE the commit point. If that cannot be done
+  // durably the attempt does not run. The attempt ID is the start's identity and is carried through the commit point and T_close.
+  const notStarted = await recordStart(deps, input, attemptId);
+  if (notStarted) return notStarted;
   const stage: Stage = { current: 'l1' };
   let committed: ExecuteResult;
   try {
@@ -106,6 +112,46 @@ export async function runExecute(deps: ExecuteDeps, input: ExecuteInput, depth =
     return { kind: 'business', httpStatus: 200, body: output ? { ...rest.body, output } : rest.body };
   }
   return committed;
+}
+
+/**
+ * T_start (S5 repair of D3). Shared L1, then the request row under NOWAIT. Only an AUTHORIZED LOCAL_WRITE request that belongs to this integration and requester, in the current
+ * generation, is an attempt that can begin: a replay, a status read, an approval wait, a terminal request and a hosted request (which starts in its reservation transaction)
+ * record nothing and go on to the commit transaction, which answers them exactly as before. The start row and its price are written together, in this transaction.
+ * Returns null to go on, or the response to give: if the start cannot be durably recorded, nothing is run (fail closed) and nothing is counted.
+ */
+async function recordStart(deps: ExecuteDeps, input: ExecuteInput, attemptId: string): Promise<ExecuteResult | null> {
+  const stage: Stage = { current: 'l1' };
+  try {
+    await withExecutionTx(deps.db, 'start', async (trx) => {
+      stage.current = 'body';
+      if (!(await integrationStillAuthenticates(trx, input.integration))) return;
+      const sys = await trx.selectFrom('system_state').select(['environment_generation', 'mode']).executeTakeFirst();
+      if (!sys || sys.mode === 'MAINTENANCE') return;
+      const ref = await resolveRequesterRef(trx, input.requesterRef, input.integration.id, sys.environment_generation);
+      if (!ref.ok) return;
+      stage.current = 'l2';
+      const request = await trx
+        .selectFrom('action_requests').select(['id', 'status', 'action_class', 'agent_id', 'environment_generation'])
+        .where('id', '=', input.requestId).where('integration_id', '=', input.integration.id).where('requester_account_id', '=', ref.accountId)
+        .forUpdate().noWait().executeTakeFirst();
+      stage.current = 'body';
+      if (!request || request.environment_generation !== sys.environment_generation || request.status !== 'AUTHORIZED' || request.action_class !== 'LOCAL_WRITE') return;
+      await insertUsageStart(trx, { startId: attemptId, requestId: request.id, agentId: request.agent_id, kind: 'TOOL', startedAt: await serverNow(trx, deps.clock) });
+    });
+    return null;
+  } catch (err) {
+    const f = classifyDbError(err);
+    if (f.kind === 'LOCK_TIMEOUT' && stage.current === 'l2') return { ...refuse(input, null, 409, 'ACTION_IN_PROGRESS'), retryAfter: 1, audit: undefined };
+    if (f.kind === 'CONNECTION_LOST' || isCommitPhaseError(err)) {
+      // The COMMIT may or may not have happened. If the start is durable the attempt proceeds (it has begun and is counted once); if it cannot be found it does not run.
+      if ((await confirmCommit(usageStartRecorded(deps.db, attemptId), { recheckMs: deps.recheckMs })) === 'COMMITTED') return null;
+    }
+    return transient(
+      f.kind === 'LOCK_TIMEOUT' ? 'governance_change_in_progress' : 'start_not_recorded',
+      'The attempt could not be recorded as started, so it was not run. Nothing was executed and the request is unchanged. Retry.',
+    );
+  }
 }
 
 async function mapError(deps: ExecuteDeps, input: ExecuteInput, err: unknown, stage: Stage, attemptId: string, depth: number): Promise<ExecuteResult> {
@@ -205,6 +251,10 @@ async function commitTx(deps: ExecuteDeps, trx: Trx, input: ExecuteInput, attemp
     return { kind: 'business', httpStatus: 200, body: request.status === 'DISPATCHED' && body.hosted_state === 'in_flight' ? { ...body, primary_reason_code: 'ACTION_IN_PROGRESS' } : body };
   }
   if (request.status !== 'AUTHORIZED') throw new NotImplementedInSliceError('Execution of this request state');
+  // Fail closed: a local attempt reaches revalidation and the commit point only with its durable start. (A request that became AUTHORIZED after T_start looked is asked to retry.)
+  if (request.action_class === 'LOCAL_WRITE' && !(await trx.selectFrom('usage_starts').select('start_id').where('start_id', '=', attemptId).executeTakeFirst())) {
+    return transient('start_not_recorded', 'The attempt was not recorded as started, so it was not run. Nothing was executed and the request is unchanged. Retry.');
+  }
 
   // ---- revalidation (R13) ----
   const evalReq = evalRequestOf(material);
@@ -267,7 +317,7 @@ async function commitTx(deps: ExecuteDeps, trx: Trx, input: ExecuteInput, attemp
       if (consumed.length !== 1) throw new RevalidationFailure(request.id, [finding('APPROVAL', 'APPROVAL_INVALIDATED')], 'APPROVAL_INVALIDATED', ev.policyVersion, ev.scopeValues); // R14.2
     }
     await trx.updateTable('action_requests').set({ status: 'DISPATCHED', previous_status: 'AUTHORIZED', primary_reason_code: null, dispatched_at: now }).where('id', '=', request.id).where('status', '=', 'AUTHORIZED').execute();
-    await insertReservation(trx, { requestId: request.id, dispatchAttemptId: attemptId, correlationId: request.correlation_id, generation, policyVersion: ev.policyVersion, toolName, timeoutMs: deps.config.modelTimeoutMs, now, actor: 'APPROVAL' });
+    await insertReservation(trx, { requestId: request.id, agentId: request.agent_id, dispatchAttemptId: attemptId, correlationId: request.correlation_id, generation, policyVersion: ev.policyVersion, toolName, timeoutMs: deps.config.modelTimeoutMs, now, actor: 'APPROVAL' });
     const ticket: DispatchTicket = {
       requestId: request.id, dispatchAttemptId: attemptId, correlationId: request.correlation_id, generation, policyVersion: ev.policyVersion,
       caller: { kind: 'AGENT', integration: input.integration, requesterRef: input.requesterRef }, messages,
@@ -297,7 +347,7 @@ async function commitTx(deps: ExecuteDeps, trx: Trx, input: ExecuteInput, attemp
     decision: 'ALLOW', policyVersion: ev.policyVersion, payload: { outcome: 'EXECUTED', operation: 'LOCAL_WRITE', tool: toolName },
   });
   await trx.updateTable('action_requests').set({ status: 'EXECUTED', previous_status: 'AUTHORIZED', primary_reason_code: null }).where('id', '=', request.id).execute();
-  await trx.insertInto('execution_attempts').values({ attempt_id: attemptId, request_id: request.id, kind: 'LOCAL', outcome: 'COMMITTED', created_at: now }).execute();
+  await trx.insertInto('execution_attempts').values({ attempt_id: attemptId, request_id: request.id, kind: 'LOCAL', outcome: 'COMMITTED', start_id: attemptId, created_at: now }).execute();
   const target = material.params[write.targetParameter];
   await trx.insertInto('operation_receipts').values({
     request_id: request.id, outcome_reference: committed.eventId, operation_type: write.operationType, completed_at: now, completion_status: 'COMPLETED', target_ref: target ?? null,
@@ -362,7 +412,11 @@ async function close(
         });
         body = { request_id: request.id, decision: 'ALLOW', status: 'FAILED', primary_reason_code: null, explanation: 'The approved operation failed and nothing was applied. Submit a new request.', replay: false };
       }
-      await trx.insertInto('execution_attempts').values({ attempt_id: args.attemptId, request_id: request.id, kind: 'LOCAL', outcome: 'ROLLED_BACK', created_at: now }).execute();
+      // References the start of THIS attempt when one was recorded (a local write). A hosted request that failed revalidation has none, and an attempt row older than 0009 never had one.
+      await trx.insertInto('execution_attempts').values({
+        attempt_id: args.attemptId, request_id: request.id, kind: 'LOCAL', outcome: 'ROLLED_BACK', created_at: now,
+        start_id: sql<string | null>`(select start_id from usage_starts where start_id = ${args.attemptId})`,
+      }).execute();
       return { kind: 'business', httpStatus: 200, body } satisfies BusinessResult;
     });
   } catch {

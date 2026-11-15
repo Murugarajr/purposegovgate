@@ -13,6 +13,7 @@ import type { ModelAdapter, AdapterOutcome } from '../model/adapter';
 import { sha256Hex } from '../security/hash';
 import { serverNow, type Clock } from '../time';
 import { runRelease, type ReleaseCaller, type ReleaseResult } from './release';
+import { insertUsageStart } from './usage-start';
 // The Hosted Model Operation (R32): reservation rows, the single provider call, and result recording (design 6.1, S4 amendments D4 and D5).
 // A provider call happens ONLY here, in `runHostedCall`, and ONLY from a ticket that a handler received after its reservation COMMIT was
 // acknowledged. Nothing that reconciles an uncertain commit, nothing in the release module and nothing in a sweeper imports the adapter.
@@ -51,9 +52,11 @@ export function draftMessagesOf(material: MaterialParams): ModelMessage[] {
  */
 export async function insertReservation(
   trx: Trx,
-  a: { requestId: string; dispatchAttemptId: string; correlationId: string; generation: string; policyVersion: string; toolName: string; timeoutMs: number; now: Date; actor: string },
+  a: { requestId: string; agentId: string; dispatchAttemptId: string; correlationId: string; generation: string; policyVersion: string; toolName: string; timeoutMs: number; now: Date; actor: string },
 ): Promise<void> {
-  await trx.insertInto('execution_attempts').values({ attempt_id: a.dispatchAttemptId, request_id: a.requestId, kind: 'HOSTED', outcome: 'DISPATCHED', created_at: a.now }).execute();
+  // The invocation start and its price (D3) are written first, in this same transaction, so the DISPATCHED row can reference them and no dispatch exists without them.
+  await insertUsageStart(trx, { startId: a.dispatchAttemptId, requestId: a.requestId, agentId: a.agentId, kind: 'MODEL', startedAt: a.now });
+  await trx.insertInto('execution_attempts').values({ attempt_id: a.dispatchAttemptId, request_id: a.requestId, kind: 'HOSTED', outcome: 'DISPATCHED', start_id: a.dispatchAttemptId, created_at: a.now }).execute();
   await trx.insertInto('dispatch_leases').values({ request_id: a.requestId, dispatch_attempt_id: a.dispatchAttemptId, owner_process: `pid-${process.pid}`, heartbeat_at: a.now }).execute();
   await insertAudit(trx, {
     requestId: a.requestId, correlationId: a.correlationId, generation: a.generation, policyVersion: a.policyVersion,

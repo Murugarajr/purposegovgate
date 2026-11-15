@@ -474,7 +474,7 @@ async function intakeTx(
       ...common, actorId: 'execution-service', actorType: 'SYSTEM', action: 'EXECUTION_INTENT', resourceType: 'TOOL', resourceId: b.resource_id, decision,
       payload: { operation: 'HOSTED_MODEL', tool: snapshot.tool?.name ?? null },
     });
-    await insertReservation(trx, { requestId: ids.requestId, dispatchAttemptId: ids.dispatchAttemptId, correlationId: b.correlation_id, generation, policyVersion, toolName: snapshot.tool?.name ?? '', timeoutMs: deps.config.modelTimeoutMs, now, actor: 'POLICY_ENGINE' });
+    await insertReservation(trx, { requestId: ids.requestId, agentId: material.agent, dispatchAttemptId: ids.dispatchAttemptId, correlationId: b.correlation_id, generation, policyVersion, toolName: snapshot.tool?.name ?? '', timeoutMs: deps.config.modelTimeoutMs, now, actor: 'POLICY_ENGINE' });
     body.hosted_state = 'in_flight';
     body.explanation = 'The model call was reserved and is being made once. Its outcome is recorded when it ends; it is never sent again.';
     return {

@@ -188,20 +188,37 @@ interface AttemptRow {
   agent_id: string;
 }
 /**
- * Phase B: the invocation-start facts (D3). A HOSTED DISPATCHED row is one model invocation (it counts even if the request later became unknown). A LOCAL COMMITTED or
- * ROLLED_BACK row is one tool invocation. Terminal hosted outcome rows are not facts. Each is priced at the configuration in effect when the attempt began.
+ * Phase B: the invocation-start facts (D3). One fact per durable start (`usage_starts`): a local attempt recorded by T_start, a hosted attempt recorded in its reservation transaction.
+ * The start carries its own price, read in the transaction that recorded it. Attempt rows are facts only as a LEGACY fallback, when no start exists for the attempt: a hosted
+ * DISPATCHED row is one model invocation, a LOCAL COMMITTED or ROLLED_BACK row one tool invocation, priced by the timestamp lookup. Terminal rows of an attempt that has a start,
+ * terminal hosted outcome rows, replays and status reads are never facts.
  */
 async function ingestAttempts(trx: Trx, ctx: Ctx, configs: ActiveConfig[]): Promise<number> {
+  // (1) DURABLE STARTS (migration 0009). The start row already carries the units and the configuration version read in the transaction that recorded it, so the fact is a plain
+  // copy: nothing is priced here. The primary key of `usage_facts` makes a repeated scan or a second worker instance copy it once.
+  const started = (
+    await sql<{ fact_id: string }>`
+      insert into usage_facts (fact_id, request_id, agent_id, kind, units, config_version, occurred_at)
+      select s.start_id, s.request_id, s.agent_id, s.kind, s.units, s.config_version, s.started_at
+      from usage_starts s
+      where s.started_at > ${ctx.since} and s.started_at <= ${ctx.now}
+        and not exists (select 1 from usage_facts f where f.fact_id = s.start_id)
+      order by s.started_at, s.start_id limit ${SCAN_BATCH}
+      on conflict do nothing returning fact_id`.execute(trx)
+  ).rows.length;
+  // (2) LEGACY attempt rows: an attempt row is a fact ONLY when no durable start exists for that attempt (rows written before 0009, and fixtures). A terminal row of an attempt that has
+  // a start is never a second fact, and neither is a hosted DISPATCHED row that has one. These are priced by the timestamp lookup below, which is why it is the fallback and not the rule.
   const rows = (
     await sql<AttemptRow>`
       select e.attempt_id, e.request_id, e.kind, e.created_at, r.agent_id
       from execution_attempts e join action_requests r on r.id = e.request_id
       where e.created_at > ${ctx.since} and e.created_at <= ${ctx.now}
         and ((e.kind = 'LOCAL' and e.outcome in ('COMMITTED', 'ROLLED_BACK')) or (e.kind = 'HOSTED' and e.outcome = 'DISPATCHED'))
+        and not exists (select 1 from usage_starts s where s.start_id = e.attempt_id)
         and not exists (select 1 from monitor_processed p where p.source_type = 'EXECUTION_ATTEMPT' and p.source_id = e.attempt_id)
       order by e.created_at, e.attempt_id limit ${SCAN_BATCH}`.execute(trx)
   ).rows;
-  if (rows.length === 0) return 0;
+  if (rows.length === 0) return started;
   const claimed = new Set(
     (await sql<{ source_id: string }>`insert into monitor_processed (source_type, source_id) select 'EXECUTION_ATTEMPT', x from unnest(${rows.map((r) => r.attempt_id)}::uuid[]) as x on conflict do nothing returning source_id`.execute(trx)).rows.map((r) => r.source_id),
   );
@@ -214,7 +231,7 @@ async function ingestAttempts(trx: Trx, ctx: Ctx, configs: ActiveConfig[]): Prom
       values (${a.attempt_id}, ${a.request_id}, ${a.agent_id}, ${kind}, ${unitCost(kind, priced.config)}, ${priced.version}, ${a.created_at}) on conflict do nothing`.execute(trx);
     n += 1;
   }
-  return n;
+  return started + n;
 }
 async function evidenceFacts(trx: Trx, agentId: string, from: Date, to: Date): Promise<Evidence[]> {
   const r = await sql<{ fact_id: string; request_id: string }>`select fact_id, request_id from usage_facts where agent_id = ${agentId} and occurred_at > ${from} and occurred_at <= ${to} order by occurred_at desc, fact_id limit ${EVIDENCE_PER_RAISE}`.execute(trx);
