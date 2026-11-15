@@ -703,7 +703,7 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
   - **Dependencies:** S4
   - **Verify:** `npm run test:db -- T-01 O-03`; `node scripts/check-mcp-deps.mjs`
   - **Accept:** T-01 and O-03 are implemented. O-03 checks that the route table has no reset, maintenance or audit-mutation routes, and that MCP is GET-only.
-  - **S5 result:** migration `0008_mcp_tokens`; `operator mcp-token issue|revoke|list` (the token is on stdout once and alone); `GET /api/v1/read/*` with six routes behind six scopes, authenticated per call (unexpired, unrevoked, active account, scope) and authorized against current roles and object-level visibility; `apps/mcp` with exactly the six approved tools, an HTTP-only client that talks to one configured origin and refuses redirects. Dependencies added: `@modelcontextprotocol/sdk` 1.32.2 and `zod` (its peer) in `apps/mcp`; `@axe-core/playwright` 4.14.0 (dev). Tests: `T-01.mcp-tokens` (10), `T-02.operator-cli` (2), `O-03.route-table` (6), `V-02.visibility` (6), `V-03.output-surfaces` (4), `apps/mcp/src/mcp.test` (13), `check:mcp-deps` passes.
+  - **S5 result:** migration `0008_mcp_tokens`; `operator mcp-token issue|revoke|list` (the token is on stdout once and alone); `GET /api/v1/read/*` with six routes behind six scopes, authenticated per call (unexpired, unrevoked, active account, scope) and authorized against current roles and object-level visibility; `apps/mcp` with exactly the six approved tools, an HTTP-only client that talks to one configured origin and refuses redirects. Dependencies added: `@modelcontextprotocol/sdk` 1.32.2 and `zod` (its peer) in `apps/mcp`; `@axe-core/playwright` 4.14.0 (dev). Tests: `T-01.mcp-tokens` (10), `T-02.operator-cli` (2), `O-03.route-table` (6), `V-02.visibility` (the test; 6, and 9 after the S5 repair; not the V-02 exception), `V-03.output-surfaces` (4), `apps/mcp/src/mcp.test` (13), `check:mcp-deps` passes.
   - _Requirements: 11.11, 16.1, 17.1, 17.2, 22.1 to 22.4, 29.5; Design: §2.6, §8.2_
 
 - [x] 24. Inventory, scope and limitations views
@@ -728,8 +728,9 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
 
 - [ ] 26. **Checkpoint S5: human review**
   - **Status: implemented and verified by TARGETED, change-based tests; awaiting your review. Leave unchecked until approved.** No full suite, `ci:local`, all-DB or all-e2e run was made for S5 (policy of the S4 review). The last full run is the S4 baseline (`ci-s4-final`, `d9bf968`), carried forward unchanged and not repeated; the complete regression is the final-candidate gate.
-  - **Targeted results, the commands, what was not rerun, the migration and dependency review, and the manual checks:** see `docs/implementation-notes.md`, "S5".
-  - **Carried forward, open:** **EX-1** blocks the final submission; **V-01** (Docker) and **V-02** (remote workflow) NOT RUN; the manual accessibility and theme checks NOT RUN; migrations 0005 to 0008 and the seed are not applied to `pgg_dev` (commands reported, awaiting separate approval).
+  - **S5 repair (after the acceptance-gap review): implemented and verified by targeted tests; still awaiting your review.** One durable, priced invocation start per execution attempt (migration `0009_usage_starts`, T_start, in-transaction pricing for hosted reservations, monitor copies starts, attempt rows only as a fallback), the three visibility tests, and the documentation corrections. **Checkpoint 26 stays unchecked until the manual keyboard-only and theme-restraint checklist has actually been performed** (NOT RUN) and you accept the result.
+  - **Targeted results, the commands, retained versus session-only evidence, what was not rerun, the migration and dependency review, and the manual checks:** see `docs/implementation-notes.md`, "S5" and "S5 repair".
+  - **Carried forward, open:** **EX-1** blocks the final submission; **V-01** (Docker) and **V-02 (the exception: the remote GitHub Actions run)** NOT RUN; the manual accessibility and theme checks NOT RUN; migrations 0005 to 0009 and the seed are not applied to `pgg_dev` (commands reported, awaiting separate approval). Not to be confused with **V-02.visibility, the S5 test file**.
   - Review: monitoring, MCP and views; tests M-01, M-02, T-01, O-03 and U-01 implemented; manual check of the Halloween theme for restraint.
   - Stop for your approval before S6.
 
@@ -844,7 +845,7 @@ Every design test (§10.2) and every planning-added test is mapped to the task t
 | s1-flow, s2-approval, s2-refund, s3-governance, s4-draft, s4-outbox, s5-monitoring, s5-views | 7.2, 10.2, 12.1, 15, 19.1, 19.2, 22.2, 24 | Slice end-to-end flows |
 | docs:check | 30 | Submission documentation |
 
-All 71 design tests are mapped (the 62 above plus K-05, H-15, H-16 and H-17 from S4, and M-03, M-04, V-02, V-03 and T-02 from S5). TC-001 to TC-031 in `docs/implementation-notes.md` are covered by these tests and the slice end-to-end flows.
+All 71 design tests are mapped (the 62 above plus K-05, H-15, H-16 and H-17 from S4, and M-03, M-04, V-02.visibility (the test, not the V-02 exception), V-03 and T-02 from S5; M-05 is a planning addition of the S5 repair). TC-001 to TC-031 in `docs/implementation-notes.md` are covered by these tests and the slice end-to-end flows.
 
 ---
 
