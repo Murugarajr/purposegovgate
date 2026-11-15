@@ -9,7 +9,7 @@ import { dbUrl } from '../../src/config/db-urls';
 import { loadConfig, type AppConfig } from '../../src/config/env';
 import { createDb, type Db } from '../../src/db/pool';
 import { sha256Hex } from '../../src/security/hash';
-import { TEST_DB_NAME, TEST_ENV_FILE, assertTestDatabaseName, loadClusterEnv } from './test-target';
+import { TEST_DB_NAME, TEST_ENV_FILE, assertHarnessDatabaseName, assertTestDatabaseName, loadClusterEnv } from './test-target';
 
 export const IDS = {
   ticketsDataset: '00000000-0000-4000-8000-0000000000f1',
@@ -28,7 +28,7 @@ export const PURPOSE =
 /** Strings that exist only as protected fixture values. None may ever appear in a denial, audit row, timeline or log. */
 export const PROTECTED_MARKERS = ['PROHIBITED-MARKER', 'RESTRICTED-MARKER', 'alex.synthetic', 'sam.synthetic', 'robin.synthetic', 'kim.synthetic'];
 
-interface TestSecrets {
+export interface TestSecrets {
   integrationKey: string;
   agentInboundKey: string;
   digestKey: string;
@@ -62,16 +62,19 @@ export interface PostOpts {
 export async function startHarness(
   extra: Partial<AppDeps> = {},
   configOverrides: Partial<AppConfig> = {},
-  opts: { makeDb?: (url: string) => Db } = {},
+  opts: { makeDb?: (url: string) => Db; database?: string; secrets?: TestSecrets } = {},
 ): Promise<Harness> {
   loadClusterEnv();
   assertTestDatabaseName(process.env.PGG_DB_NAME ?? '');
-  const secrets = JSON.parse(readFileSync(TEST_ENV_FILE, 'utf8')) as TestSecrets;
+  // pgg_test by default. The reset tests start a server against pgg_reset_check with the secrets and generation they seeded it with.
+  const database = opts.database ?? TEST_DB_NAME;
+  assertHarnessDatabaseName(database);
+  const secrets = opts.secrets ?? (JSON.parse(readFileSync(TEST_ENV_FILE, 'utf8')) as TestSecrets);
   const config = loadConfig(
     {
       ...process.env,
       NODE_ENV: 'test',
-      PGG_DB_NAME: TEST_DB_NAME,
+      PGG_DB_NAME: database,
       AGENT_INBOUND_KEY: secrets.agentInboundKey,
       DIGEST_KEY: secrets.digestKey,
       SESSION_SECRET: secrets.sessionSecret,
@@ -83,7 +86,7 @@ export async function startHarness(
     },
     configOverrides,
   );
-  if (!config.databaseUrl.endsWith(`/${TEST_DB_NAME}`)) throw new Error('harness is not pointed at the test database');
+  if (!config.databaseUrl.endsWith(`/${database}`)) throw new Error('harness is not pointed at the intended test database');
   const db = opts.makeDb ? opts.makeDb(config.databaseUrl) : createDb(config.databaseUrl, { max: 30 });
   const logs: string[] = [];
   const logStream = { write: (s: string) => void logs.push(String(s)) } as unknown as NodeJS.WritableStream;
@@ -91,8 +94,8 @@ export async function startHarness(
   await app.ready();
 
   const owner = async <T,>(text: string, params: unknown[] = []): Promise<T[]> => {
-    assertTestDatabaseName(TEST_DB_NAME);
-    const c = new pg.Client({ connectionString: dbUrl('pgg_owner', TEST_DB_NAME) });
+    assertHarnessDatabaseName(database);
+    const c = new pg.Client({ connectionString: dbUrl('pgg_owner', database) });
     await c.connect();
     try {
       await c.query('SET search_path TO pgg');
