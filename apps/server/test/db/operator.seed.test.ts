@@ -6,7 +6,6 @@ import { dbUrl } from '../../src/config/db-urls';
 import { createDb, type Db } from '../../src/db/pool';
 import { SeedError, parseSeed, passwordVarName, seedEnvironment } from '../../src/seed';
 import { startHarness, type Harness } from './harness';
-import { refundKit } from './refund-kit';
 import { REPO_ROOT, TEST_DB_NAME, assertTestDatabaseName } from './test-target';
 
 let h: Harness;
@@ -106,7 +105,7 @@ describe('operator.seed', () => {
     expect(hr[0]!.n).toBe('0'); // the HR dataset is deliberately not linked to the support use case
   });
 
-  it('EX-1: the seeded integration is registered with its version, vendor and owner, keeps its provenance, and no exception notice is derived', async () => {
+  it('EX-1: the seeded integration is registered with its version, vendor and owner and keeps its provenance', async () => {
     const rows = await h.owner<{ name: string; description: string; version: string | null; owner_account_id: string | null; registered_by: string | null; vendor: string; owner: string; status: string; has_key: boolean }>(
       `select i.name, i.description, i.version, i.owner_account_id, i.registered_by, v.name as vendor, a.username as owner, i.status, (i.key_hash is not null) as has_key
        from integrations i join vendors v on v.id = i.vendor_id join accounts a on a.id = i.owner_account_id where i.id = '00000000-0000-4000-8000-0000000000e1'`); // the seeded row; other test files add integrations of their own
@@ -114,11 +113,8 @@ describe('operator.seed', () => {
       name: 'Support & Refund Demo Integration', description: 'Seeded demonstration integration for the support and refund agent in the PurposeGovGate demo environment.', version: '1.0.0-demo', owner_account_id: '00000000-0000-4000-8000-0000000000a3',
       registered_by: null, vendor: 'PurposeGovGate Demo', owner: 'demo-business-owner', status: 'ACTIVE', has_key: true,
     }]); // registered_by stays null: no authenticated person registered it, and the row does not claim one did
-    expect((await h.owner<{ n: string }>('select count(*) n from integrations where registered_by is null and (version is null or owner_account_id is null or vendor_id is null)'))[0]!.n).toBe('0'); // nothing operator-seeded lacks its metadata
-    const k = refundKit(h);
-    const limits = await k.api('demo-admin', 'GET', '/api/v1/limitations');
-    expect(limits.status).toBe(200);
-    expect(limits.json.dataDerived).toEqual([]);
+    // Whole-table claims ("nothing seeded is incomplete", "no exception notice") are NOT made here: pgg_test is shared, and other test files add incomplete integrations of their own (N-01, P-03). They are
+    // made on a fresh database in EX-1.seeded-environment.test.ts.
   });
   it('holds only synthetic fixture rows', async () => {
     for (const t of ['support_tickets_demo', 'product_kb_demo', 'hr_records_demo']) {

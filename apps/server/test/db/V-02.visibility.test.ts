@@ -86,10 +86,15 @@ async function pageAll(who: string, base = '/api/v1/audit?limit=7') {
   const seen: string[] = [];
   let before: string | null = null;
   let total = -1;
-  for (let i = 0; i < 200; i += 1) {
+  // The guard against a page chain that never ends comes from the first answer: as many pages as `total` needs at this page size, plus two. (A fixed 200 pages of 7 stopped at 1400 events,
+  // which a full suite exceeds; if paging loses or repeats an event, the length assertions that follow each call still fail.)
+  const pageSize = Number(/[?&]limit=(\d+)/.exec(base)?.[1] ?? 20);
+  let maxPages = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < maxPages; i += 1) {
     const r = await get(who, `${base}${before ? `&before_seq=${before}` : ''}`);
     expect(r.status, r.text).toBe(200);
     total = r.json.total;
+    maxPages = Math.ceil(total / pageSize) + 2;
     seen.push(...r.json.events.map((e: any) => e.requestId));
     before = r.json.nextBeforeSeq;
     if (!before) break;
