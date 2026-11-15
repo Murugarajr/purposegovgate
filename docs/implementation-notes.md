@@ -1578,7 +1578,7 @@ Authorized at the S3 preflight with decisions D1 to D8, recorded as design secti
 - **Audit summary (R15.7)** is metadata only: operation, outcome class, output length, output SHA-256, draft-check version and result counts. The prompt template version (`draft-v1`) is recorded on the reservation event. No prompt text, output text or provider body is audited, logged or exported (tests scan the audit events, decisions, logs and the evidence bundle).
 - **Seed.** Permissions `...0204` (draft, WRITE) and `...0205` (publish, EXTERNAL_COMMUNICATION), and rule `RULE-EXTERNAL-COMMUNICATION-APPROVAL` (REQUIRE_APPROVAL, Business Owner). R7.4 does not make EXTERNAL_COMMUNICATION high-impact; R28.3 is satisfied through R7.5 by this explicit rule.
 
-**Verification (exact, executed).** Final full `npm run ci:local` on the committed tree: exit 0 (log `.local/logs/ci-s4-final.txt`). `check:secrets` (250 files), `check:mcp-deps`, `check:test-code` with self-tests, lint, `lint:selftest`, typecheck and build passed. Unit: core 109, agent 88, mcp 13, server 139, web 16 (365). Server DB tests: **472 passed in 48 files**. e2e: **21 passed** in Chromium against `pgg_e2e`. These are the executed runner totals. The S4 test files and what they cover:
+**Verification (exact, executed).** Final full `npm run ci:local` on the working tree that was then committed unchanged as `cf98111`, `28908a8` and `d9bf968` (only this notes file and `tasks.md` were edited after the run ended): exit 0 (log `.local/logs/ci-s4-final.txt`). `check:secrets` (250 files), `check:mcp-deps`, `check:test-code` with self-tests, lint, `lint:selftest`, typecheck and build passed. Unit: core 109, agent 88, mcp 13, server 139, web 16 (365). Server DB tests: **472 passed in 48 files**. e2e: **21 passed** in Chromium against `pgg_e2e`. These are the executed runner totals. The S4 test files and what they cover:
 - Unit: `H-01.adapter` (27: the whole classification table against a real local HTTP server, the injected timer for the abort, DNS and TLS), `release.boundary` (4), `bootstrap` (2); core `release.classifier` (5) and `draft` (9); agent `draft` (7).
 - DB: `H-02.hosted` (8), `C-09.no-locks` (3), `H-09.unknown-outcomes` (14: K-04, H-09, the sweeper, recording, A-01 for hosted), `K-03.crash` (2: K-03 and K-05, real SIGKILL of a child process, provider calls counted by a real local server), `H-15.reservation` (5: H-15 and H-17), `H-16.concurrent-release` (5), `H-release` (13: H-05, H-06, H-08, H-11, H-12, H-13, H-14, S-03), `H-release.integration` (4: D3), `H-outbox.registry` (6), `H-timeout.caller-abort` (1: D7), migration 0006 in `migrations.updown`.
 - e2e: `s4-draft`, `s4-outbox`.
@@ -1604,3 +1604,30 @@ Authorized at the S3 preflight with decisions D1 to D8, recorded as design secti
 - The demo console relay (`/api/v1/demo/chat`) times out at 20 s.
 - `phrase_lists` (versioned, governed) is S5: S4 uses the in-code `demo-phrases-v1`. The draft checks are limited demonstration checks and not a claim of content safety. Monitoring alerts on them are S5.
 - R7.8 labels on the S5 views, EX-1 (blocks final submission), V-01 and V-02 remain open as before.
+
+## Verification policy from the S4 review onward (user instruction)
+
+This policy supersedes the earlier instruction to run full verification at every slice checkpoint.
+
+**Development verification.** For each feature or fix: run its new or changed unit tests; run the directly affected existing regression tests; run focused DB or HTTP integration files when persistence, authorization, transactions or API behavior change; run only the relevant Playwright spec when a browser journey changes; run the applicable lint and typecheck and the lightweight safety checks; run the migration and grant tests when schema or privileges change. Affected existing paths are tested too. Unrelated suites are not run to raise a count.
+
+**No automatic full-suite closeout.** No `ci:local`, all-DB-files, all-e2e, three-consecutive-run or broad mutation campaign at a feature or slice checkpoint. Documentation-only edits do not repeat unchanged verification. Bugs get focused regression tests. Mutation checks are optional and targeted.
+
+**Cross-cutting changes** (shared authentication, authorization, governance locking, transaction helpers, dispatch or release, broad schema behavior): identify the affected regression set and run that set. A full suite before the final gate needs a stated concrete reason and the user's approval first. Runs are not silently broadened.
+
+**Full verification stays intact.** No tests deleted or skipped, no assertion weakened, no timeout raised to get a green run, no check removed from `ci:local`.
+
+**Checkpoint reports** state: tests actually run and their results; what was intentionally not rerun; which earlier baseline evidence is carried forward; known failures, flakes and deferred full-regression verification. A selectively tested commit is never described as "the full suite passes".
+
+**Final release gate.** After the last implementation phase and fixes, the final candidate gets the complete unit, integration/DB, e2e, build, lint, typecheck, secret, dependency-boundary and test-artifact verification. Failures are resolved and the affected tests rerun, with broader reruns when the fixes warrant it. No final submission or compliance claim is made before this gate passes and the blocking exceptions (EX-1, V-01, V-02 and the open R7.8 labels) are resolved.
+
+### Retained baseline at the end of S4 (historical evidence, not rerun)
+
+- **Implementation commits:** `cf98111`, `28908a8`, `d9bf968`.
+- **Source:** `.local/logs/ci-s4-final.txt`, one `npm run ci:local` run, exit 0, started about 00:48 and ended 01:02 on 2026-11-15. The only tracked files modified after the run started were this notes file and `tasks.md` (checked by file modification time, not by content hash). The commits were made at 01:09.
+- **Reported results:** unit 365 (core 109, agent 88, mcp 13, server 139, web 16); DB 472 passed in 48 files; e2e 21 passed; static checks passed (`check:secrets` 250 files, `check:mcp-deps`, `check:test-code`, lint, lint self-test, typecheck, build).
+- **How the DB total was obtained:** the 472 tests in 48 files come from one `vitest run -c vitest.db.config.ts` invocation (`fileParallelism: false`, shared database, 601.76 s). It is not a sum of file-by-file runs. File-by-file runs (one vitest file per command, used under heavy machine load) were done during development, but their terminal output was not retained, so they are not part of this baseline and their counts must not be added to it.
+- **Per-file S4 counts** in the S4 section above (for example `H-02.hosted` 8) were reported from those file-by-file runs. The retained final log shows only the DB summary line, so those per-file counts and the K-03/K-05, H-15/H-16/H-17 and D7 results are individually confirmed only through the single-invocation pass of all 48 files. The six S4 mutation checks have no retained log either.
+- **Earlier runs in the same session, retained:** `db-s4-1` (7 failed of 468 in 47 files, test expectations that predated the seed change and migration 0006), `ci-s4-2` (DB 470/47 files passed, 2 e2e failed), `ci-s4-3` (DB 2 failed of 472: the `1250` UUID flake in `H-03.receipts` and a 30 s timeout in `rule-id-reserve`), `ci-s4-4` (DB 472 passed, 1 e2e failed on a strict-mode locator in `s3-governance`). `ci-s4-final` is the first run in which every stage passed. It was not repeated, and no claim of repeated stability is made.
+- **Known flakes carried forward:** 30 s timeouts in `rule-id-reserve`, `config.removal` (policy-rule removal) and `operator.seed` under heavy machine load, and one 5 s timeout in `check-mcp-deps`. They are attributed to load and are not fixed. Timeouts were not raised.
+- **What this baseline does not cover:** any commit after `d9bf968`. Later commits are covered only by the targeted verification they report.
