@@ -6,6 +6,8 @@ import {
   redactRecord,
   requestDigest,
   uuidv7,
+  validatePublishParams,
+  validateDraftParams,
   type ActionRequestBody,
   type Classification,
   type Decision,
@@ -21,13 +23,15 @@ import { sql } from 'kysely';
 import { credentialNoLongerValid, integrationStillAuthenticates, resolveRequesterRef, type IntegrationIdentity } from '../auth/auth';
 import { AuditWriteError, insertAudit, type AuditInput } from '../audit/audit';
 import type { AppConfig } from '../config/env';
-import { classifyDbError, DeterministicOperationError, NotImplementedInSliceError } from '../db/errors';
+import { classifyDbError, DeterministicOperationError, InvalidOperationParamsError, NotImplementedInSliceError, UnsupportedOperationError } from '../db/errors';
 import type { Db } from '../db/pool';
 import { confirmCommit, intakeAttemptCommitted } from '../db/reconcile';
 import { withExecutionTx, type Trx } from '../db/tx';
 import { createApprovalTask, type OwnerRole } from '../approvals/approvals';
 import { serverNow, type Clock } from '../time';
+import { draftMessagesOf, insertReservation, runHostedCall, type DispatchTicket } from '../execute/hosted';
 import { RecheckFailure, executedWriteRetryBody } from '../execute/receipt';
+import { createFakeProvider, resolveToolOperation, type ModelAdapter } from '../model';
 import { readFixture as defaultReadFixture, type FixtureReader } from './fixtures';
 import { loadRegistrySnapshot } from './snapshot';
 import { describeRequest, statusBody } from './status';
@@ -43,7 +47,11 @@ export interface IntakeDeps {
   recheckMs?: number;
   /** Test seam: server time. Absent in production, where PostgreSQL's now() is used. */
   clock?: Clock;
+  /** The model provider. Chosen by server configuration (app.ts); never by a request. Absent means the deterministic default fake. */
+  model?: ModelAdapter;
 }
+let fallbackModel: ModelAdapter | undefined;
+export const modelOf = (deps: { model?: ModelAdapter }): ModelAdapter => deps.model ?? (fallbackModel ??= createFakeProvider());
 
 export interface IntakeInput {
   integration: IntegrationIdentity;
@@ -55,6 +63,8 @@ export interface BusinessResult {
   kind: 'business';
   httpStatus: 200;
   body: Record<string, unknown>;
+  /** Set only by a transaction that committed a Dispatch Reservation. The handler acts on it only AFTER that COMMIT was acknowledged (D4). Never serialized. */
+  dispatch?: DispatchTicket;
 }
 /** A rejection or error returned to the caller but never stored as a request status (glossary: Response-Only Result). */
 export interface ResponseOnly {
@@ -102,12 +112,13 @@ const rejectWith = (
  * together at commit or not at all.
  */
 export async function runIntake(deps: IntakeDeps, input: IntakeInput): Promise<IntakeResult> {
-  const ids = { requestId: uuidv7(), attemptId: uuidv7() };
+  const ids = { requestId: uuidv7(), attemptId: uuidv7(), dispatchAttemptId: uuidv7() };
   const stage: Stage = { current: 'lock' };
   const settle = (err: unknown, st: Stage): Promise<IntakeResult> | IntakeResult =>
     classifyDbError(err).kind === 'CONNECTION_LOST' ? reconcileIntake(deps, ids.attemptId) : mapIntakeError(input, err, st);
+  let committed: IntakeResult;
   try {
-    return await withExecutionTx(deps.db, 'intake', (trx) => intakeTx(deps, trx, input, ids, stage, undefined));
+    committed = await withExecutionTx(deps.db, 'intake', (trx) => intakeTx(deps, trx, input, ids, stage, undefined));
   } catch (err) {
     if (err instanceof DeterministicOperationError) {
       // A local operation that will fail again ends the request as FAILED, recorded without any effect (R31.5).
@@ -118,10 +129,21 @@ export async function runIntake(deps: IntakeDeps, input: IntakeInput): Promise<I
         return settle(err2, stage);
       }
     }
+    // An uncertain COMMIT lands here and is reconciled to STATUS ONLY. Nothing below this point runs, so a reservation that turns out to have
+    // committed is never dispatched by this call (D4); the dispatch sweeper resolves it.
     return settle(err, stage);
   }
+  // Only here, with the reservation COMMIT acknowledged, may the one provider call be made (R32.1, D4). It runs outside the try block above, so a
+  // failure after the call can never be mistaken for an intake failure.
+  if (committed.kind === 'business' && committed.dispatch) return dispatchAndRespond(deps, committed.dispatch);
+  return committed;
 }
-
+async function dispatchAndRespond(deps: IntakeDeps, ticket: DispatchTicket): Promise<IntakeResult> {
+  const r = await runHostedCall({ db: deps.db, config: deps.config, model: modelOf(deps), evaluate: deps.evaluate, clock: deps.clock, recheckMs: deps.recheckMs }, ticket);
+  if (r.kind === 'response-only') return r;
+  const { output, ...rest } = r;
+  return { kind: 'business', httpStatus: 200, body: output ? { ...rest.body, output } : rest.body };
+}
 /**
  * After a connection failure the commit may or may not have happened (R31.8, design 3.6). A missing attempt row right after the
  * failure is not proof of rollback, so: look the attempt up on another connection, re-check once after a bounded wait, and if it
@@ -133,7 +155,7 @@ async function reconcileIntake(deps: IntakeDeps, attemptId: string): Promise<Int
   if (outcome === 'COMMITTED') {
     const row = await deps.db.selectFrom('action_requests').select('id').where('intake_attempt_id', '=', attemptId).executeTakeFirst();
     const d = row ? await describeRequest(deps.db, row.id) : null;
-    if (d) return { kind: 'business', httpStatus: 200, body: statusBody(d, true) };
+    if (d) return { kind: 'business', httpStatus: 200, body: statusBody(d, true, { timeoutMs: deps.config.modelTimeoutMs, now: new Date() }) }; // status only: a reconciled reservation is never dispatched (D4)
   }
   return {
     kind: 'response-only', httpStatus: 504, code: 'outcome_unconfirmed',
@@ -145,6 +167,16 @@ function mapIntakeError(input: IntakeInput, err: unknown, stage: Stage): Respons
     return rejectWith(input, null, 503, 'AUDIT_WRITE_FAILED'); // R16.5: nothing was executed
   }
   if (err instanceof RecheckFailure) return transient('POLICY_EVALUATION_FAILED');
+  if (err instanceof UnsupportedOperationError) {
+    return { kind: 'response-only', httpStatus: 422, code: 'unsupported_operation', body: { error: 'unsupported_operation', explanation: 'This tool and operation combination is not supported. Nothing was reserved or executed.' }, audit: {
+      actorId: input.integration.id, actorType: 'AGENT', action: 'REQUEST_REJECTED', resourceType: 'ACTION_REQUEST', resourceId: '(not created)', reasonCode: null,
+      correlationId: input.body.correlation_id, payload: { reason: 'unsupported tool and operation combination', resource_id: input.body.resource_id, operation: input.body.operation } } };
+  }
+  if (err instanceof InvalidOperationParamsError) {
+    return { kind: 'response-only', httpStatus: 400, code: 'validation_error', body: { error: 'validation_error', details: err.problems }, audit: {
+      actorId: input.integration.id, actorType: 'AGENT', action: 'REQUEST_REJECTED', resourceType: 'ACTION_REQUEST', resourceId: '(not created)', reasonCode: null,
+      correlationId: input.body.correlation_id, payload: { reason: 'operation parameters failed validation', fields: err.problems.map((p) => p.field) } } };
+  }
   if (err instanceof NotImplementedInSliceError) {
     return {
       kind: 'response-only',
@@ -191,7 +223,7 @@ async function intakeTx(
   deps: IntakeDeps,
   trx: Trx,
   input: IntakeInput,
-  ids: { requestId: string; attemptId: string },
+  ids: { requestId: string; attemptId: string; dispatchAttemptId: string },
   stage: Stage,
   forceFailure: string | undefined,
 ): Promise<IntakeResult> {
@@ -238,6 +270,9 @@ async function intakeTx(
   };
   const { snapshot, integration: live } = await loadRegistrySnapshot(trx, { integrationId: integration.id, req: evalReq });
 
+  // The class comes from the server-owned operation registry, keyed by the registered Tool and the operation (D1). No request field selects it.
+  const toolOp = b.action_type === 'TOOL_INVOCATION' ? resolveToolOperation(snapshot.tool?.name, b.operation) : undefined;
+  const actionClass = b.action_type === 'DATA_ACCESS' ? 'LOCAL_READ' : toolOp?.actionClass ?? 'LOCAL_WRITE';
   const material: MaterialParams = {
     agent: live?.agentId ?? integration.agentId, // the agent is derived from the credential, never from the body
     agentVersion: b.agent_version,
@@ -285,7 +320,7 @@ async function intakeTx(
         });
         return { kind: 'business', httpStatus: 200, body };
       }
-      return { kind: 'business', httpStatus: 200, body: statusBody(d, true) }; // R34.6: resolve to the original, no re-evaluation
+      return { kind: 'business', httpStatus: 200, body: statusBody(d, true, { timeoutMs: config.modelTimeoutMs, now }) }; // R34.6: resolve to the original, no re-evaluation (hosted: status only, never a dispatch, R34.12)
     }
   }
 
@@ -315,9 +350,16 @@ async function intakeTx(
       findings = ev.findings;
       decision = ev.decision;
       primary = ev.primaryCode;
+      // A request that would proceed (ALLOW or approval) must name a supported Tool and operation with valid parameters, before anything is stored (D1, D2).
+      if ((decision === 'ALLOW' || decision === 'REQUIRE_APPROVAL') && b.action_type === 'TOOL_INVOCATION') {
+        if (!toolOp) throw new UnsupportedOperationError(snapshot.tool?.name ?? null, b.operation);
+        const v = toolOp.handler === 'DRAFT_REPLY' ? validateDraftParams(b.params) : toolOp.handler === 'PUBLISH_MESSAGE' ? validatePublishParams(b.params) : null;
+        if (v && !v.ok) throw new InvalidOperationParamsError(v.problems);
+      }
       if (decision === 'DENY') status = 'DENIED';
       else if (decision === 'UNKNOWN_OR_INCOMPLETE') status = 'INCOMPLETE';
       else if (decision === 'REQUIRE_APPROVAL') status = 'AWAITING_APPROVAL';
+      else if (actionClass === 'HOSTED') status = 'DISPATCHED';
       else if (b.action_type !== 'DATA_ACCESS') throw new NotImplementedInSliceError('Tool execution');
       else status = forceFailure ? 'FAILED' : 'EXECUTED';
     }
@@ -333,7 +375,7 @@ async function intakeTx(
       integration_id: integration.id,
       requester_account_id: ref.ok ? ref.accountId : null,
       agent_id: material.agent,
-      action_class: b.action_type === 'DATA_ACCESS' ? 'LOCAL_READ' : 'LOCAL_WRITE',
+      action_class: actionClass,
       action_type: b.action_type,
       resource_type: b.resource_type,
       resource_id: b.resource_id,
@@ -350,7 +392,7 @@ async function intakeTx(
       client_timestamp: b.request_timestamp, // stored as request data only; never used for expiry or windows
       intake_attempt_id: ids.attemptId,
       created_at: now,
-      dispatched_at: null,
+      dispatched_at: status === 'DISPATCHED' ? now : null,
     })
     .execute();
 
@@ -425,6 +467,20 @@ async function intakeTx(
       decision, policyVersion, payload: { required_role: role, expires_at: task.expiresAt.toISOString() },
     });
     body.next_action = 'AWAIT_APPROVAL';
+  }
+  if (decision === 'ALLOW' && actionClass === 'HOSTED') {
+    // R32.1: the request, its Decision, the Pre-Execution Audit Record and the Dispatch Reservation commit together, BEFORE anything is sent.
+    await insertAudit(trx, {
+      ...common, actorId: 'execution-service', actorType: 'SYSTEM', action: 'EXECUTION_INTENT', resourceType: 'TOOL', resourceId: b.resource_id, decision,
+      payload: { operation: 'HOSTED_MODEL', tool: snapshot.tool?.name ?? null },
+    });
+    await insertReservation(trx, { requestId: ids.requestId, dispatchAttemptId: ids.dispatchAttemptId, correlationId: b.correlation_id, generation, policyVersion, toolName: snapshot.tool?.name ?? '', timeoutMs: deps.config.modelTimeoutMs, now, actor: 'POLICY_ENGINE' });
+    body.hosted_state = 'in_flight';
+    body.explanation = 'The model call was reserved and is being made once. Its outcome is recorded when it ends; it is never sent again.';
+    return {
+      kind: 'business', httpStatus: 200, body,
+      dispatch: { requestId: ids.requestId, dispatchAttemptId: ids.dispatchAttemptId, correlationId: b.correlation_id, generation, policyVersion, caller: { kind: 'AGENT', integration, requesterRef: input.requesterRef }, messages: draftMessagesOf(material) },
+    };
   }
   if (decision === 'ALLOW') {
     const ds = snapshot.dataset!;

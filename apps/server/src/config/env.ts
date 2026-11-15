@@ -26,7 +26,18 @@ export interface AppConfig {
    * transaction that created the task and stored on the task row, so changing it later never rewrites an existing task.
    */
   approvalTaskExpiryMs: number;
+  /**
+   * S4: the single provider call's timeout in MILLISECONDS (R32.7, design 6.1: default 30 s). The dispatch sweeper marks a request OUTCOME_UNKNOWN
+   * after this plus a 15 s grace. Provider choice and endpoint come ONLY from here, never from request input.
+   */
+  modelTimeoutMs: number;
+  /** Empty means the deterministic default fake provider (no network, no credentials). Only a manual live demonstration sets these. */
+  modelBaseUrl: string;
+  modelName: string;
+  /** Server only. Used only by the model adapter, never logged, audited, exported or sent anywhere but the configured endpoint (R17.1). */
+  modelApiKey: string;
 }
+export const DEFAULT_MODEL_TIMEOUT_MS = 30_000;
 
 export const DEFAULT_APPROVAL_VALIDITY_MINUTES = 60;
 export const DEFAULT_APPROVAL_TASK_EXPIRY_HOURS = 24;
@@ -55,6 +66,14 @@ export function readPeriod(env: NodeJS.ProcessEnv, name: string, unit: 'minutes'
   }
   return n;
 }
+/** A positive whole number of milliseconds between 10 ms and 10 minutes. Unset or empty means the default. */
+export function readMs(env: NodeJS.ProcessEnv, name: string, def: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return def;
+  const n = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : Number.NaN;
+  if (!Number.isFinite(n) || n < 10 || n > 600_000) throw new Error(`${name} must be a whole number of milliseconds between 10 and 600000; got "${raw.slice(0, 20)}"`);
+  return n;
+}
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Partial<AppConfig> = {}): AppConfig {
   const nodeEnv = (env.NODE_ENV ?? 'development') as AppConfig['nodeEnv'];
   if (!['development', 'test', 'production'].includes(nodeEnv)) throw new Error(`unsupported NODE_ENV ${nodeEnv}`);
@@ -76,8 +95,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     webRoot: env.WEB_ROOT ?? null,
     approvalValidityMs: Math.round(readPeriod(env, 'PGG_APPROVAL_VALIDITY_MINUTES', 'minutes', DEFAULT_APPROVAL_VALIDITY_MINUTES) * 60_000),
     approvalTaskExpiryMs: Math.round(readPeriod(env, 'PGG_APPROVAL_TASK_EXPIRY_HOURS', 'hours', DEFAULT_APPROVAL_TASK_EXPIRY_HOURS) * 3_600_000),
+    modelTimeoutMs: readMs(env, 'PGG_MODEL_TIMEOUT_MS', DEFAULT_MODEL_TIMEOUT_MS),
+    modelBaseUrl: (env.MODEL_BASE_URL ?? '').trim(),
+    modelName: (env.MODEL_NAME ?? '').trim(),
+    modelApiKey: env.MODEL_API_KEY ?? '',
     ...overrides,
   };
+  if (cfg.modelBaseUrl && !/^https:\/\/|^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(cfg.modelBaseUrl)) {
+    throw new Error('MODEL_BASE_URL must be https, or http on the loopback address');
+  }
   for (const [name, v] of [['approvalValidityMs', cfg.approvalValidityMs], ['approvalTaskExpiryMs', cfg.approvalTaskExpiryMs]] as const) {
     if (!Number.isFinite(v) || v <= 0 || v > MAX_APPROVAL_PERIOD_HOURS * 3_600_000) throw new Error(`${name} must be a positive finite number of milliseconds`);
   }

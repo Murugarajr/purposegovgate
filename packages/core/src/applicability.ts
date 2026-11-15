@@ -151,3 +151,5 @@ export function combineApplicability(results: Applicability[]): Applicability {
   if (results.includes('UNDETERMINED')) return 'UNDETERMINED';
   return 'UNRELATED';
 }
+/** True when a request's stored Rule Scope values can be read, the precondition for evaluating Rule Applicability safely (R30.8, R33.4). */
+export const isRuleScopeReadable = (x: unknown): boolean => readScopeValues(x) !== null;

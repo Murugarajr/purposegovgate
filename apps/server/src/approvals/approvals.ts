@@ -5,7 +5,7 @@ import { DEFAULT_APPROVAL_TASK_EXPIRY_HOURS, DEFAULT_APPROVAL_VALIDITY_MINUTES, 
 import { classifyDbError } from '../db/errors';
 import type { Db } from '../db/pool';
 import { withExecutionTx, type Trx } from '../db/tx';
-import { localWriteFor, parametersVisible } from '../intake/local-writes';
+import { operationParameters, parametersVisible } from '../intake/local-writes';
 import { serverNow, type Clock } from '../time';
 
 export type OwnerRole = 'BUSINESS_OWNER' | 'DATA_OWNER' | 'SECURITY_OWNER' | 'LEGAL_OWNER';
@@ -159,7 +159,7 @@ async function decideTx(trx: Trx, input: DecideInput, validityMs: number, clock?
   // 5. every parameter must be displayable to the approver (R12.19)
   const material = request.material_params as { params: Record<string, string>; resource: string };
   const tool = await trx.selectFrom('tools').select('name').where('id', '=', request.resource_id).executeTakeFirst();
-  if (input.decision === 'APPROVE' && !parametersVisible(localWriteFor(tool?.name), material.params ?? {})) {
+  if (input.decision === 'APPROVE' && !parametersVisible(operationParameters(tool?.name), material.params ?? {})) {
     return refuse('APPROVAL_PARAMETERS_NOT_VISIBLE', 409);
   }
 
@@ -260,7 +260,7 @@ export async function listApprovalTasks(db: Db, actor: Actor, clock?: Clock): Pr
   `.execute(db);
 
   return r.rows.map((x) => {
-    const write = localWriteFor(x.tool_name);
+    const known = operationParameters(x.tool_name);
     const params = x.material_params?.params ?? {};
     const isRequester = x.requester_id === actor.id;
     const owner = x.owner_account_id === actor.id;
@@ -280,7 +280,7 @@ export async function listApprovalTasks(db: Db, actor: Actor, clock?: Clock): Pr
       requestDigest: Buffer.from(x.request_digest).toString('hex'),
       // Redaction (R17): only known PUBLIC or INTERNAL parameters show their value; anything else shows its classification.
       parameters: Object.entries(params).map(([field, value]) => {
-        const cls = write?.parameters[field];
+        const cls = known?.[field];
         return cls ? { field, value, classification: cls } : { field, value: null, classification: 'NOT_DISPLAYABLE' };
       }),
       canDecide: owner && !isRequester && !noEligible,

@@ -7,10 +7,11 @@ import type { AppConfig } from './config/env';
 import type { Db } from './db/pool';
 import type { IntakeDeps } from './intake/intake';
 import { createLogger } from './logger';
+import { createModelAdapter } from './model';
 import { gatewayRoutes } from './routes/gateway';
 import { humanRoutes } from './routes/human';
 
-export interface AppDeps extends Pick<IntakeDeps, 'evaluate' | 'readFixture' | 'recheckMs' | 'clock'> {
+export interface AppDeps extends Pick<IntakeDeps, 'evaluate' | 'readFixture' | 'recheckMs' | 'clock' | 'model'> {
   config: AppConfig;
   db: Db;
   /** Tests capture operational logs here to prove nothing sensitive is logged. */
@@ -57,10 +58,12 @@ export async function buildServer(deps: AppDeps): Promise<FastifyInstance> {
 
   app.get('/healthz', async () => ({ ok: true }));
 
-  const intake: IntakeDeps = { db, config, evaluate: deps.evaluate, readFixture: deps.readFixture, recheckMs: deps.recheckMs, clock: deps.clock };
-  const execute = { db, config, evaluate: deps.evaluate, recheckMs: deps.recheckMs, clock: deps.clock };
+  // The provider is chosen here, by server configuration only (the deterministic fake unless a live endpoint is configured). No request can select it.
+  const model = deps.model ?? createModelAdapter(config);
+  const intake: IntakeDeps = { db, config, evaluate: deps.evaluate, readFixture: deps.readFixture, recheckMs: deps.recheckMs, clock: deps.clock, model };
+  const execute = { db, config, evaluate: deps.evaluate, recheckMs: deps.recheckMs, clock: deps.clock, model };
   await app.register(gatewayRoutes, { prefix: '/gw/v1', db, config, intake, execute });
-  await app.register(humanRoutes, { prefix: '/api/v1', db, config, fetchImpl: deps.fetchImpl ?? fetch, clock: deps.clock });
+  await app.register(humanRoutes, { prefix: '/api/v1', db, config, fetchImpl: deps.fetchImpl ?? fetch, clock: deps.clock, evaluate: deps.evaluate });
 
   // The built single-page app, when present. It contains no secrets (R17.1).
   const webRoot = config.webRoot ? path.resolve(config.webRoot) : null;

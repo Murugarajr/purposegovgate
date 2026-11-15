@@ -5,6 +5,7 @@ import { bestEffortAudit } from '../audit/audit';
 import type { AppConfig } from '../config/env';
 import type { Db } from '../db/pool';
 import { runExecute, type ExecuteDeps } from '../execute/execute';
+import { runRelease } from '../execute/release';
 import { runIntake, type IntakeDeps, type IntakeResult } from '../intake/intake';
 import { lookupStatus } from '../intake/status';
 
@@ -90,12 +91,28 @@ export async function gatewayRoutes(app: FastifyInstance, opts: { db: Db; config
     return sendResult(reply, result);
   });
 
+  // Output Release Request (R32.11): served only from the stored result. This route has no path to the model adapter (design 3.7).
+  app.post<{ Params: { id: string } }>('/actions/:id/release', async (req, reply) => {
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return reply.code(404).send({ error: 'not_found' });
+    const result = await runRelease(
+      { db, config: opts.config, evaluate: opts.execute.evaluate, clock: opts.execute.clock },
+      { caller: { kind: 'AGENT', integration: req.integration!, requesterRef: header(req.headers[REQUESTER_HEADER]) }, requestId: req.params.id },
+    );
+    if (result.kind === 'response-only') {
+      if (result.audit) await bestEffortAudit(db, result.audit);
+      return sendResult(reply, result);
+    }
+    reply.header('Cache-Control', 'no-store').header('Pragma', 'no-cache'); // every response that may carry protected output (R32.18)
+    const { output } = result;
+    return reply.code(200).send(output ? { ...result.body, output } : result.body);
+  });
   app.get<{ Params: { id: string } }>('/actions/:id/status', async (req, reply) => {
     if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return reply.code(404).send({ error: 'not_found' });
     const r = await lookupStatus(db, {
       integration: req.integration!,
       requesterRef: header(req.headers[REQUESTER_HEADER]),
       by: { kind: 'id', id: req.params.id },
+      modelTimeoutMs: opts.config.modelTimeoutMs,
     });
     if (r.audit) await bestEffortAudit(db, r.audit);
     return reply.code(r.httpStatus).send(r.body);
@@ -107,6 +124,7 @@ export async function gatewayRoutes(app: FastifyInstance, opts: { db: Db; config
       integration: req.integration!,
       requesterRef: header(req.headers[REQUESTER_HEADER]),
       by: { kind: 'key', key: req.params.key },
+      modelTimeoutMs: opts.config.modelTimeoutMs,
     });
     if (r.audit) await bestEffortAudit(db, r.audit);
     return reply.code(r.httpStatus).send(r.body);

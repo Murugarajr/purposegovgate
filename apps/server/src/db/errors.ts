@@ -69,3 +69,17 @@ export class NotImplementedInSliceError extends Error {
     this.name = 'NotImplementedInSliceError';
   }
 }
+/** A registered Tool and operation that the server has no handler for. Thrown before any reservation, so nothing is stored (D1). */
+export class UnsupportedOperationError extends Error {
+  constructor(readonly tool: string | null, readonly operation: string) {
+    super('unsupported tool and operation combination');
+    this.name = 'UnsupportedOperationError';
+  }
+}
+/** Operation parameters that are not a valid payload for the Tool's handler (D2). Field names and short messages only, never submitted values. */
+export class InvalidOperationParamsError extends Error {
+  constructor(readonly problems: { field: string; message: string }[]) {
+    super('invalid operation parameters');
+    this.name = 'InvalidOperationParamsError';
+  }
+}

@@ -13,3 +13,5 @@ export * from './applicability';
 export * from './governance-doc';
 export * from './governance-schemas';
 export * from './tier-guidance';
+export * from './draft';
+export * from './release';

@@ -2,6 +2,10 @@ import { z } from 'zod';
 
 export const OPERATIONS = ['READ', 'WRITE', 'EXTERNAL_COMMUNICATION', 'FINANCIAL', 'DEPLOYMENT', 'DESTRUCTIVE'] as const;
 export const ENVIRONMENTS = ['DEV', 'STAGING', 'PRODUCTION'] as const;
+/** Per-value cap of `params` (S4 amendment): 256 characters, except the keys listed here. Only the publish `message` may be longer. */
+export const DEFAULT_PARAM_VALUE_MAX = 256;
+export const PARAM_VALUE_LIMITS: Record<string, number> = { message: 2000 };
+const PARAM_VALUE_MAX = 2000;
 export const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 
 /** Action request body (R10.2). Unknown fields are rejected (R10.3). Identity fields are optional claims only. */
@@ -18,7 +22,7 @@ export const ActionRequestBodySchema = z
     requested_fields: z.array(z.string().min(1).max(64)).max(50).default([]),
     declared_purpose: z.string().min(1).max(500),
     environment: z.enum(ENVIRONMENTS),
-    params: z.record(z.string().min(1).max(64), z.string().max(256)).default({}),
+    params: z.record(z.string().min(1).max(64), z.string().max(PARAM_VALUE_MAX)).default({}),
     idempotency_key: z.string().regex(IDEMPOTENCY_KEY_PATTERN),
     environment_generation: z.uuid(),
     correlation_id: z.uuid(),
@@ -32,7 +36,12 @@ export const ActionRequestBodySchema = z
     message: 'DATA_ACCESS requires at least one requested field',
     path: ['requested_fields'],
   })
-  .refine((b) => Object.keys(b.params).length <= 20, { message: 'params has too many keys', path: ['params'] });
+  .refine((b) => Object.keys(b.params).length <= 20, { message: 'params has too many keys', path: ['params'] })
+  .superRefine((b, ctx) => {
+    for (const [k, v] of Object.entries(b.params)) {
+      if (v.length > (PARAM_VALUE_LIMITS[k] ?? DEFAULT_PARAM_VALUE_MAX)) ctx.addIssue({ code: 'custom', message: `params.${k} is too long`, path: ['params', k] });
+    }
+  });
 
 export type ActionRequestBody = z.infer<typeof ActionRequestBodySchema>;
 

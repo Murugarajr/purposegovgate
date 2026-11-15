@@ -53,7 +53,7 @@ export function registerIntegration(deps: GovDeps, actor: Actor, body: Integrati
 /**
  * `POST /governance/integrations/:id/retire`. Retirement is final and is the only way to end an integration (there is no delete, R2.6). Under exclusive
  * L1 the state is re-read, the status becomes RETIRED, and every open LOCAL request of the integration is closed with its task and approval invalidated.
- * Completed effects, stored receipts and all evidence stay. Hosted-model requests are left to their own release-time contract. Nothing is ever restored.
+ * Completed effects, stored receipts and all evidence stay. Hosted requests that have not been dispatched are closed like any other open request; DISPATCHED and RESULT_RECORDED requests are left alone and their output is controlled at release (S4 amendment D3). Nothing is ever restored.
  * One transaction: if any audit write fails, the retirement and every invalidation roll back.
  */
 export function retireIntegration(deps: GovDeps, actor: Actor, integrationId: string, reason: string): Promise<GovResult> {

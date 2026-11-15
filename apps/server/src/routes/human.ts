@@ -1,4 +1,6 @@
-import { ApprovalDecisionBodySchema, DemoChatBodySchema, LoginBodySchema, fieldErrors, redactSecrets } from '@pgg/core';
+import { ApprovalDecisionBodySchema, DemoChatBodySchema, LoginBodySchema, fieldErrors, redactSecrets, type evaluate as defaultEvaluate } from '@pgg/core';
+import { runRelease } from '../execute/release';
+import { hostedStateOf } from '../intake/status';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { sql } from 'kysely';
 import { decideApproval, listApprovalTasks } from '../approvals/approvals';
@@ -59,6 +61,7 @@ export interface HumanRouteDeps {
   config: AppConfig;
   fetchImpl: typeof fetch;
   clock?: Clock;
+  evaluate?: typeof defaultEvaluate;
 }
 
 /**
@@ -263,6 +266,36 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
     }
   });
 
+  // --- Output Release Request for the Requester's own preview (R32.11). Session, CSRF and Origin like every state-changing route. Served only from the
+  // stored result; this route has no path to the model adapter (design 3.7). The Requester sees only their own requests.
+  app.post<{ Params: { id: string } }>('/requests/:id/release', async (req, reply) => {
+    const s = await requireSession(req, reply, { csrf: true });
+    if (!s) return;
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: 'not_found' });
+    reply.header('Cache-Control', 'no-store').header('Pragma', 'no-cache'); // every response that may carry protected output (R32.18)
+    const result = await runRelease({ db, config, clock: deps.clock, evaluate: deps.evaluate }, { caller: { kind: 'REQUESTER', accountId: s.account.id }, requestId: req.params.id });
+    if (result.kind === 'response-only') {
+      if (result.audit) await bestEffortAudit(db, result.audit);
+      if (result.retryAfter) reply.header('Retry-After', String(result.retryAfter));
+      return reply.code(result.httpStatus === 401 ? 404 : result.httpStatus).send(result.body);
+    }
+    return reply.code(200).send(result.output ? { ...result.body, output: result.output } : result.body);
+  });
+  // --- the Demonstration Outbox (R28.6): a read of the local fixture. Nothing in it was ever sent. Entries are plain text. --------------------------------------
+  app.get('/outbox', async (req, reply) => {
+    const s = await requireSession(req, reply, { csrf: false });
+    if (!s) return;
+    const all = s.account.roles.some((r) => PRIVILEGED_ROLES.has(r));
+    const rows = await sql<{ message_id: string; request_id: string; body: string; created_at: Date; synthetic: boolean; delivered: boolean }>`
+      select m.message_id, m.request_id, m.body, m.created_at, m.synthetic, m.delivered
+      from customer_messages_demo m join action_requests r on r.id = m.request_id
+      where ${all} or r.requester_account_id = ${s.account.id}
+      order by m.created_at desc, m.message_id limit 50`.execute(db);
+    return reply.code(200).send({
+      label: 'Synthetic demonstration messages. Nothing here was sent or delivered to anyone.',
+      entries: rows.rows.map((m) => ({ id: m.message_id, requestId: m.request_id, body: m.body, createdAt: m.created_at, synthetic: m.synthetic, delivered: m.delivered })),
+    });
+  });
   // --- requests and audit timeline ------------------------------------------------------------------------------------
   app.get('/requests', async (req, reply) => {
     const s = await requireSession(req, reply, { csrf: false });
@@ -282,8 +315,10 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
       task_expires: Date | null;
       appr_status: string | null;
       appr_expires: Date | null;
+      action_class: string;
+      dispatched_at: Date | null;
     }>`
-      select r.id, r.status, r.primary_reason_code, r.action_type, r.created_at, a.display_name as requester_name, d.decision,
+      select r.id, r.status, r.primary_reason_code, r.action_type, r.created_at, r.action_class, r.dispatched_at, a.display_name as requester_name, d.decision,
              coalesce(ds.name, t.name) as resource_name, r.previous_status,
              tk.status as task_status, tk.expires_at as task_expires, ap.status as appr_status, ap.expires_at as appr_expires
       from action_requests r
@@ -309,6 +344,7 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
         resourceName: x.resource_name,
         requester: x.requester_name,
         createdAt: x.created_at,
+        hostedState: hostedStateOf({ status: x.status, actionClass: x.action_class, dispatchedAt: x.dispatched_at }, config.modelTimeoutMs, now),
       })),
     });
   });
@@ -333,8 +369,10 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
       task_expires: Date | null;
       appr_status: string | null;
       appr_expires: Date | null;
+      action_class: string;
+      dispatched_at: Date | null;
     }>`
-      select r.id, r.status, r.primary_reason_code, r.action_type, r.created_at, r.requester_account_id, a.display_name as requester_name,
+      select r.id, r.status, r.primary_reason_code, r.action_type, r.created_at, r.requester_account_id, r.action_class, r.dispatched_at, a.display_name as requester_name,
              d.decision, d.policy_version, coalesce(ds.name, t.name) as resource_name, r.previous_status,
              tk.status as task_status, tk.expires_at as task_expires, ap.status as appr_status, ap.expires_at as appr_expires
       from action_requests r
@@ -380,6 +418,7 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
         requester: row.requester_name,
         policyVersion: row.policy_version,
         createdAt: row.created_at,
+        hostedState: hostedStateOf({ status: row.status, actionClass: row.action_class, dispatchedAt: row.dispatched_at }, config.modelTimeoutMs, new Date()),
       },
       orderingNote: 'Events are listed in sequence-number (allocation) order. Within one request this equals commit order.',
       events: ev.rows.map((e) => ({

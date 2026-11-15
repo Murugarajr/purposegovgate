@@ -16,12 +16,15 @@ import { isCurrentOwner } from '../approvals/approvals';
 import { credentialNoLongerValid, integrationStillAuthenticates, resolveRequesterRef, type IntegrationIdentity } from '../auth/auth';
 import { AuditWriteError, insertAudit, type AuditInput } from '../audit/audit';
 import type { AppConfig } from '../config/env';
-import { classifyDbError, DeterministicOperationError, NotImplementedInSliceError } from '../db/errors';
+import { classifyDbError, DeterministicOperationError, NotImplementedInSliceError, UnsupportedOperationError } from '../db/errors';
 import type { Db } from '../db/pool';
 import { commitAttemptCommitted, confirmCommit } from '../db/reconcile';
 import { withExecutionTx, type Trx } from '../db/tx';
 import type { BusinessResult, ResponseOnly } from '../intake/intake';
 import { applyLocalWrite, localWriteFor } from '../intake/local-writes';
+import { modelOf } from '../intake/intake';
+import { resolveToolOperation, type ModelAdapter } from '../model';
+import { draftMessagesOf, insertReservation, runHostedCall, type DispatchTicket } from './hosted';
 import { loadRegistrySnapshot } from '../intake/snapshot';
 import { describeRequest, statusBody } from '../intake/status';
 import { serverNow, type Clock } from '../time';
@@ -36,6 +39,8 @@ export interface ExecuteDeps {
   recheckMs?: number;
   /** Test seam: server time. Absent in production, where PostgreSQL's now() is used. */
   clock?: Clock;
+  /** The model provider, chosen by server configuration. Absent means the deterministic default fake. */
+  model?: ModelAdapter;
 }
 export interface ExecuteInput {
   integration: IntegrationIdentity;
@@ -84,18 +89,31 @@ const transient = (code: string, explanation = 'The attempt could not be complet
 export async function runExecute(deps: ExecuteDeps, input: ExecuteInput, depth = 0): Promise<ExecuteResult> {
   const attemptId = uuidv7();
   const stage: Stage = { current: 'l1' };
+  let committed: ExecuteResult;
   try {
-    return await withExecutionTx(deps.db, 'commit', (trx) => commitTx(deps, trx, input, attemptId, stage));
+    committed = await withExecutionTx(deps.db, 'commit', (trx) => commitTx(deps, trx, input, attemptId, stage));
   } catch (err) {
     if (err instanceof RevalidationFailure) return close(deps, input, { kind: 'REVALIDATION', failure: err, requestId: err.requestId, attemptId });
     if (err instanceof DeterministicOperationError) return close(deps, input, { kind: 'DETERMINISTIC', requestId: input.requestId, attemptId });
+    // An uncertain COMMIT lands here and is reconciled to status only; a reservation that turns out to have committed is never dispatched (D4).
     return mapError(deps, input, err, stage, attemptId, depth);
   }
+  // Only here, with the reservation COMMIT acknowledged, may the one provider call be made (R32.2, D4).
+  if (committed.kind === 'business' && committed.dispatch) {
+    const r = await runHostedCall({ db: deps.db, config: deps.config, model: modelOf(deps), evaluate: deps.evaluate, clock: deps.clock, recheckMs: deps.recheckMs }, committed.dispatch);
+    if (r.kind === 'response-only') return r;
+    const { output, ...rest } = r;
+    return { kind: 'business', httpStatus: 200, body: output ? { ...rest.body, output } : rest.body };
+  }
+  return committed;
 }
 
 async function mapError(deps: ExecuteDeps, input: ExecuteInput, err: unknown, stage: Stage, attemptId: string, depth: number): Promise<ExecuteResult> {
   if (err instanceof AuditWriteError) return transient('AUDIT_WRITE_FAILED', explain('AUDIT_WRITE_FAILED')); // R16.5: nothing executed, still AUTHORIZED
   if (err instanceof RecheckFailure) return transient('POLICY_EVALUATION_FAILED', explain('POLICY_EVALUATION_FAILED'));
+  if (err instanceof UnsupportedOperationError) {
+    return { kind: 'response-only', httpStatus: 422, code: 'unsupported_operation', body: { error: 'unsupported_operation', explanation: 'This tool and operation combination is not supported. Nothing was reserved or executed.' } };
+  }
   if (err instanceof NotImplementedInSliceError) {
     return { kind: 'response-only', httpStatus: 501, code: 'NOT_IMPLEMENTED_IN_SLICE', body: { error: 'NOT_IMPLEMENTED_IN_SLICE', explanation: `${err.feature} is not available yet; nothing was executed.` } };
   }
@@ -156,6 +174,7 @@ async function commitTx(deps: ExecuteDeps, trx: Trx, input: ExecuteInput, attemp
   const common = { requestId: request.id, correlationId: request.correlation_id, generation };
   const d = await describeRequest(trx as unknown as Db, request.id);
   if (!d) throw new Error('request vanished under its lock');
+  const hostedCtx = { timeoutMs: deps.config.modelTimeoutMs, now };
 
   // ---- eligibility, in R33.3 order ----
   if (request.status === 'EXECUTED') {
@@ -166,21 +185,26 @@ async function commitTx(deps: ExecuteDeps, trx: Trx, input: ExecuteInput, attemp
       });
       return { kind: 'business', httpStatus: 200, body };
     }
-    return { kind: 'business', httpStatus: 200, body: { ...statusBody(d, true), primary_reason_code: 'ACTION_ALREADY_EXECUTED', explanation: explain('ACTION_ALREADY_EXECUTED') } };
+    return { kind: 'business', httpStatus: 200, body: { ...statusBody(d, true, hostedCtx), primary_reason_code: 'ACTION_ALREADY_EXECUTED', explanation: explain('ACTION_ALREADY_EXECUTED') } };
   }
   if (['DENIED', 'FAILED', 'EXPIRED', 'INCOMPLETE', 'OUTCOME_UNKNOWN', 'OUTPUT_WITHHELD'].includes(request.status)) {
-    return { kind: 'business', httpStatus: 200, body: statusBody(d, true) };
+    return { kind: 'business', httpStatus: 200, body: statusBody(d, true, hostedCtx) };
   }
   if (input.approvalId) {
     const a = await trx.selectFrom('approvals').select(['id', 'request_id', 'status']).where('id', '=', input.approvalId).executeTakeFirst();
     if (a?.status === 'CONSUMED') return refuse(input, generation, 409, 'APPROVAL_ALREADY_USED', { status: request.status });
     if (!a || a.request_id !== request.id) return refuse(input, generation, 409, 'APPROVAL_REQUEST_MISMATCH', { status: request.status });
   }
-  if (request.status === 'AWAITING_APPROVAL') return { kind: 'business', httpStatus: 200, body: { ...statusBody(d, true), primary_reason_code: 'HUMAN_APPROVAL_REQUIRED', explanation: explain('HUMAN_APPROVAL_REQUIRED') } };
+  if (request.status === 'AWAITING_APPROVAL') return { kind: 'business', httpStatus: 200, body: { ...statusBody(d, true, hostedCtx), primary_reason_code: 'HUMAN_APPROVAL_REQUIRED', explanation: explain('HUMAN_APPROVAL_REQUIRED') } };
   if (request.status === 'BLOCKED_PENDING_REVIEW') {
-    return { kind: 'business', httpStatus: 200, body: { ...statusBody(d, true), primary_reason_code: 'POLICY_APPLICABILITY_UNKNOWN', explanation: explain('POLICY_APPLICABILITY_UNKNOWN') } };
+    return { kind: 'business', httpStatus: 200, body: { ...statusBody(d, true, hostedCtx), primary_reason_code: 'POLICY_APPLICABILITY_UNKNOWN', explanation: explain('POLICY_APPLICABILITY_UNKNOWN') } };
   }
-  if (request.status !== 'AUTHORIZED' || request.action_class !== 'LOCAL_WRITE') throw new NotImplementedInSliceError('Hosted model execution');
+  if (request.status === 'DISPATCHED' || request.status === 'RESULT_RECORDED') {
+    // A hosted request that is already dispatched or holds a stored result: status only, never a second dispatch and never output (R34.12, R32.14).
+    const body = statusBody(d, true, hostedCtx);
+    return { kind: 'business', httpStatus: 200, body: request.status === 'DISPATCHED' && body.hosted_state === 'in_flight' ? { ...body, primary_reason_code: 'ACTION_IN_PROGRESS' } : body };
+  }
+  if (request.status !== 'AUTHORIZED') throw new NotImplementedInSliceError('Execution of this request state');
 
   // ---- revalidation (R13) ----
   const evalReq = evalRequestOf(material);
@@ -229,6 +253,30 @@ async function commitTx(deps: ExecuteDeps, trx: Trx, input: ExecuteInput, attemp
     decided_by: 'POLICY_ENGINE', created_at: now,
   }).execute();
   const toolName = snapshot.tool?.name ?? '';
+  if (request.action_class === 'HOSTED') {
+    // T_reserve (R32.2): everything above is the Revalidation. Intent, approval consumption and the reservation commit together, BEFORE anything is sent.
+    const op = resolveToolOperation(toolName, material.operation);
+    if (!op || op.actionClass !== 'HOSTED' || op.handler !== 'DRAFT_REPLY') throw new UnsupportedOperationError(toolName || null, material.operation);
+    const messages = draftMessagesOf(material);
+    await insertAudit(trx, {
+      ...common, actorId: 'execution-service', actorType: 'SYSTEM', action: 'EXECUTION_INTENT', resourceType: 'TOOL', resourceId: request.resource_id,
+      decision: 'ALLOW', policyVersion: ev.policyVersion, payload: { operation: 'HOSTED_MODEL', tool: toolName, approval_id: approval?.id ?? null },
+    });
+    if (approval) {
+      const consumed = await trx.updateTable('approvals').set({ status: 'CONSUMED', consumed_at: now }).where('id', '=', approval.id).where('status', '=', 'APPROVED').returning('id').execute();
+      if (consumed.length !== 1) throw new RevalidationFailure(request.id, [finding('APPROVAL', 'APPROVAL_INVALIDATED')], 'APPROVAL_INVALIDATED', ev.policyVersion, ev.scopeValues); // R14.2
+    }
+    await trx.updateTable('action_requests').set({ status: 'DISPATCHED', previous_status: 'AUTHORIZED', primary_reason_code: null, dispatched_at: now }).where('id', '=', request.id).where('status', '=', 'AUTHORIZED').execute();
+    await insertReservation(trx, { requestId: request.id, dispatchAttemptId: attemptId, correlationId: request.correlation_id, generation, policyVersion: ev.policyVersion, toolName, timeoutMs: deps.config.modelTimeoutMs, now, actor: 'APPROVAL' });
+    const ticket: DispatchTicket = {
+      requestId: request.id, dispatchAttemptId: attemptId, correlationId: request.correlation_id, generation, policyVersion: ev.policyVersion,
+      caller: { kind: 'AGENT', integration: input.integration, requesterRef: input.requesterRef }, messages,
+    };
+    return {
+      kind: 'business', httpStatus: 200, dispatch: ticket,
+      body: { request_id: request.id, decision: 'ALLOW', status: 'DISPATCHED', primary_reason_code: null, explanation: 'The model call was reserved and is being made once. Its outcome is recorded when it ends; it is never sent again.', policy_version: ev.policyVersion, hosted_state: 'in_flight', replay: false },
+    };
+  }
   const write = localWriteFor(toolName);
   if (!write) throw new NotImplementedInSliceError(`Local write for ${toolName || 'this tool'}`);
   await insertAudit(trx, {
@@ -279,7 +327,7 @@ async function close(
       if (request.status !== 'AUTHORIZED') {
         // Another attempt already settled it. Report the committed state.
         const d = await describeRequest(trx as unknown as Db, request.id);
-        return { kind: 'business', httpStatus: 200, body: statusBody(d!, true) } satisfies BusinessResult;
+        return { kind: 'business', httpStatus: 200, body: statusBody(d!, true, { timeoutMs: deps.config.modelTimeoutMs, now: new Date() }) } satisfies BusinessResult;
       }
       const now = await serverNow(trx, deps.clock);
       const common = { requestId: request.id, correlationId: request.correlation_id, generation: request.environment_generation };

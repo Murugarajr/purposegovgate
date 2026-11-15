@@ -236,7 +236,11 @@ export interface Database {
     consumed_at: Ts | null;
     created_at: GenTs;
   };
-  execution_attempts: { attempt_id: string; request_id: string; kind: 'LOCAL' | 'HOSTED'; outcome: string; created_at: GenTs };
+  execution_attempts: { attempt_id: string; request_id: string; kind: 'LOCAL' | 'HOSTED'; outcome: string; dispatch_attempt_id: ColumnType<string | null, string | null | undefined, never>; created_at: GenTs };
+  dispatch_leases: { request_id: string; dispatch_attempt_id: string; owner_process: string; heartbeat_at: GenTs; released_at: Date | null };
+  model_outputs: { request_id: string; dispatch_attempt_id: string; output: string; output_sha256: string; stored_at: GenTs };
+  late_results: { id: string; request_id: string; dispatch_attempt_id: string; received_at: Date; summary: Jsonb };
+  draft_checks: { request_id: string; dispatch_attempt_id: string; output_length: number; length_ok: boolean; phrase_matches: Jsonb; phrase_list_version: string; template_version: string; failing: boolean; created_at: GenTs };
   operation_receipts: {
     request_id: string;
     outcome_reference: string;

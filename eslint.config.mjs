@@ -76,9 +76,9 @@ export default tseslint.config(
       ],
     },
   },
-  // Rule 3: the output-release module has no import path to the model adapter (R32.14, design 3.7).
+  // Rule 3: the output-release module, the dispatch sweeper, reconciliation and governance have no import path to the model adapter (R32.14, design 3.7).
   {
-    files: ['**/apps/server/src/release/**/*.ts'],
+    files: ['**/apps/server/src/release/**/*.ts', '**/apps/server/src/execute/release.ts', '**/apps/server/src/execute/dispatch-sweeper.ts', '**/apps/server/src/db/reconcile.ts', '**/apps/server/src/governance/**/*.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -98,7 +98,7 @@ export default tseslint.config(
   // later block replaces an earlier one for the same rule.)
   {
     files: ['**/apps/*/src/**/*.{ts,tsx}', '**/packages/*/src/**/*.ts'],
-    ignores: ['**/apps/agent/src/**', '**/apps/mcp/src/**', '**/apps/server/src/release/**'],
+    ignores: ['**/apps/agent/src/**', '**/apps/mcp/src/**', '**/apps/server/src/release/**', '**/apps/server/src/execute/release.ts', '**/apps/server/src/execute/dispatch-sweeper.ts', '**/apps/server/src/db/reconcile.ts', '**/apps/server/src/governance/**'],
     rules: { 'no-restricted-imports': ['error', { patterns: [TEST_ONLY] }] },
   },
 );

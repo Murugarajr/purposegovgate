@@ -65,12 +65,12 @@ export interface SweeperHandle {
   /** Stops scheduling, waits for a sweep that is already running to finish (its transaction commits or rolls back whole), then resolves. Safe to call twice. */
   stop: () => Promise<void>;
 }
-
 /**
- * Runs `sweepOnce` every `intervalMs` (15 s in production), never overlapping with itself. A sweep error is reported to `onError` and the
- * schedule continues. Several server instances may run it at once: SKIP LOCKED and the conditional writes make that safe.
+ * Runs `step` every `intervalMs`, never overlapping with itself. An error is reported to `onError` and the schedule continues. The result is
+ * awaited BEFORE the optional callback is looked at, so the work never depends on a callback being supplied (the S3 bootstrap bug). Several
+ * server instances may run it at once: SKIP LOCKED and the conditional writes make that safe.
  */
-export function startSweeper(deps: SweepDeps, opts: { intervalMs: number; onError?: (err: unknown) => void; onSweep?: (r: SweepResult) => void }): SweeperHandle {
+export function startPeriodic<R>(step: () => Promise<R>, opts: { intervalMs: number; onError?: (err: unknown) => void; onResult?: (r: R) => void }): SweeperHandle {
   let stopped = false;
   let timer: NodeJS.Timeout | null = null;
   let running: Promise<void> = Promise.resolve();
@@ -78,8 +78,8 @@ export function startSweeper(deps: SweepDeps, opts: { intervalMs: number; onErro
     if (stopped) return;
     running = (async () => {
       try {
-        const result = await sweepOnce(deps); // awaited first: an optional call would skip evaluating the sweep when no callback is given
-        opts.onSweep?.(result);
+        const result = await step();
+        opts.onResult?.(result);
       } catch (err) {
         opts.onError?.(err);
       }
@@ -96,4 +96,8 @@ export function startSweeper(deps: SweepDeps, opts: { intervalMs: number; onErro
       await running;
     },
   };
+}
+/** The expiry sweeper (every 15 s in production). */
+export function startSweeper(deps: SweepDeps, opts: { intervalMs: number; onError?: (err: unknown) => void; onSweep?: (r: SweepResult) => void }): SweeperHandle {
+  return startPeriodic(() => sweepOnce(deps), { intervalMs: opts.intervalMs, onError: opts.onError, onResult: opts.onSweep });
 }

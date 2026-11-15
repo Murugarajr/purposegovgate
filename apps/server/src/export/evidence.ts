@@ -3,7 +3,7 @@ import { sql } from 'kysely';
 import { insertAudit } from '../audit/audit';
 import type { Db } from '../db/pool';
 import { withExecutionTx, type Trx } from '../db/tx';
-import { localWriteFor } from '../intake/local-writes';
+import { operationParameters } from '../intake/local-writes';
 
 export const BUNDLE_VERSION = 'evidence-bundle/1';
 export const BUNDLE_LABEL =
@@ -47,7 +47,20 @@ export async function buildEvidenceBundle(trx: Trx, requestId: string, actor: Ex
       from audit_events where request_id = ${r.id} order by audit_events.seq`.execute(trx).then((x) => x.rows),
   ]);
   const material = r.material_params as { params?: Record<string, string> };
-  const write = localWriteFor(tool?.name);
+  const known = operationParameters(tool?.name);
+  // R19.7: a hosted operation's metadata only. The stored output, its text and any provider body are NEVER part of a bundle (R32.15, design 6.1 step 5).
+  const hosted =
+    r.action_class !== 'HOSTED'
+      ? null
+      : {
+          attempts: (await trx.selectFrom('execution_attempts').select(['attempt_id', 'outcome', 'dispatch_attempt_id', 'created_at']).where('request_id', '=', r.id).where('kind', '=', 'HOSTED').orderBy('created_at').execute()).map((a) => ({
+            attempt_id: a.attempt_id, outcome: a.outcome, dispatch_attempt_id: a.dispatch_attempt_id, at: new Date(a.created_at).toISOString(),
+          })),
+          output: (await sql<{ len: number; output_sha256: string }>`select length(output)::int as len, output_sha256 from model_outputs where request_id = ${r.id}`.execute(trx)).rows.map((o) => ({ stored: true, length: o.len, sha256: o.output_sha256 }))[0] ?? { stored: false },
+          draft_check: (await trx.selectFrom('draft_checks').select(['output_length', 'length_ok', 'phrase_matches', 'phrase_list_version', 'template_version', 'failing']).where('request_id', '=', r.id).executeTakeFirst()) ?? null,
+          late_result: (await trx.selectFrom('late_results').select(['received_at', 'summary']).where('request_id', '=', r.id).executeTakeFirst()) ?? null,
+          limitation: 'At most one application-initiated dispatch is made per request. The System does not control provider-side execution, and a recorded release does not prove the client received the output.',
+        };
   const approverNames = approval
     ? await trx.selectFrom('accounts').select('display_name').where('id', '=', approval.approver_account_id).executeTakeFirst()
     : undefined;
@@ -69,7 +82,7 @@ export async function buildEvidenceBundle(trx: Trx, requestId: string, actor: Ex
       created_at: new Date(r.created_at).toISOString(), correlation_id: r.correlation_id, environment_generation: r.environment_generation,
       // Redaction (R19.4): known PUBLIC or INTERNAL parameters show their value, anything else only its classification.
       parameters: Object.entries(material.params ?? {}).map(([field, value]) => {
-        const cls = write?.parameters[field];
+        const cls = known?.[field];
         return cls ? { field, value, classification: cls } : { field, classification: 'NOT_DISPLAYABLE' };
       }),
     },
@@ -92,7 +105,7 @@ export async function buildEvidenceBundle(trx: Trx, requestId: string, actor: Ex
       : null,
     tool_calls: events.filter((e) => e.action === 'TOOL_CALL').map((e) => ({ event_id: e.event_id, at: new Date(e.ts).toISOString(), details: e.payload_summary })),
     data_access: events.filter((e) => e.action === 'DATA_ACCESS').map((e) => ({ event_id: e.event_id, at: new Date(e.ts).toISOString(), details: e.payload_summary })),
-    hosted_operation: null,
+    hosted_operation: hosted,
     outcome: {
       state: outcomeState(r.status, !!receipt, r.action_class),
       status: r.status,

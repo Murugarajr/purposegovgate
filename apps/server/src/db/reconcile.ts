@@ -26,4 +26,4 @@ export const intakeAttemptCommitted = (db: Db, attemptId: string) => async (): P
   (await sql<{ n: number }>`select 1 as n from action_requests where intake_attempt_id = ${attemptId}`.execute(db)).rows.length > 0;
 
 export const commitAttemptCommitted = (db: Db, attemptId: string) => async (): Promise<boolean> =>
-  (await sql<{ n: number }>`select 1 as n from execution_attempts where attempt_id = ${attemptId} and outcome = 'COMMITTED'`.execute(db)).rows.length > 0;
+  (await sql<{ n: number }>`select 1 as n from execution_attempts where attempt_id = ${attemptId} and outcome in ('COMMITTED', 'DISPATCHED')`.execute(db)).rows.length > 0;

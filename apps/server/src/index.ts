@@ -4,7 +4,8 @@ import { createDb } from './db/pool';
 import { createLogger } from './logger';
 import { assertReadCommitted } from './db/tx';
 import { buildServer } from './app';
-import { startSweeper } from './governance/sweeper';
+import { sweepDispatchOnce } from './execute/dispatch-sweeper';
+import { startPeriodic, startSweeper } from './governance/sweeper';
 
 let config: ReturnType<typeof loadConfig>;
 try {
@@ -22,11 +23,18 @@ const host = process.env.SERVER_HOST ?? '127.0.0.1';
 await app.listen({ port: config.port, host });
 // The expiry sweeper (task 14.4): every 15 s, shared L1, a bounded batch with SKIP LOCKED. Production bootstrap only: tests call sweepOnce.
 const sweeper = startSweeper({ db }, { intervalMs: 15_000, onError: (err) => app.log.error({ err: (err as Error).name }, 'expiry sweep failed; it will run again') });
+// The dispatch sweeper (task 18.1): every 10 s it marks a request that stayed DISPATCHED past model_timeout + 15 s as OUTCOME_UNKNOWN. It never
+// calls a provider and never redispatches. Started here, in the production bootstrap, with no callback needed for it to do its work.
+const dispatchSweeper = startPeriodic(() => sweepDispatchOnce({ db, modelTimeoutMs: config.modelTimeoutMs }), {
+  intervalMs: 10_000,
+  onError: (err) => app.log.error({ err: (err as Error).name }, 'dispatch sweep failed; it will run again'),
+});
 app.log.info(`PurposeGovGate server listening on http://${host}:${config.port} (${config.nodeEnv})`);
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, async () => {
     await sweeper.stop(); // lets a sweep that is running finish whole, and starts no further one
+    await dispatchSweeper.stop();
     await app.close();
     await db.destroy();
     process.exit(0);

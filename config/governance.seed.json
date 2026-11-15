@@ -249,6 +249,36 @@
       "valid_until": "2030-01-01T00:00:00.000Z",
       "created_by": "00000000-0000-4000-8000-0000000000a1",
       "status": "ACTIVE"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000204",
+      "agent_id": "00000000-0000-4000-8000-0000000000d1",
+      "resource_type": "TOOL",
+      "resource_id": "00000000-0000-4000-8000-000000000102",
+      "resource_versions": ["1.0"],
+      "purpose": "Answer customer support questions using approved support knowledge and draft customer responses. It may request a refund only after human approval.",
+      "operation": "WRITE",
+      "environment": "DEV",
+      "allowed_fields": null,
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_until": "2030-01-01T00:00:00.000Z",
+      "created_by": "00000000-0000-4000-8000-0000000000a1",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000205",
+      "agent_id": "00000000-0000-4000-8000-0000000000d1",
+      "resource_type": "TOOL",
+      "resource_id": "00000000-0000-4000-8000-000000000103",
+      "resource_versions": ["1.0"],
+      "purpose": "Answer customer support questions using approved support knowledge and draft customer responses. It may request a refund only after human approval.",
+      "operation": "EXTERNAL_COMMUNICATION",
+      "environment": "DEV",
+      "allowed_fields": null,
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_until": "2030-01-01T00:00:00.000Z",
+      "created_by": "00000000-0000-4000-8000-0000000000a1",
+      "status": "ACTIVE"
     }
   ],
   "policy_rules": [
@@ -258,6 +288,13 @@
       "scope": { "agent": "*", "use_case": "*", "purpose": "*", "resource": "*", "operation": "FINANCIAL", "environment": "*" },
       "enforcement": { "effect": "REQUIRE_APPROVAL", "approver_role": "BUSINESS_OWNER" },
       "documentation": "Financial operations are high-impact actions and need approval from the Business Owner."
+    },
+    {
+      "rule_id": "RULE-EXTERNAL-COMMUNICATION-APPROVAL",
+      "revision": 1,
+      "scope": { "agent": "*", "use_case": "*", "purpose": "*", "resource": "*", "operation": "EXTERNAL_COMMUNICATION", "environment": "*" },
+      "enforcement": { "effect": "REQUIRE_APPROVAL", "approver_role": "BUSINESS_OWNER" },
+      "documentation": "Publishing a message to a customer-facing channel (here only the local Demonstration Outbox) needs approval from the Business Owner (R7.5, R28.3)."
     }
   ],
   "fixtures": {
