@@ -472,13 +472,15 @@ export function App() {
   const [route, queryText = ''] = hash.replace(/^#/, '').split('?');
   const query = new URLSearchParams(queryText);
   // Keyboard and screen-reader users: after a route change focus moves to the new page heading, and the document title names the page (WCAG 2.4.2, 2.4.3).
-  const firstRoute = useRef(true);
+  // Focus moves ONLY when the route plus query differs from the one already shown. The first route after a load (or a sign-in) and any repeated run of this effect (the shell can run it
+  // more than once while the session settles) leave focus alone, so the first Tab on a fresh page reaches the skip link.
+  const shownRoute = useRef<string | null>(null);
   useEffect(() => {
     if (session === undefined || session === null) return;
-    if (firstRoute.current) {
-      firstRoute.current = false;
-      return;
-    }
+    const key = `${route}?${queryText}`;
+    const previous = shownRoute.current;
+    shownRoute.current = key;
+    if (previous === null || previous === key) return;
     let tries = 0;
     let raf = 0;
     const focusHeading = () => {

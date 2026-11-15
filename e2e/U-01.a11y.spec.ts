@@ -78,6 +78,29 @@ test.describe('keyboard only (R21.2): no mouse, visible focus at every stop, foc
     await page.keyboard.press('Enter');
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('main');
   });
+  test('after a SETTLED fresh load the page has not moved focus, and the first Tab stop is the skip link (checkpoint 26 manual finding)', async ({ page }) => {
+    // The sign-in page is a single form with no header or navigation to bypass, so it has no skip link by design (it has a main landmark); its first stop is the Username field.
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(500);
+    await page.keyboard.press('Tab');
+    expect(await focusedLabel(page)).toBe('Username');
+    await kbSignIn(page, 'demo-admin');
+    for (const route of ['#/', '#/dashboard', '#/approvals', '#/requests', '#/audit', '#/monitoring', '#/outbox', '#/governance', '#/limitations']) {
+      await page.goto(`/${route}`);
+      await page.reload(); // a hard load of this route
+      await expect(page.locator('main h1').first()).toBeVisible();
+      await page.waitForLoadState('networkidle'); // settled: the stray focus used to arrive about 100 ms after load, long before this
+      await page.waitForTimeout(500);
+      expect(await page.evaluate(() => document.activeElement === document.body), `focus must still be at the document start on ${route}`).toBe(true);
+      await page.keyboard.press('Tab');
+      expect(await focusedLabel(page), `first Tab stop on ${route}`).toBe('Skip to main content');
+      await expectFocusVisible(page);
+    }
+    // Navigating WITHIN the app still moves focus to the new heading (the behaviour that must not change).
+    await kbNavigate(page, 'Approvals', /Approval queue/);
+  });
   test('the refund journey (R23): ask, a different person approves from the keyboard, execute once, audit trail, and export the evidence bundle', async ({ page, browser }) => {
     const before = await e2eCount('select count(*) n from refund_requests_demo');
     await kbSignIn(page, 'demo-requester');
