@@ -134,7 +134,7 @@ export async function seedEnvironment(operatorDb: Db, input: SeedInput): Promise
     ).execute();
     await trx.insertInto('integrations').values(
       cfg.integrations.map((i) => ({
-        id: i.id, name: i.name, description: i.description, agent_id: i.agent_id, vendor_id: i.vendor_id ?? null,
+        id: i.id, name: i.name, description: i.description, agent_id: i.agent_id, vendor_id: i.vendor_id, version: i.version, owner_account_id: i.owner,
         key_hash: sha256Hex(input.integrationKey), status: i.status,
       })),
     ).execute();

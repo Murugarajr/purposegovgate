@@ -57,7 +57,7 @@ docker run --rm --env-file <(secret-store-export owner) purposegovgate apps/serv
 docker run --rm --env-file <(secret-store-export seed) purposegovgate apps/server/src/operator.ts seed --config config/governance.seed.json
 ```
 
-(`secret-store-export` stands for whatever your secret store provides; it is not a tool in this repository.) The data is synthetic. The seeded legacy integration is exception EX-1 and must be resolved before submission.
+(`secret-store-export` stands for whatever your secret store provides; it is not a tool in this repository.) The data is synthetic. The seeded integration is labelled demonstration data with a recorded vendor, version and owner (EX-1, see the README).
 
 ## Operator access
 

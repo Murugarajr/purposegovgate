@@ -19,6 +19,13 @@
       "description": "Synthetic stand-in for a hosted model provider. Used from slice S4.",
       "owner": "00000000-0000-4000-8000-0000000000a1",
       "status": "ACTIVE"
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000b2",
+      "name": "PurposeGovGate Demo",
+      "description": "Seeded demonstration vendor (synthetic). It stands for the party that supplies the demonstration integration, not for a real organization.",
+      "owner": "00000000-0000-4000-8000-0000000000a3",
+      "status": "ACTIVE"
     }
   ],
   "models": [
@@ -67,9 +74,12 @@
   "integrations": [
     {
       "id": "00000000-0000-4000-8000-0000000000e1",
-      "name": "Demo agent runtime (Supported Integration)",
-      "description": "The registered, authenticated runtime through which SupportRefundAgent submits Action Requests.",
+      "name": "HR Records Demo Integration",
+      "description": "Seeded demonstration integration for the PurposeGovGate demo environment.",
       "agent_id": "00000000-0000-4000-8000-0000000000d1",
+      "vendor_id": "00000000-0000-4000-8000-0000000000b2",
+      "version": "1.0.0-demo",
+      "owner": "00000000-0000-4000-8000-0000000000a3",
       "status": "ACTIVE",
       "use_case_ids": ["00000000-0000-4000-8000-0000000000c1"]
     }

@@ -72,9 +72,10 @@ describe('omission, per entity type', () => {
   });
 });
 
+const MODEL_VENDOR = '00000000-0000-4000-8000-0000000000b1'; // "Demo Model Vendor (synthetic)"; the other seeded vendor, b2, supplies the demonstration integration (EX-1)
 describe('retirement is explicit: a status edit', () => {
   it.each([
-    ['vendors', (d: any) => { d.vendors[0].status = 'RETIRED'; }, 'select status from vendors'],
+    ['vendors', (d: any) => { d.vendors.find((x: any) => x.id === MODEL_VENDOR).status = 'RETIRED'; }, `select status from vendors where id = '${MODEL_VENDOR}'`], // the seed now has two vendors: name the one
     ['models', (d: any) => { d.models[0].status = 'RETIRED'; }, 'select status from models'],
     ['datasets', (d: any) => { d.datasets.find((x: any) => x.id === IDS.kbDataset).status = 'RETIRED'; }, `select status from datasets where id = '${IDS.kbDataset}'`],
     ['tools', (d: any) => { d.tools.find((x: any) => x.id === IDS.draftTool).status = 'RETIRED'; }, `select status from tools where id = '${IDS.draftTool}'`],

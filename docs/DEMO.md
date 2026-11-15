@@ -52,7 +52,7 @@ This is not an accident of implementation. It follows requirements 32.10, 32.13,
 2. Sign in as `demo-reviewer`, open **Monitoring**. Within about ten seconds an Alert appears for the repeated denials (3 in 10 minutes). It shows the threshold and the configuration version it applied, the Security Owner as owner, its evidence and a recommendation. Set it to Acknowledged. The Alert list for a quiet system says only that no configured check has fired.
 3. Sign in as `demo-security-owner`: the Alert for data outside the approved scope offers **Suspend** (the existing governance path); as `demo-business-owner` it offers **Submit a Suspension Request**; `demo-reviewer` and `demo-auditor` see the Alert and no control. Nothing is suspended unless a person does it.
 4. Sign in as `demo-admin`, change "denials needed" to 4 and save: a new configuration version, an audit event, and no decision, approval or permission changes. The Alert from step 2 still says it applied version 1.
-5. **Dashboard**: the Recorded Inventory, "Owner not recorded" and "Version not recorded" for the legacy seeded integration (EX-1, which still blocks the final submission), recorded policy denials beside the Alerts, and an Agent page ("Coven registry") with its scope ("Circle of reach"). Sign in as `demo-requester`: the same page shows only your own requests.
+5. **Dashboard**: the Recorded Inventory, the seeded demonstration integration with its recorded vendor, version and owner (EX-1, resolved in the seed under the approved fixture policy; it still says it was created by the operator seed), recorded policy denials beside the Alerts, and an Agent page ("Coven registry") with its scope ("Circle of reach"). Sign in as `demo-requester`: the same page shows only your own requests.
 6. **Read-only MCP.** The operator issues a token (README, S5), an MCP client starts `apps/mcp` with `PGG_API_URL` and `PGG_MCP_TOKEN`, and `list_alerts_and_violations` returns the same Alert and the same recorded denials the page shows, limited to what that account may see.
 
 ## 7. Operations: maintenance and reset (operator only)
@@ -61,4 +61,4 @@ Not part of the on-screen demo. To show it on a disposable database, follow `doc
 
 ## 8. Say plainly
 
-Read **Limitations** in the application (and the README section of the same name) before presenting. The seeded integration (EX-1) is a known exception to the registration rules and still blocks a final submission. Measured performance numbers do not exist yet (`docs/EVALUATION.md`).
+Read **Limitations** in the application (and the README section of the same name) before presenting. The seeded integration is demonstration data registered by the seed, not by a person through the application (EX-1 is resolved under the approved fixture policy, and the development database `pgg_dev` still holds the older row). Measured performance numbers do not exist yet (`docs/EVALUATION.md`).

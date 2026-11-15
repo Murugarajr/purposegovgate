@@ -85,7 +85,11 @@ export const SeedConfigSchema = z
         name: text,
         description: text,
         agent_id: id,
-        vendor_id: id.optional(),
+        // EX-1: a seeded integration is registered with the same metadata R2.3 requires of an application registration (name, vendor, version, owner, description, status). A seed that omits one is rejected,
+        // so the seed can no longer create a record whose version or owner was never recorded.
+        vendor_id: id,
+        version: text,
+        owner: id,
         status: z.enum(REG_STATUS),
         use_case_ids: z.array(id),
       }),
@@ -195,8 +199,11 @@ export const SeedConfigSchema = z
       if (!useCases.has(a.use_case_id)) issue(['agents', i, 'use_case_id'], 'unknown use case');
       requireHuman(['agents', i, 'owner'], a.owner);
     });
+    const vendors = new Set(cfg.vendors.map((v) => v.id));
     cfg.integrations.forEach((x, i) => {
       if (!agents.has(x.agent_id)) issue(['integrations', i, 'agent_id'], 'unknown agent');
+      if (!vendors.has(x.vendor_id)) issue(['integrations', i, 'vendor_id'], 'unknown vendor');
+      requireHuman(['integrations', i, 'owner'], x.owner);
     });
     cfg.datasets.forEach((d, i) => requireHuman(['datasets', i, 'owner'], d.owner));
     cfg.tools.forEach((t, i) => requireHuman(['tools', i, 'owner'], t.owner));

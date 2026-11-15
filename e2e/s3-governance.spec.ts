@@ -162,8 +162,10 @@ test.describe('s3-governance', () => {
     await admin.getByRole('link', { name: 'Governance' }).click();
     const section = admin.getByRole('region', { name: 'Integrations' });
     await expect(section.getByRole('table', { name: 'Integrations' })).toContainText('Credential');
-    await expect(section.getByRole('table', { name: 'Integrations' })).toContainText('Demo agent runtime');
-    await expect(section.getByRole('table', { name: 'Integrations' }).getByRole('row').filter({ hasText: 'Demo agent runtime' })).toContainText('not recorded'); // the seeded row has no version or owner on record: shown, not invented
+    await expect(section.getByRole('table', { name: 'Integrations' })).toContainText('HR Records Demo Integration');
+    const seeded = section.getByRole('table', { name: 'Integrations' }).getByRole('row').filter({ hasText: 'HR Records Demo Integration' });
+    for (const recorded of ['PurposeGovGate Demo', '1.0.0-demo', 'Demo Business Owner (synthetic)', 'Seeded demonstration integration']) await expect(seeded).toContainText(recorded); // the seeded demonstration fixture records its vendor, version and owner (EX-1)
+    await expect(seeded).not.toContainText('not recorded');
     const form = section.getByRole('form', { name: 'Register an integration' });
     await form.getByRole('button', { name: 'Register integration' }).click();
     const alert = section.getByRole('alert');

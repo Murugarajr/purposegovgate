@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { navLink, personAs, signIn } from './support';
 // Task 24 (R20, R1.7, R2.7, R2.9 to R2.11, R3.6, R4.7, R5.8, R6.5, R7.8, R8.11, R25.4): the Dashboard with the Recorded Inventory, the Agent detail and scope views, the dataset and use case
-// views, the audit search and the Limitations view, filtered by role. EX-1 is shown honestly: the legacy seeded Integration has no recorded owner or version, and the page says so.
-test('s5-views: the dashboard and the Recorded Inventory, honest about what was never recorded (EX-1), labelled as internal classification', async ({ browser }) => {
+// views, the audit search and the Limitations view, filtered by role. EX-1: the seeded Integration is a registered demonstration fixture with a recorded version, vendor and owner, so the inventory shows them and the data-derived exception notice is absent; its provenance (created by the operator seed, no application registration) is still stated.
+test('s5-views: the dashboard and the Recorded Inventory, shows the version and owner the seeded integration records (EX-1), labelled as internal classification', async ({ browser }) => {
   const auditor = await personAs(browser, 'demo-auditor');
   await navLink(auditor, 'Dashboard').click();
   await expect(auditor.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
@@ -21,13 +21,15 @@ test('s5-views: the dashboard and the Recorded Inventory, honest about what was 
   await expect(uc).toContainText('HIGH');
   await expect(uc).toContainText('internal governance classification');
   await expect(auditor.getByText('Risk tiers are internal governance classifications under configured Policy.').first()).toBeVisible();
-  // EX-1: the legacy seeded integration says what was never recorded, and nothing is invented.
+  // EX-1: the seeded demonstration integration records its version, vendor and owner. Nothing is "not recorded", and it still says how it came to exist.
   const ig = auditor.getByRole('table', { name: 'Integrations' });
-  await expect(ig).toContainText('Demo agent runtime (Supported Integration)');
-  await expect(ig).toContainText('Owner not recorded');
-  await expect(ig).toContainText('Version not recorded');
+  await expect(ig).toContainText('HR Records Demo Integration');
+  await expect(ig).toContainText('1.0.0-demo');
+  await expect(ig).toContainText('Demo Business Owner (synthetic)');
+  await expect(ig).not.toContainText('Owner not recorded');
+  await expect(ig).not.toContainText('Version not recorded');
   await expect(ig).toContainText('Created by the operator seed; no registration record');
-  // The Limitations view carries every R25.4 statement, both intentional behaviors, and the data-derived exception notice.
+  // The Limitations view carries every R25.4 statement, and both intentional behaviors. The data-derived exception notice is absent because no integration lacks its owner or version.
   await navLink(auditor, 'Limitations').click();
   await expect(auditor.getByRole('heading', { name: 'Limitations', level: 1 })).toBeVisible();
   const lim = auditor.getByRole('list', { name: 'Limitations' });
@@ -39,9 +41,7 @@ test('s5-views: the dashboard and the Recorded Inventory, honest about what was 
     'a recorded release does not prove that the client received it', 'matching retry of a committed local write may return the authorized, redacted Operation Receipt',
     'first release of a model result sets the request to OUTPUT_WITHHELD', 'synthetic estimate in simulation units',
   ]) await expect(lim, text).toContainText(text);
-  const notice = auditor.getByRole('note').filter({ hasText: 'Known exception.' });
-  await expect(notice).toContainText('operator seed before application registration existed');
-  await expect(notice).toContainText('must be resolved before final submission');
+  await expect(auditor.getByRole('note').filter({ hasText: 'Known exception.' })).toHaveCount(0);
   await auditor.context().close();
 });
 test('s5-views: Agent detail (Coven registry), Circle of reach, high-impact actions, owners, dataset and use case views', async ({ browser }) => {
@@ -62,9 +62,10 @@ test('s5-views: Agent detail (Coven registry), Circle of reach, high-impact acti
   await expect(admin.getByRole('heading', { name: 'High-impact actions' })).toBeVisible();
   await expect(admin.getByRole('region', { name: 'High-impact actions' }).getByText('refund_request_tool')).toBeVisible();
   await expect(admin.getByRole('link', { name: 'Open the audit trail for this agent' })).toBeVisible();
-  // The integration row on the agent page is honest about EX-1 too.
-  await expect(admin.getByText('Version not recorded').first()).toBeVisible();
-  await expect(admin.getByText('Owner not recorded').first()).toBeVisible();
+  // The integration row on the agent page shows the recorded version and owner too.
+  await expect(admin.getByText('HR Records Demo Integration (ACTIVE). Version: 1.0.0-demo. Owner: Demo Business Owner (synthetic).')).toBeVisible();
+  await expect(admin.getByText('Version not recorded')).toHaveCount(0);
+  await expect(admin.getByText('Owner not recorded')).toHaveCount(0);
   // A dataset detail: which agents hold permissions, for what, which fields (field names only), and the policy version.
   await navLink(admin, 'Dashboard').click();
   await admin.getByRole('table', { name: 'Datasets' }).getByRole('link', { name: 'support_tickets_demo' }).click();
