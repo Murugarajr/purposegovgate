@@ -740,8 +740,8 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
 
 **S6 authorization and amendments (approved at the S6 preflight; recorded before implementation; see design "S6 amendments").** Order: migration 0010 with narrow grants; the admission function and heartbeat writer; maintenance behavior and banner; mapping-failure tests; the reset and maintenance CLI; the performance harness; the Dockerfile, `.dockerignore` and runbook; submission documents and `docs:check`; a small maintenance-banner browser test. **H-07 is implemented in 27.2** (27.1 tests admission and heartbeats with a library-level transition). Stop for separate approval before any destructive teardown outside the disposable `pgg_reset_check` database, a Docker build or run (task 29 stays statically verified and NOT RUN), any `pgg_dev` change, provider call, push, publishing, provisioning or `LICENSE`. Checkpoint 31 is the stop. EX-1 still blocks the final submission.
 
-- [ ] 27. Maintenance, Quiescence and operator-controlled reset
-  - [ ] 27.1 Admission control and process heartbeats
+- [x] 27. Maintenance, Quiescence and operator-controlled reset
+  - [x] 27.1 Admission control and process heartbeats
     - **Deliverable:**
       - `process_heartbeats` (every 5 s), with a refusal to start a second live server unless in MAINTENANCE.
       - The MAINTENANCE posture on startup: read-only views, a banner, sweepers only until Quiescence, and the monitor and output release off.
@@ -749,8 +749,9 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - **Dependencies:** S5
     - **Verify:** `npm run test:db -- admission` (planning addition); `npm run test:db -- H-07`
     - **Accept:** H-07 is implemented: release during maintenance gives ENVIRONMENT_RESET_IN_PROGRESS with no output, and nothing is released after exit until an explicit call.
+  - **S6 result:** migration `0010_operations` (`process_heartbeats`, narrow READ-only operator grants, `system_state` update narrowed to mode, reset phase and entered-by); one `admission(mode, operation)` function in `@pgg/core` that every call site uses; the server heartbeat (5 s, 20 s TTL) with a startup refusal for a second live server outside MAINTENANCE; the `maintenance` flag in the session body and a non-focusable status banner before the skip link. `admission` (13), `heartbeat` (7), the core admission unit test (4), `migrations.updown` 0010 and the bootstrap unit test pass. **H-07 was implemented in 27.2** (`H-07.release-maintenance.test.ts`, 1 test, passes).
     - _Requirements: 29.10, 29.18, 29.21, 29.22; Design: §8.1, §8.6, §8.7_
-  - [ ] 27.2 Reset CLI phases
+  - [x] 27.2 Reset CLI phases
     - **Deliverable:** `operator reset start|status|drain|export|skip-export|teardown|abort`, `maintenance inspect|exit` and Ctrl-C handling.
       - `reset start` takes exclusive L1, enters maintenance and writes its audit event in one transaction. If the event can't be written, the reset doesn't start.
       - `drain` confirms Quiescence (stopped processes, no live lease, no in-timeout dispatch), with a configurable drain timeout (default 90 s). A timeout aborts the reset and the System stays in MAINTENANCE.
@@ -760,22 +761,25 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - **Dependencies:** 27.1
     - **Verify:** `npm run test:db -- O-01 O-02 P-06`
     - **Accept:** O-01, O-02 and P-06 are implemented.
+  - **S6 result:** `apps/server/src/reset/` (guards, Quiescence, export, phase commands, teardown, command line) and `operator reset start|status|drain|export|skip-export|teardown|abort`, `operator maintenance inspect|exit`. Teardown uses the owner credential, drops and recreates the `pgg` SCHEMA under exclusive L1 after re-verifying Quiescence in that transaction, re-seeds with a new generation UUID (`dk-1` unchanged) and writes `ENVIRONMENT_RESET_COMPLETED` as the first audit event. Allow-list: built-in `pgg_reset_check`, extendable only by `PGG_RESET_ALLOWED_DATABASES`; `pgg_dev`, `pgg_test`, `pgg_e2e`, `postgres`, `template0`, `template1` are never targets; `--confirm-database` is required. Tests (all on the disposable `pgg_reset_check`): O-01 (8), O-02 export (5), O-02 command line as real processes (3), P-06 (7), H-07 (1), the guards unit test (9). **Deviations, stated plainly:** the command line marks no request OUTCOME_UNKNOWN (the operator role is read-only on requests, attempts and leases; a stale lease is cleared by a server restarted in MAINTENANCE), the export is a redacted `reset-export/1` summary and not evidence bundles, only the server writes heartbeats, the expiry sweeper stays stopped in MAINTENANCE (stricter than design 8.6), and P-06's old requester reference is *unknown* after teardown (401 on lookup, INCOMPLETE on intake) rather than a generation mismatch, because the database that stored it is gone; the generation mismatch applies to the generation carried in a request body.
     - _Requirements: 29.1 to 29.26, 34.18, 34.19; Design: §8.2 to §8.6_
-  - [ ] 27.3 Mapping-storage failure
+  - [x] 27.3 Mapping-storage failure
     - **Deliverable:** fault injection for idempotency-mapping storage that is unavailable or uncertain at intake.
     - **Dependencies:** 6.2
     - **Verify:** `npm run test:db -- A-03`
     - **Accept:** A-03 is implemented: a response-only rejection with no request and no effect.
+  - **S6 result:** `A-03.mapping-failure.test.ts` (6 tests, written first and red against the old behavior: 500, 504 or `transient_failure`; then green). A statement failure at the mapping step (insert or the conflict lookup) is a Response-Only 503 `mapping_storage_unavailable` with `Retry-After`, no request, no mapping, no decision, and a best-effort audit event naming no request. A failure in the COMMIT phase is unchanged (reconciled by the durable attempt row; a lost commit resolves to the one request that committed, status only). Intake regressions (A-01/C-02, K-01, K-02, M-05, C-01) pass.
     - _Requirements: 34.13; Design: §5.4_
 
-- [ ] 28. Performance measurement harness
+- [x] 28. Performance measurement harness
   - **Deliverable:** `npm run perf`, running autocannon against the documented workload (5 synthetic agents, 10 requests per second for 60 s, fake provider), plus Playwright tracing for dashboard and timeline load. Results go to `docs/EVALUATION.md` as measured numbers, with the host size stated; targets are listed separately and labeled as targets.
   - **Dependencies:** S5
   - **Verify:** `npm run perf -- --dry-run` validates the configuration. The real run is manual.
   - **Accept:** `EVALUATION.md` contains no number that wasn't measured.
+  - **S6 result: the harness is built; the real run is NOT RUN (manual, by decision).** `scripts/perf.ts` and `perf-lib.ts` (a dependency-free, open-loop load generator in place of autocannon, to add no dependency), server step timings behind `PGG_TIMING_LOG` (names and durations only, no route), a dedicated disposable `pgg_perf` database that `.env`'s `PGG_DB_NAME` can never redirect, optional Playwright page loads with a trace. Automated: `npm run perf -- --dry-run` (unit test as a real process, with the cluster port closed to prove it connects to nothing), the arithmetic and request bodies (12 unit tests), and the generator and timing file against a real Gateway for two seconds on a disposable database (`perf.load.test.ts`, 2 tests; not a measurement). `docs/EVALUATION.md` carries targets labelled as targets and no measured number, and `docs:check` fails if it says NOT RUN beside a number with a unit.
   - _Requirements: 26.1 to 26.4; Design: §10.4_
 
-- [ ] 29. Container image and deployment runbook (no provisioning)
+- [x] 29. Container image and deployment runbook (no provisioning)
   - **Deliverable:**
     - A `Dockerfile` (one image; `server` and `agent` entrypoints; non-root user; no secrets baked in).
     - `docs/DEPLOY.md`, describing the single-host deployment, host secret store, HTTPS requirement and operator shell access.
@@ -783,9 +787,10 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
   - **Dependencies:** 27.2
   - **Verify:** `docker build .` locally; `npm run check:secrets` over the image context
   - **Accept:** the image builds and starts against local PostgreSQL in `NODE_ENV=production` only when HTTPS settings are present; otherwise it refuses to start.
+  - **S6 result: STATICALLY VERIFIED ONLY. No Docker build or run was made.** `Dockerfile` (one image; default command the server, agent and operator command line by argument; numeric non-root user; pinned `tsx` equal to the lock file; no ENV or ARG that names a credential), `.dockerignore`, `docs/DEPLOY.md` (secrets per process, HTTPS, operator access, what is not covered, the checks to run once Docker exists). `dockerfile.test.ts` (10 tests) reads both files and the tracked file list. The production refusal without HTTPS is the existing `loadConfig` rule, unit tested earlier, and was not exercised through the image. V-01 stays NOT RUN and now covers the image too.
   - _Requirements: 9.9, 17.4; Design: §1.1, §8.7_
 
-- [ ] 30. Submission documentation
+- [x] 30. Submission documentation
   - **Deliverable:**
     - Full `README.md`: overview, setup, demo script, limitations, both intentional behaviors, how Kiro was used.
     - `docs/RESET.md` (runbook including downtime and safe evidence handling) and `docs/DEMO.md` (primary refund flow, secondary outbox flow, release asymmetry).
@@ -794,11 +799,15 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
   - **Dependencies:** 27 to 29
   - **Verify:** `npm run docs:check` *(planning addition)* checks that the required files exist, the novelty statement is verbatim, the limitations list matches R25.4, and no "tamper-proof", "compliant" or "exactly-once" claims appear.
   - **Accept:** a reviewer can run the full demo from the README on a clean clone.
+  - **S6 result:** README (status, demo script, the Limitations repeated word for word from the in-app list, the intentional behaviors, reset, deployment, performance, how Kiro was used, originality, license), `docs/DEMO.md` (full script), `docs/RESET.md`, `docs/DEMO_DATA.md`, `docs/THIRD_PARTY_NOTICES.md` (generated from `package-lock.json`, runtime and development sections, SPDX identifiers only: **the license texts and copyright lines are outstanding**), `docs/ORIGINALITY.md` (kept). `npm run docs:check` (selftest, and 16 unit tests on fixture trees plus the repository's own documents) is in `ci.yml` and `ci-local.sh`; `--final` still fails because **no `LICENSE` exists: decision D-LIC is open, and none was created.** The "a reviewer can run the demo on a clean clone" claim was **not** exercised on a clean clone in S6.
   - _Requirements: 16.9, 16.10, 24.1, 25.1 to 25.5, 29.14, 29.25, 31.18; Design: §6.3, §8.5; implementation-notes §10_
 
 - [ ] 31. **Final checkpoint S6: human review**
   - **Blocking exception EX-1:** the legacy seeded integration must be resolved (explicit authenticated registration, or a separately approved fixture/bootstrap policy) before submission. Complete requirements compliance must not be claimed while it stands.
-  - Review: the reset runbook dry-run on a local environment; tests O-01, O-02, P-06, A-03 and H-07 implemented; measured performance numbers recorded (if the run was performed); documentation complete; `check:secrets` clean.
+  - **Status: S6 (tasks 27 to 30) is implemented and verified by TARGETED tests; this checkpoint is open for your review.** Not accepted, not pushed. Results, commands, retained versus session-only evidence, deviations and flags: `docs/implementation-notes.md`, "S6".
+  - **Not run, stated plainly:** the performance run (manual; `docs/EVALUATION.md` has no measured number), the Docker build and run (task 29 is statically verified; V-01 now also covers the image), the remote GitHub Actions run (V-02, the exception), `ci:local`, the all-DB suite and the all-e2e suite (the final-candidate gate is preserved), a clean-clone run of the README demo, a reset of any database other than the disposable `pgg_reset_check`, and the manual accessibility checks of checkpoint 26. **`LICENSE` was not created** (decision D-LIC is open), so `npm run docs:check -- --final` fails by design. **`pgg_dev` remains at migration 0004; migrations 0005 to 0010 and the seed are NOT applied to it**, pending separate approval.
+  - **Carried forward, open:** **EX-1** (blocks the final submission; teardown re-seeds the legacy integration, so a reset does not resolve it), V-01, V-02 (the exception; not V-02.visibility, the S5 test file), task 20, Alert delivery (an Alert is shown, never sent), the landing-page dashboard, third-party license texts and copyright lines, the S2 to S5 evidence limitations (the last full run is the S4 baseline `ci-s4-final`), and the monitoring and counting limitations.
+  - Review: the reset runbook dry-run on a local environment (the sequence of `docs/RESET.md` was run as real processes against `pgg_reset_check` by `O-02.reset-cli.test.ts`; a person's own rehearsal is still yours); tests O-01, O-02, P-06, A-03 and H-07 implemented (they are); measured performance numbers recorded (**no**: the run was not performed); documentation complete (yes, except the license and the notice texts); `check:secrets` clean (yes).
   - No push, publish or deploy without your instruction.
 
 ---

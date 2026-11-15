@@ -1778,3 +1778,51 @@ Side effects: forms were typed into but never submitted (the Monitoring configur
 All 15 pages that have the link pass (13 of them failed before). The same run re-observed, as a guard that nothing else moved: focus to the heading after navigation on 8 of 8 main links; every control reached with a visible ring on 15 of 15 pages that have the link; the four keyboard workflows (7 workflow steps) passed again. Those re-observations are in the retained log but are not offered as the re-verification of the other items.
 **Item 2g in the table above is therefore PASS after the correction** (it was FAIL when first run; the first run's log is `s5m-checklist-final.txt`).
 **Static checks after the correction** (`s5m2-static.txt`): `lint`, `typecheck`, `check:secrets` (301 files), `check:test-code`, `check:mcp-deps`, `lint:selftest`: all exit 0. **Not rerun:** the web unit tests, the other browser specs, every DB file, `ci:local`.
+
+## S6: operations, reset, performance and submission documentation (tasks 27 to 30; checkpoint 31 awaiting review)
+
+**Scope and order** (as approved at the S6 preflight; the decisions are recorded in `design.md`, "S6 amendments", and `tasks.md`): migration 0010 and narrow grants; the admission function and heartbeat writer; the maintenance behavior and banner; the mapping-failure tests; the reset and maintenance command line; the performance harness; the Dockerfile, `.dockerignore` and runbook; the submission documents and `docs:check`; a small maintenance-banner browser test. Local commits, in order: `69330d0` (decisions, `ORIGINALITY.md`), `6d3acf5` and `959a23a` (27.1), `58626ab` (27.3, A-03), `cbebccf` and `0243712` (27.2), `03a3999` (28), `871d3a1` (29), `ec28cc9` (30), `05ad419` (browser test). Nothing was pushed or synced.
+
+**What was not done, by instruction:** no `pgg_dev` change (read-only check at the end: databases `pgg_dev, pgg_e2e, pgg_test, postgres`; `pgg_dev` migrations `0001` to `0004`; no `process_heartbeats` table), no Docker build or run, no performance run, no provider call, no push, no publishing, no provisioning, no `LICENSE`, no teardown outside `pgg_reset_check`, no `ci:local`, no all-DB or all-e2e run, no mutation campaign.
+
+### Behavior, in the order of the plan
+
+- **0010 and admission.** `process_heartbeats` (server only), operator SELECT on the tables Quiescence and the export read (column lists for requests and approvals: no Material Parameters, digests or requester references), `system_state` updatable by the operator only in `mode`, `reset_phase`, `entered_by`. `admission(mode, operation)` in `@pgg/core` is the one place that says what MAINTENANCE allows. Written test first against the existing call sites: 3 of 13 admission tests were red (alert status change, evidence export, credential commands) before they were fixed.
+- **Heartbeats.** The server writes a row every 5 s; a row older than 20 s is a stopped process; startup takes an advisory lock (key 5202), removes stale rows and refuses when another live server exists unless the mode is MAINTENANCE. A clean stop removes the row. The agent holds no database access and writes none.
+- **A-03.** `settle()` in `intake.ts`: a non-commit-phase failure at the mapping step (the insert, or the lookup after a conflict) is a Response-Only 503 `mapping_storage_unavailable`. `LOCK_TIMEOUT` there is still 409 `ACTION_IN_PROGRESS`; a failure in the COMMIT phase is still reconciled. One of the six tests first expected 504 for a lost commit; the existing reconciler finds the durable attempt row and answers 200 with status only, which is the correct, already-tested behavior (K-02), so the expectation was corrected, not the code.
+- **Reset and maintenance commands.** See `docs/RESET.md` for the operator view. Every transition is a governance transaction (exclusive L1) that also writes its audit event; Quiescence is mode MAINTENANCE, no server heartbeat newer than 20 s and no dispatch lease with `released_at` null. Teardown re-verifies in the owner transaction that drops the schema.
+- **Timing.** `PGG_TIMING_LOG` appends `{ts, name, ms}` for `evaluate` and `intake_tx` only.
+- **Documents.** README, `DEMO.md`, `RESET.md`, `DEMO_DATA.md`, `DEPLOY.md`, `EVALUATION.md`, generated `THIRD_PARTY_NOTICES.md`, `docs:check`.
+
+### Deviations from the design and readings the owner should confirm
+
+1. **The command line marks no request OUTCOME_UNKNOWN** (design 8.3 condition 2 had it do so). The operator role stays read-only on requests, attempts and leases. A stale lease is cleared by restarting the server in MAINTENANCE (its dispatch sweeper runs) and stopping it again. Consequence: a drain can time out on a lease only a running server can clear.
+2. **The reset export is a redacted summary (`reset-export/1`), not evidence bundles.** `buildEvidenceBundle` reads `model_outputs`, which the operator must never read.
+3. **Decisions 7 and 10 were read together:** `issue-integration-key`, `mcp-token issue` and `mcp-token revoke` are refused in MAINTENANCE; `mcp-token list` (read-only) and `revoke-integration-key` (a protective action decision 10 does not name) are allowed. **Please confirm or change this reading.**
+4. **The expiry sweeper stays stopped in MAINTENANCE** (design 8.6 had it running until Quiescence), because expiry changes governed state. The dispatch sweeper and hosted result recording continue.
+5. **`autocannon` was not added.** `scripts/perf-lib.ts` is a small, open-loop, dependency-free generator (node `http`, keep-alive per agent, fixed schedule). It avoids a new dependency and its transitive tree; the task text named autocannon.
+6. **After teardown an old requester reference is unknown, not a generation mismatch** (P-06): the table that stored it is gone. A lookup with it answers 401, an intake with it is recorded INCOMPLETE and evaluated for nothing, and creates no idempotency mapping. `ENVIRONMENT_GENERATION_MISMATCH` is returned for a body carrying the old generation. Old sessions no longer exist (401).
+7. **The banner can be stale for a person who stays signed in:** it appears at once when an action is refused or the page loads, and goes away on the next load or sign-in after maintenance ends, not on its own.
+8. **Teardown re-seeds the legacy integration (EX-1).** A reset does not resolve EX-1, and the new environment has it again.
+9. **The seed file's own `label` field still reads "slice S2 subset"** (stored configuration data). It was left alone because editing it changes the recorded configuration digest.
+10. **`.kiroignore` does not exist** (`implementation-notes` section 10.4 mentions it). `.gitignore` and `.dockerignore` carry the exports patterns.
+11. **Third-party notices are identifiers only.** The license texts and copyright lines are still outstanding. `LICENSE` does not exist (D-LIC).
+
+### Verification
+
+All runs were targeted and one vitest command at a time. Logs are `.local/logs/s6-*.txt` (git-ignored: **session-only** evidence). The committed tests and documents are the retained evidence.
+
+| Check | Result |
+|---|---|
+| New S6 DB tests together: admission, heartbeat, A-03, O-01, O-02 export, O-02 command line, P-06, H-07, perf.load | 9 files, 52 passed (`s6-final-new.txt`) |
+| Regression batch A: C-01, C-03, C-04, C-05, N-01, I-01.suspension, I-02, I-03, sweeper, H-release, H-release.integration | 11 files, 160 passed (`s6-final-reg-a.txt`) |
+| Regression batch B: H-15, H-16, M-02, M-03, Q-02, export.contract, integration-registration, T-01, T-02, db.roles, operator.seed, O-03, migrations.updown | 13 files, 115 passed (`s6-final-reg-b.txt`) |
+| Unit tests, all workspaces (`npm test`) | core 130, agent 88, mcp 26, server 204, web 24: all passed (`s6-static-all.txt`) |
+| `lint`, `typecheck`, `check:secrets` (337 files), `check:mcp-deps`, `check:test-code`, `lint:selftest`, their selftests, `docs:check` and its selftest, `perf -- --dry-run`, `notices -- --check` | all exit 0 |
+| Browser: `U-01.a11y` | 8 passed (`s6-e2e-u01.txt`) |
+| Browser: new `s6-maintenance` | 1 passed (`s6-e2e-maintenance.txt`) |
+| Browser: `s5-monitoring` (the alert-status route gained a refusal) | 1 passed (`s6-e2e-s5mon.txt`) |
+
+**Flakes and incidents.** (a) In an earlier batch `integration-registration` "a lost issuance response" timed out at 30 s under load; alone it passed 22 of 22, and it passed in the final batch. Treated as a load flake, not investigated further. (b) A shell hang during the S6 work left a vitest run alive while a second one started; both used the disposable `pgg_reset_check`, and one dropped it under the other, which produced a "database does not exist" failure in the mixed log. The stray process was stopped and the file was rerun alone: 5 of 5 passed. Nothing outside `pgg_reset_check` was involved.
+
+**Not exercised by anything in S6:** a real reset on a deployed host, the container image, the performance numbers, the `docs:check --final` path with a real `LICENSE`, and a clean-clone run of the README demo.
