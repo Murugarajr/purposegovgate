@@ -672,26 +672,30 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
 ---
 
 ### S5: Monitoring, read-only MCP, views, accessibility
+**S5 authorization and amendments (approved at the S5 preflight; recorded before implementation; see design "S5 amendments").** Tasks 22 to 25 and checkpoint 26 are authorized. Verification is targeted and change-based; no full suite is run before the final-candidate gate. Narrow decisions: D1 six MCP tool names; D2 "Recorded policy denials"; D3 simulation costs (1.00 per model invocation, 1.00 per local tool invocation, priced at the configuration version in effect, hosted tool not double counted); D4 Administrator monitoring-config route and form; D5 deterministic alert owner roles from the affected use case, R27.8 moved into 22.2; D6 object-level read authorization shared by the UI and the MCP read API; D7 restart-safe overlapping ingestion, windows evaluated from source tables, "not evaluated" instead of zero; D8 phrase list read inside T_result; D9 heading-only themed labels and accessibility fixes; D10 dependencies. Migrations 0007 and 0008 are for disposable and test databases only; `pgg_dev` is not touched. **EX-1 still blocks the final submission.**
 
-- [ ] 22. Monitoring
-  - [ ] 22.1 Monitor worker and alerts
+- [x] 22. Monitoring
+  - [x] 22.1 Monitor worker and alerts
     - **Deliverable:**
       - Migrations for `alerts` (partial unique open-alert index), `alert_evidence`, `monitor_processed`, `monitoring_config_versions` and `phrase_lists` (versioned).
       - A monitor loop (every 5 s, 5-minute window, processed-event table, no `seq` cursor) evaluating the eight checks on Findings and check IDs, with demo-default labels, config version, threshold and observed value.
       - "Not evaluated" status when inputs are unavailable.
+      - (S5 amendment) `usage_facts` (priced invocation-start facts), `monitor_state` and `monitor_check_status`; the phrase list and draft length bounds are read inside T_result and stored with `draft_checks`.
       - No governance writes.
     - **Dependencies:** S4
     - **Verify:** `npm run test:db -- M-01 M-02`
     - **Accept:** M-01 (all boundary cases) and M-02 are implemented, including R23.15 (the third HR denial raises MON-REPEATED-DENIAL).
+    - **S5 result (targeted, see checkpoint 26):** migration `0007_monitoring` (alerts, alert_evidence, monitor_processed with a composite key, monitoring_config_versions, phrase_lists, usage_facts, monitor_state, monitor_check_status, and the NOLOGIN `pgg_view` role); `apps/server/src/monitor/` (worker, settings, config edit, alert status); the phrase list and draft length bounds are read inside T_result and stored with `draft_checks` (D8). Tests: `M-01.monitoring` (10), `M-02.ordering` (7), `M-03.config-and-alerts` (15), `M-04.drafts-and-usage` (10), core `monitoring.test` (17). The monitor runs every 5 s, starts without any callback, and is stopped on shutdown (`bootstrap.test`).
     - _Requirements: 18.1 to 18.21, 18.27, 23.15; Design: §7.4_
-  - [ ] 22.2 Monitoring and alerts UI
-    - **Deliverable:** a Monitoring view with check definitions, inputs, thresholds, windows and limitations; the "synthetic estimate" cost label; heuristic phrase-check wording with false-positive text; alert status changes (Reviewer or Administrator); and the empty-state wording.
+  - [x] 22.2 Monitoring and alerts UI
+    - **Deliverable:** (S5 amendment: also the Administrator monitoring-configuration form and route, and R27.8, the recommendation with suspend and Suspension Request controls that call the existing S3 paths) a Monitoring view with check definitions, inputs, thresholds, windows and limitations; the "synthetic estimate" cost label; heuristic phrase-check wording with false-positive text; alert status changes (Reviewer or Administrator); and the empty-state wording.
     - **Dependencies:** 22.1
     - **Verify:** `npm run test:e2e -- s5-monitoring` *(planning addition)*
     - **Accept:** each label and statement from R18 is visible.
+    - **S5 result:** `Monitoring.tsx` ("Watchtower"), `POST /api/v1/alerts/:id/status` (Reviewer or Administrator), `POST /api/v1/monitoring/config` (Administrator, exclusive L1, versioned, audited), and R27.8: the recommendation shows a suspend control (Administrator, Security Owner) or a Suspension Request control (Business, Data, Legal Owner) that calls the existing S3 paths; a Reviewer or Auditor sees the Alert and no control. `e2e/s5-monitoring.spec.ts` (1 test, 7 behaviors) passed.
     - _Requirements: 18.12, 18.13, 18.16 to 18.21, 18.26; Design: §9.1_
 
-- [ ] 23. Read-only MCP interface
+- [x] 23. Read-only MCP interface
   - **Deliverable:**
     - The read API (`/api/v1/read/*`, GET only), authorized per call against the token's scopes and the account's current roles, with redacted DTOs.
     - `mcp_tokens` migration and `operator mcp-token issue|revoke|list` (raw token printed once; hash stored; default 7-day and maximum 30-day expiry).
@@ -699,17 +703,19 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
   - **Dependencies:** S4
   - **Verify:** `npm run test:db -- T-01 O-03`; `node scripts/check-mcp-deps.mjs`
   - **Accept:** T-01 and O-03 are implemented. O-03 checks that the route table has no reset, maintenance or audit-mutation routes, and that MCP is GET-only.
+  - **S5 result:** migration `0008_mcp_tokens`; `operator mcp-token issue|revoke|list` (the token is on stdout once and alone); `GET /api/v1/read/*` with six routes behind six scopes, authenticated per call (unexpired, unrevoked, active account, scope) and authorized against current roles and object-level visibility; `apps/mcp` with exactly the six approved tools, an HTTP-only client that talks to one configured origin and refuses redirects. Dependencies added: `@modelcontextprotocol/sdk` 1.32.2 and `zod` (its peer) in `apps/mcp`; `@axe-core/playwright` 4.14.0 (dev). Tests: `T-01.mcp-tokens` (10), `T-02.operator-cli` (2), `O-03.route-table` (6), `V-02.visibility` (6), `V-03.output-surfaces` (4), `apps/mcp/src/mcp.test` (13), `check:mcp-deps` passes.
   - _Requirements: 11.11, 16.1, 17.1, 17.2, 22.1 to 22.4, 29.5; Design: §2.6, §8.2_
 
-- [ ] 24. Inventory, scope and limitations views
+- [x] 24. Inventory, scope and limitations views
   - **Deliverable:** a dashboard with the Recorded Inventory (unlinked flag), owners, pending approvals, recent decisions and audit search; agent detail and scope views; risk tiers labeled as internal classification; a Limitations view with every R25.4 statement, including both intentional behaviors above and "delivered information can't be recalled".
   - **Dependencies:** S4, 22.1
   - **Verify:** `npm run test:e2e -- s5-views` *(planning addition)*
   - **Accept:** each R20.1, R1.7, R2.10, R2.11 and R25.4 item is present.
   - **Carried exception EX-1:** if the legacy seeded integration still exists, the inventory shows "Owner not recorded" and "Version not recorded" for it, never an invented value.
+  - **S5 result:** `Views.tsx` (Dashboard, Agent detail "Coven registry" with "Circle of reach", use case, dataset and tool detail, audit search, Limitations), `apps/server/src/views/` (one visibility definition for every list, count, total and single read). The remaining R7.8 labels are shown in every new view and read DTO. EX-1 is shown honestly ("Owner not recorded", "Version not recorded", plus a data-derived Limitations notice); **EX-1 is still open and blocks the final submission.** `e2e/s5-views.spec.ts` (3 tests) passed.
   - _Requirements: 1.7, 2.7, 2.9 to 2.11, 3.6, 4.7, 5.8, 6.5, 7.8, 7.9, 8.11, 11.13, 20.1, 23.4, 24.9, 25.1 to 25.5; Design: §9.1_
 
-- [ ] 25. Accessibility and restrained Halloween presentation
+- [x] 25. Accessibility and restrained Halloween presentation
   - **Deliverable:**
     - Design tokens (dark default; AA contrast); themed labels always paired with the plain term; text labels on every status and severity.
     - Keyboard paths for the four core workflows, with visible focus.
@@ -717,9 +723,13 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
   - **Dependencies:** 24
   - **Verify:** `npm run test:e2e -- U-01` (Playwright with axe-core, keyboard-only runs of the R23 and R28 flows on the fake provider)
   - **Accept:** U-01 is implemented.
+  - **S5 result:** control boundaries now meet 3:1 (they were 1.4:1 to 1.6:1; axe does not check this, so `apps/web/src/a11y.test.ts` checks the tokens), focus is visible on every control type, a skip link, focus moves to the page heading on every route change, reduced motion, heading-only themed labels paired with the plain term. `e2e/U-01.a11y.spec.ts`: axe-core (WCAG 2.2 A and AA tags) over every view as three kinds of user, and four keyboard-only runs (viewing an Agent; the refund journey with the approver's decision and the evidence export; the outbox journey; the audit, monitoring and select/textarea forms). **The manual keyboard, screen-reader and theme-restraint reviews are NOT RUN.**
   - _Requirements: 20.5, 21.1 to 21.7; Design: §9.4_
 
 - [ ] 26. **Checkpoint S5: human review**
+  - **Status: implemented and verified by TARGETED, change-based tests; awaiting your review. Leave unchecked until approved.** No full suite, `ci:local`, all-DB or all-e2e run was made for S5 (policy of the S4 review). The last full run is the S4 baseline (`ci-s4-final`, `d9bf968`), carried forward unchanged and not repeated; the complete regression is the final-candidate gate.
+  - **Targeted results, the commands, what was not rerun, the migration and dependency review, and the manual checks:** see `docs/implementation-notes.md`, "S5".
+  - **Carried forward, open:** **EX-1** blocks the final submission; **V-01** (Docker) and **V-02** (remote workflow) NOT RUN; the manual accessibility and theme checks NOT RUN; migrations 0005 to 0008 and the seed are not applied to `pgg_dev` (commands reported, awaiting separate approval).
   - Review: monitoring, MCP and views; tests M-01, M-02, T-01, O-03 and U-01 implemented; manual check of the Halloween theme for restraint.
   - Stop for your approval before S6.
 
@@ -834,7 +844,7 @@ Every design test (§10.2) and every planning-added test is mapped to the task t
 | s1-flow, s2-approval, s2-refund, s3-governance, s4-draft, s4-outbox, s5-monitoring, s5-views | 7.2, 10.2, 12.1, 15, 19.1, 19.2, 22.2, 24 | Slice end-to-end flows |
 | docs:check | 30 | Submission documentation |
 
-All 66 design tests are mapped (the 62 above plus K-05, H-15, H-16 and H-17). TC-001 to TC-031 in `docs/implementation-notes.md` are covered by these tests and the slice end-to-end flows.
+All 71 design tests are mapped (the 62 above plus K-05, H-15, H-16 and H-17 from S4, and M-03, M-04, V-02, V-03 and T-02 from S5). TC-001 to TC-031 in `docs/implementation-notes.md` are covered by these tests and the slice end-to-end flows.
 
 ---
 

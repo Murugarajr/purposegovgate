@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { dbUrl } from '../../src/config/db-urls';
 import { migrateDown, migrateUp, migrationStatus, readMigrations, type MigrateOptions } from '../../src/db/migrate';
 import { MIGRATIONS_DIR } from '../../src/db/migrate-cli';
+import { DEFAULT_MONITORING_CONFIG } from '@pgg/core';
 import { loadClusterEnv } from './test-target';
 
 loadClusterEnv();
@@ -49,7 +50,16 @@ afterAll(async () => {
   await admin((c) => c.query(`DROP DATABASE IF EXISTS ${NAME} WITH (FORCE)`));
 });
 
-const ALL = ['0001_roles', '0002_core_schema', '0003_approvals_execution', '0004_governance', '0005_integration_registration', '0006_hosted_dispatch'];
+const ALL = ['0001_roles', '0002_core_schema', '0003_approvals_execution', '0004_governance', '0005_integration_registration', '0006_hosted_dispatch', '0007_monitoring', '0008_mcp_tokens'];
+/** Reverts one migration at a time until `name` has been reverted. Returns every migration reverted, newest first. A refusal rejects. */
+async function downThrough(name: string): Promise<string[]> {
+  const out: string[] = [];
+  for (;;) {
+    const r = await migrateDown(opts(), { all: false });
+    out.push(...r);
+    if (r.includes(name) || r.length === 0) return out;
+  }
+}
 describe('migrations.updown', () => {
   it('has a down file for every up file, in order', () => {
     const m = readMigrations(MIGRATIONS_DIR);
@@ -76,8 +86,8 @@ describe('migrations.updown', () => {
   });
 
   it('reverts one migration at a time', async () => {
-    expect(await migrateDown(opts(), { all: false })).toEqual(['0006_hosted_dispatch']);
-    expect((await migrationStatus(opts())).pending).toEqual(['0006_hosted_dispatch']);
+    expect(await migrateDown(opts(), { all: false })).toEqual(['0008_mcp_tokens']);
+    expect((await migrationStatus(opts())).pending).toEqual(['0008_mcp_tokens']);
     await migrateUp(opts());
   });
   it('0004 adds the governance tables, an explicit absence reason for old configuration rows, and no unlisted privilege', async () => {
@@ -141,9 +151,9 @@ describe('migrations.updown', () => {
     } finally {
       await c.end();
     }
-    expect(await migrateDown(opts(), { all: false })).toEqual(['0006_hosted_dispatch']); // 0006 has no rows here and goes down first
+    expect(await downThrough('0006_hosted_dispatch')).toEqual(['0008_mcp_tokens', '0007_monitoring', '0006_hosted_dispatch']); // none of these hold rows here, so they go down first
     await expect(migrateDown(opts(), { all: false })).rejects.toThrow(/key_hash/);
-    expect((await migrationStatus(opts())).pending).toEqual(['0006_hosted_dispatch']);
+    expect((await migrationStatus(opts())).pending).toEqual(['0006_hosted_dispatch', '0007_monitoring', '0008_mcp_tokens']);
     const c2 = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
     await c2.connect();
     try {
@@ -156,7 +166,7 @@ describe('migrations.updown', () => {
       await c2.end();
     }
     expect(await migrateDown(opts(), { all: false })).toEqual(['0005_integration_registration']);
-    expect(await migrateUp(opts())).toEqual(['0005_integration_registration', '0006_hosted_dispatch']);
+    expect(await migrateUp(opts())).toEqual(['0005_integration_registration', '0006_hosted_dispatch', '0007_monitoring', '0008_mcp_tokens']);
     // The seeded row survived down and up.
     const c3 = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
     await c3.connect();
@@ -166,6 +176,97 @@ describe('migrations.updown', () => {
     } finally {
       await c3.end();
     }
+  });
+  it('0007: monitoring tables, version 1 defaults equal to the core defaults, closed alerts final, the view role has no path to stored output, and down refuses while evidence exists', async () => {
+    const c = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
+    await c.connect();
+    try {
+      await c.query('SET search_path TO pgg');
+      const t = await c.query(`select table_name from information_schema.tables where table_schema='pgg' and table_name in ('alerts','alert_evidence','monitor_processed','usage_facts','monitor_state','monitor_check_status','monitoring_config_versions','phrase_lists') order by 1`);
+      expect(t.rows.map((r) => r.table_name)).toEqual(['alert_evidence', 'alerts', 'monitor_check_status', 'monitor_processed', 'monitor_state', 'monitoring_config_versions', 'phrase_lists', 'usage_facts']);
+      // Version 1 is the demonstration default, byte for byte the same as the one the code uses.
+      const cfg = (await c.query(`select config from monitoring_config_versions where version = 1`)).rows[0].config;
+      expect(cfg).toEqual(DEFAULT_MONITORING_CONFIG);
+      expect((await c.query(`select phrases from phrase_lists where version = 1`)).rows[0].phrases).toEqual(['your refund has been processed', 'your refund has been issued', 'we have already refunded']);
+      const priv = async (role: string, table: string, p: string) => (await c.query(`select has_table_privilege($1, $2, $3) as ok`, [role, `pgg.${table}`, p])).rows[0].ok as boolean;
+      // The view role (D6): the stored output and everything credential-like is out of its reach, so a query that tried would fail in the database.
+      for (const t of ['model_outputs', 'late_results', 'dispatch_leases', 'sessions', 'requester_session_refs', 'idempotency_mappings', 'operation_receipts', 'refund_requests_demo', 'customer_messages_demo', 'mcp_tokens', 'approvals']) {
+        expect(await priv('pgg_view', t, 'SELECT'), `${t} SELECT`).toBe(false);
+      }
+      const colPriv = async (table: string, col: string) => (await c.query(`select has_column_privilege('pgg_view', $1, $2, 'SELECT') as ok`, [`pgg.${table}`, col])).rows[0].ok as boolean;
+      expect(await colPriv('accounts', 'password_hash')).toBe(false);
+      expect(await colPriv('integrations', 'key_hash')).toBe(false);
+      expect(await colPriv('action_requests', 'material_params')).toBe(false);
+      expect(await colPriv('action_requests', 'request_digest')).toBe(false);
+      expect(await colPriv('approval_tasks', 'request_digest')).toBe(false);
+      expect(await colPriv('accounts', 'display_name')).toBe(true);
+      for (const p of ['UPDATE', 'DELETE', 'TRUNCATE']) expect(await priv('pgg_view', 'decisions', p), `decisions ${p}`).toBe(false);
+      expect(await priv('pgg_view', 'audit_events', 'UPDATE')).toBe(false);
+      expect((await c.query(`select pg_has_role('pgg_app', 'pgg_view', 'MEMBER') as m, pg_has_role('pgg_app', 'pgg_view', 'USAGE') as u`)).rows[0]).toEqual({ m: true, u: false }); // may switch to it, does not inherit it
+      // The application role cannot change a configuration or phrase version, or the original alert record, and nothing here can be deleted.
+      for (const tbl of ['monitoring_config_versions', 'phrase_lists', 'alert_evidence', 'monitor_processed', 'usage_facts']) {
+        for (const p of ['UPDATE', 'DELETE']) expect(await priv('pgg_app', tbl, p), `${tbl} ${p}`).toBe(false);
+      }
+      expect(await priv('pgg_app', 'alerts', 'DELETE')).toBe(false);
+      const alertCols = (await c.query(`select column_name from information_schema.columns where table_schema='pgg' and table_name='alerts' and has_column_privilege('pgg_app', 'pgg.alerts', column_name, 'UPDATE') order by 1`)).rows.map((r) => r.column_name);
+      expect(alertCols).toEqual(['evidence_count', 'last_config_version', 'last_seen_at', 'observed_value', 'severity', 'status', 'status_changed_at', 'status_changed_by']);
+      // Evidence exists, so down refuses and deletes nothing. A configuration version that is not the default counts as evidence.
+      await c.query('BEGIN');
+      await c.query('select pg_advisory_xact_lock(5201)');
+      await c.query(`insert into monitoring_config_versions (version, config, created_by, reason) values (2, $1::jsonb, 'test', 'test')`, [JSON.stringify(DEFAULT_MONITORING_CONFIG)]);
+      await c.query('COMMIT');
+      await expect(downThrough('0007_monitoring')).rejects.toThrow(/monitoring evidence exists/);
+      expect((await c.query(`select count(*)::int n from monitoring_config_versions`)).rows[0].n).toBe(2);
+      // The row is append-only, so the test removes it the way only the owner can, with triggers off, to leave the database as it was.
+      await c.query('BEGIN');
+      await c.query('select pg_advisory_xact_lock(5201)');
+      await c.query('set local session_replication_role = replica');
+      await c.query(`delete from monitoring_config_versions where version = 2`);
+      await c.query('COMMIT');
+    } finally {
+      await c.end();
+    }
+    // 0008 may already be down (the refused attempt reverted it first), so bring everything up to date again.
+    await migrateUp(opts());
+    expect((await migrationStatus(opts())).pending).toEqual([]);
+  });
+  it('0008: an MCP token is stored by hash only, lives at most 30 days, can be revoked once and never deleted, and the application role cannot read who issued it', async () => {
+    const c = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
+    await c.connect();
+    try {
+      await c.query('SET search_path TO pgg');
+      const priv = async (role: string, p: string) => (await c.query(`select has_table_privilege($1, 'pgg.mcp_tokens', $2) as ok`, [role, p])).rows[0].ok as boolean;
+      expect(await priv('pgg_operator', 'INSERT')).toBe(true);
+      expect(await priv('pgg_operator', 'DELETE')).toBe(false);
+      expect(await priv('pgg_app', 'INSERT')).toBe(false); // the application never issues a token
+      expect(await priv('pgg_app', 'DELETE')).toBe(false);
+      expect(await priv('pgg_view', 'SELECT')).toBe(false);
+      const selectable = (await c.query(`select column_name from information_schema.columns where table_schema='pgg' and table_name='mcp_tokens' and has_column_privilege('pgg_app', 'pgg.mcp_tokens', column_name, 'SELECT') order by 1`)).rows.map((r) => r.column_name);
+      expect(selectable).toEqual(['account_id', 'display_prefix', 'expires_at', 'id', 'last_used_at', 'revoked_at', 'scopes', 'token_hash']);
+      const appUpdate = (await c.query(`select column_name from information_schema.columns where table_schema='pgg' and table_name='mcp_tokens' and has_column_privilege('pgg_app', 'pgg.mcp_tokens', column_name, 'UPDATE') order by 1`)).rows.map((r) => r.column_name);
+      expect(appUpdate).toEqual(['last_used_at']);
+      const hash = 'a'.repeat(64);
+      const ins = (extra: string, h = hash) => c.query(`insert into mcp_tokens (id, account_id, token_hash, display_prefix, scopes, created_by_operator, created_at, expires_at${extra ? ', ' + extra.split('=')[0] : ''}) values (gen_random_uuid(), '00000000-0000-4000-8000-0000000000a1', '${h}', 'pggr_abc', ARRAY['read:agents'], 'op', now(), now() + interval '7 days'${extra ? ', ' + extra.split('=')[1] : ''})`);
+      await ins('');
+      await expect(c.query(`insert into mcp_tokens (id, account_id, token_hash, display_prefix, scopes, created_by_operator, expires_at) values (gen_random_uuid(), '00000000-0000-4000-8000-0000000000a1', '${'b'.repeat(64)}', 'pggr_abc', ARRAY['read:agents'], 'op', now() + interval '31 days')`)).rejects.toThrow(/mcp_tokens_lifetime/);
+      await expect(c.query(`insert into mcp_tokens (id, account_id, token_hash, display_prefix, scopes, created_by_operator, expires_at) values (gen_random_uuid(), '00000000-0000-4000-8000-0000000000a1', '${'c'.repeat(64)}', 'pggr_abc', ARRAY['write:everything'], 'op', now() + interval '1 day')`)).rejects.toThrow(/scopes/);
+      await expect(c.query(`insert into mcp_tokens (id, account_id, token_hash, display_prefix, scopes, created_by_operator, expires_at) values (gen_random_uuid(), '00000000-0000-4000-8000-0000000000a1', 'not-a-hash', 'pggr_abc', ARRAY['read:agents'], 'op', now() + interval '1 day')`)).rejects.toThrow(/token_hash/);
+      await expect(c.query(`update mcp_tokens set expires_at = expires_at + interval '1 day'`)).rejects.toThrow(/immutable/);
+      await expect(c.query(`delete from mcp_tokens`)).rejects.toThrow();
+      await c.query(`update mcp_tokens set revoked_at = now(), revoked_by_operator = 'op', revoke_reason = 'test'`);
+      await expect(c.query(`update mcp_tokens set revoked_at = null, revoked_by_operator = null`)).rejects.toThrow(/stays revoked|revocation_complete/);
+      // Down refuses while any token record exists.
+      await expect(migrateDown(opts(), { all: false })).rejects.toThrow(/MCP token records exist/);
+      expect((await c.query(`select count(*)::int n from mcp_tokens`)).rows[0].n).toBe(1);
+      await c.query('BEGIN');
+      await c.query('set local session_replication_role = replica');
+      await c.query('delete from mcp_tokens');
+      await c.query('COMMIT');
+    } finally {
+      await c.end();
+    }
+    expect(await migrateDown(opts(), { all: false })).toEqual(['0008_mcp_tokens']);
+    expect(await migrateUp(opts())).toEqual(['0008_mcp_tokens']);
   });
   it('0006: hosted attempt history stays append-only, one dispatch per request, one terminal outcome per dispatch attempt, protected output tables, and least privilege', async () => {
     const c = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
@@ -190,7 +291,7 @@ describe('migrations.updown', () => {
       await c.query(`insert into action_requests (id, environment_generation, integration_id, agent_id, action_class, action_type, resource_type, resource_id, operation, material_params, request_digest, digest_key_id, scope_values, status, correlation_id, idempotency_key, intake_attempt_id)
         values ('00000000-0000-4000-8000-0000000000aa', gen_random_uuid(), '00000000-0000-4000-8000-0000000000e1', '00000000-0000-4000-8000-0000000000d1', 'HOSTED', 'TOOL_INVOCATION', 'TOOL', gen_random_uuid(), 'WRITE', '{}', 'x', 'dk-1', '{}', 'DISPATCHED', gen_random_uuid(), 'k', gen_random_uuid())`);
       await c.query(`insert into execution_attempts (attempt_id, request_id, kind, outcome) values (gen_random_uuid(), '00000000-0000-4000-8000-0000000000aa', 'HOSTED', 'DISPATCHED')`);
-      await expect(migrateDown(opts(), { all: false })).rejects.toThrow(/hosted attempt evidence exists/);
+      await expect(downThrough('0006_hosted_dispatch')).rejects.toThrow(/hosted attempt evidence exists/);
       expect((await c.query(`select count(*)::int n from execution_attempts where kind = 'HOSTED'`)).rows[0].n).toBe(1);
     } finally {
       await c.end();

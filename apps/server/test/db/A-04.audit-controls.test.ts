@@ -79,7 +79,10 @@ describe('R16.1 the System exposes no operation that updates or deletes an Audit
       const tree = h.app.printRoutes({ commonPrefix: false });
       const mutating = ['/gw/v1/actions (POST)', '/api/v1/login (POST)', '/api/v1/logout (POST)', '/api/v1/demo/chat (POST)'];
       for (const r of mutating) expect(tree).toContain(r.split(' ')[0]!.split('/').pop()!);
-      expect(tree).not.toMatch(/audit/i);
+      // S5 added READ-ONLY audit routes (the audit search and the MCP audit timeline, R20.1, R22.1). Any route that mentions audit must still be GET (and HEAD) only: nothing updates or deletes an Audit Event (R16.1).
+      const auditRoutes = tree.split('\n').filter((l) => /audit/i.test(l));
+      expect(auditRoutes.length).toBeGreaterThan(0);
+      for (const l of auditRoutes) expect(l, l).toMatch(/\(GET, HEAD\)\s*$/);
       expect((await h.owner<{ n: string }>('select count(*) n from audit_events'))[0]!.n).toBe(before);
     } finally {
       await h.close();
