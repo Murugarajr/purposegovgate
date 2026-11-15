@@ -37,6 +37,18 @@ const EVENT_TEXT: Record<string, string> = {
   RECEIPT_WITHHELD: 'A receipt was withheld after a fresh authorization check',
   EVIDENCE_EXPORTED: 'An evidence bundle was exported',
   AUDIT_MODIFICATION_REJECTED: 'An attempt to change an audit record was rejected',
+  DISPATCH_RESERVED: 'The model call was reserved and recorded before anything was sent',
+  HOSTED_RESULT_RECORDED: 'The provider\'s result was stored (its text is protected and not shown here)',
+  HOSTED_RESULT_FAILED: 'The provider reported that it did not process the request',
+  HOSTED_OUTCOME_UNKNOWN: 'The outcome of the model call is not known, and the call is never sent again',
+  HOSTED_LATE_RESULT: 'A result arrived after the outcome was recorded as unknown; it was kept as evidence only and never released',
+  HOSTED_RELEASED: 'The stored output was released for the first time',
+  OUTPUT_RELEASE_ATTEMPT: 'An output release was attempted and decided (output returned in response, or withheld)',
+  OUTPUT_RELEASE_REJECTED: 'An output release request was rejected before it was decided',
+  OUTPUT_RELEASE_REVIEW_NEEDED: 'A release could not be decided safely and was routed for review',
+  APPROVAL_TASK_INVALIDATED: 'The approval task was invalidated',
+  APPROVAL_INVALIDATED: 'The approval was invalidated',
+  ACTION_REQUEST_DENIED_BY_GOVERNANCE: 'A governance change closed the request',
 };
 export const eventText = (action: string): string => EVENT_TEXT[action] ?? action.replaceAll('_', ' ').toLowerCase();
 

@@ -1,6 +1,6 @@
 /**
  * Scripted intent router. The agent is deterministic: the same message always gives the same intent, and no model
- * is called anywhere in it (S1 and S2 have no hosted model use).
+ * is called anywhere in it. Drafting is a Hosted Model Operation made by the governance SERVER (R32), never by the agent.
  */
 export type Intent =
   | { kind: 'TICKET_READ'; recordId?: string }
@@ -11,6 +11,12 @@ export type Intent =
   | { kind: 'REFUND_RETRY'; amountMinor?: string; target?: string }
   | { kind: 'REFUND_NEEDS_DETAILS' }
   | { kind: 'REFUND_CHECK'; index?: number; target?: string }
+  /** S4: draft a reply to a ticket. The agent reads the ticket through the governed read path first, then asks for ONE hosted draft. */
+  | { kind: 'DRAFT_REPLY'; recordId?: string; instructions: string }
+  | { kind: 'DRAFT_CHECK' }
+  /** S4 secondary scenario: publish the last released draft to the local Demonstration Outbox (nothing is sent). */
+  | { kind: 'PUBLISH_DRAFT' }
+  | { kind: 'PUBLISH_CHECK' }
   | { kind: 'UNKNOWN' };
 
 const TICKET_ID = /\bTCK-\d{1,6}\b/i;
@@ -34,8 +40,15 @@ const EXPLICIT_NEW = /\b(new|another|second|third|additional|extra|separate|diff
 const RETRY_LIKE = /\b(retry|re-?try|try\s+again|again|resubmit|re-?submit|re-?send|re-?do|redo|repeat|didn'?t\s+(?:go\s+through|work|happen)|did\s+not\s+(?:go\s+through|work|happen)|go\s+through|failed)\b/i;
 const CHECK_LIKE = /\b(check|status|update|progress|approved|approval|follow.?up|where)\b/i;
 
+const INSTRUCTIONS = /\binstructions?\s*:\s*(.{1,200})$/i;
 export function routeIntent(message: string): Intent {
   const m = message.trim();
+  // S4: drafting and publishing. These words win over "refund", because a draft may well be about one.
+  if (/\bpublish(?:ed|ing)?\b|\bpublication\b/i.test(m)) return /\b(check|status|where|approved|approval)\b/i.test(m) ? { kind: 'PUBLISH_CHECK' } : { kind: 'PUBLISH_DRAFT' };
+  if (/\bdraft\b/i.test(m)) {
+    if (/\b(check|status|where|ready|progress)\b/i.test(m)) return { kind: 'DRAFT_CHECK' };
+    return { kind: 'DRAFT_REPLY', recordId: TICKET_ID.exec(m)?.[0]?.toUpperCase(), instructions: (INSTRUCTIONS.exec(m)?.[1] ?? '').trim() };
+  }
   if (/\brefund/i.test(m)) {
     const amountMinor = parseGbpMinor(m);
     const target = TICKET_ID.exec(m)?.[0]?.toUpperCase();

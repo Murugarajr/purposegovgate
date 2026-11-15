@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ApiError, api, setCsrfToken, type QueueTask, type RequestSummary, type SessionBody, type Timeline, type Turn } from './api';
+import { ApiError, api, setCsrfToken, type OutboxEntry, type QueueTask, type ReleaseBody, type RequestSummary, type SessionBody, type Timeline, type Turn } from './api';
 import { Governance } from './Governance';
 import { TierBadge, TierLegend } from './Tier';
 import { decisionLabel, decisionTone, errorText, eventText, formatTime } from './text';
@@ -72,7 +72,83 @@ interface ChatLine {
   text: string;
   turn?: Turn;
 }
-const EXAMPLES = ['Answer ticket TCK-1042', 'Look up the HR record for EMP-001', 'New refund £12.50 for TCK-1042', 'Check my refund'];
+const EXAMPLES = ['Answer ticket TCK-1042', 'Draft a reply for TCK-1042', 'Publish the draft', 'Look up the HR record for EMP-001', 'New refund £12.50 for TCK-1042', 'Check my refund'];
+const HOSTED_LABEL: Record<string, string> = {
+  in_flight: 'in flight (outcome not yet known)',
+  completed_pending_release: 'completed, pending release',
+  released: 'released',
+  failed: 'failed',
+  outcome_unknown: 'outcome unknown (never sent again)',
+  withheld: 'withheld',
+};
+/**
+ * The Requester's own draft preview (R23.6, R18.22). The text comes from an Output Release Request, so it is rechecked by the server every time it
+ * is shown, and it is rendered as PLAIN TEXT: model output is never interpreted as markup. The label appears only on this customer-facing preview.
+ */
+function DraftPreview({ requestId }: { requestId: string }) {
+  const [state, setState] = useState<{ kind: 'loading' } | { kind: 'error'; text: string } | { kind: 'done'; body: ReleaseBody }>({ kind: 'loading' });
+  const load = useCallback(async () => {
+    setState({ kind: 'loading' });
+    try {
+      setState({ kind: 'done', body: await api.releaseDraft(requestId) });
+    } catch (err) {
+      setState({ kind: 'error', text: errorMessage(err) });
+    }
+  }, [requestId]);
+  useEffect(() => { void load(); }, [load]);
+  return (
+    <div className="draft-preview card" role="region" aria-label="Draft preview">
+      {state.kind === 'loading' && <p role="status" className="muted">Fetching the stored draft…</p>}
+      {state.kind === 'error' && <p role="alert" className="error">{state.text}</p>}
+      {state.kind === 'done' && state.body.output && (
+        <>
+          <p className="draft-label"><strong>AI-generated draft. Requires human review before sending.</strong></p>
+          <pre className="draft-text">{state.body.output.text}</pre>
+          <p className="meta muted">Output returned in this response. Digest <code>{state.body.output.sha256.slice(0, 12)}</code>. Showing it again returns the same stored text; the model is not called again.</p>
+        </>
+      )}
+      {state.kind === 'done' && !state.body.output && (
+        <p role="status">
+          No draft text is shown: {state.body.explanation}
+          {state.body.primary_reason_code && <> <code>{state.body.primary_reason_code}</code></>}
+        </p>
+      )}
+      <button type="button" className="secondary" onClick={() => void load()}>Show again</button>
+    </div>
+  );
+}
+function Outbox() {
+  const [data, setData] = useState<{ label: string; entries: OutboxEntry[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      setData(await api.outbox());
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  return (
+    <section aria-labelledby="outbox-h">
+      <h1 id="outbox-h">Demonstration outbox</h1>
+      <p className="muted">{data?.label ?? 'Synthetic demonstration messages. Nothing here was sent or delivered to anyone.'}</p>
+      <button type="button" className="secondary" onClick={() => void load()}>Refresh</button>
+      {error && <p role="alert" className="error">{error}</p>}
+      {data && data.entries.length === 0 && <p className="muted">The outbox is empty.</p>}
+      {data && data.entries.length > 0 && (
+        <ul className="outbox" aria-label="Outbox entries">
+          {data.entries.map((e) => (
+            <li key={e.id} className="card">
+              <p className="meta"><strong>Synthetic demonstration message, not delivered.</strong> {formatTime(e.createdAt)} <a href={`#/requests/${e.requestId}`}>View audit timeline</a></p>
+              <pre className="draft-text">{e.body}</pre>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 function Records({ records }: { records: Record<string, unknown>[] }) {
   if (records.length === 0) return <p className="muted">No records.</p>;
@@ -116,7 +192,7 @@ function Console() {
     <section aria-labelledby="console-h">
       <h1 id="console-h">Demo console</h1>
       <p className="muted">
-        You talk to <strong>SupportRefundAgent v1.0</strong>. It is scripted and local; no AI model is called. Every action it takes goes through the governance gate.
+        You talk to <strong>SupportRefundAgent v1.0</strong>. The agent itself is scripted and local and calls no model. A drafted reply is a governed Hosted Model Operation made by the governance server, once per request. Every action goes through the governance gate.
       </p>
       <div className="examples" role="group" aria-label="Example messages">
         {EXAMPLES.map((ex) => (
@@ -137,6 +213,7 @@ function Console() {
               </p>
             )}
             {l.turn?.records && <Records records={l.turn.records} />}
+            {l.turn?.draft && <DraftPreview requestId={l.turn.draft.requestId} />}
             {l.turn?.receipt && (
               <dl className="facts receipt" aria-label="Operation receipt">
                 {Object.entries(l.turn.receipt).map(([k, v]) => (
@@ -286,7 +363,7 @@ function Requests() {
                 <td>{formatTime(r.createdAt)}</td>
                 <td>{r.requester ?? 'unknown'}</td>
                 <td>{r.resourceName ?? r.actionType}</td>
-                <td><Badge decision={r.decision} status={r.status} /><ExpiryNote expiry={r.expiry} status={r.status} /></td>
+                <td><Badge decision={r.decision} status={r.status} /><ExpiryNote expiry={r.expiry} status={r.status} />{r.hostedState && <span className="muted"> ({HOSTED_LABEL[r.hostedState] ?? r.hostedState})</span>}</td>
                 <td>{r.primaryReasonCode ? <code>{r.primaryReasonCode}</code> : <span className="muted">none</span>}</td>
                 <td><a href={`#/requests/${r.id}`}>Timeline</a></td>
               </tr>
@@ -411,6 +488,7 @@ export function App() {
           <a href="#/" aria-current={route === '/' ? 'page' : undefined}>Demo console</a>
           <a href="#/approvals" aria-current={route === '/approvals' ? 'page' : undefined}>Approvals</a>
           <a href="#/requests" aria-current={route.startsWith('/requests') ? 'page' : undefined}>Requests</a>
+          <a href="#/outbox" aria-current={route === '/outbox' ? 'page' : undefined}>Outbox</a>
           {session.account.roles.some((r) => GOVERNANCE_ROLES.includes(r)) && <a href="#/governance" aria-current={route === '/governance' ? 'page' : undefined}>Governance</a>}
         </nav>
         <span className="who-am-i">{session.account.displayName}</span>
@@ -421,6 +499,8 @@ export function App() {
           <TimelineView id={timelineId} canExport={session.account.roles.some((r) => r === 'Auditor' || r === 'Administrator')} />
         ) : route === '/requests' ? (
           <Requests />
+        ) : route === '/outbox' ? (
+          <Outbox />
         ) : route === '/governance' ? (
           <Governance roles={session.account.roles} />
         ) : route === '/approvals' ? (

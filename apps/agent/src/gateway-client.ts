@@ -61,6 +61,10 @@ export class GatewayClient {
     return this.call(`/gw/v1/actions/${encodeURIComponent(requestId)}/execute`, { method: 'POST', body: {}, requesterRef });
   }
 
+  /** An Output Release Request: returns the stored draft, fresh-rechecked, and never calls the model (R32.11, R32.14). */
+  release(requestId: string, requesterRef: string): Promise<GatewayReply> {
+    return this.call(`/gw/v1/actions/${encodeURIComponent(requestId)}/release`, { method: 'POST', body: {}, requesterRef });
+  }
   statusByKey(idempotencyKey: string, requesterRef: string): Promise<GatewayReply> {
     return this.call(`/gw/v1/actions/by-key/${encodeURIComponent(idempotencyKey)}/status`, { method: 'GET', requesterRef });
   }

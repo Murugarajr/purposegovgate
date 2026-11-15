@@ -26,10 +26,15 @@ export interface TurnResult {
   records?: Record<string, unknown>[];
   /** The redacted Operation Receipt exactly as the Gateway returned it. The agent never builds one. */
   receipt?: Record<string, unknown>;
+  /**
+   * S4: a drafted reply exists for this request. Only its identity is returned here, never its text: the browser fetches the preview through the
+   * Requester's own release route, which rechecks authorization and labels it as an AI-generated draft.
+   */
+  draft?: { requestId: string; hostedState: string };
 }
 
 export interface RuntimeOptions {
-  gateway: Pick<GatewayClient, 'submit' | 'statusByKey' | 'execute'>;
+  gateway: Pick<GatewayClient, 'submit' | 'statusByKey' | 'execute'> & Partial<Pick<GatewayClient, 'release'>>;
   catalog: Catalog;
   /** Pause between attempts. Tests pass a no-op. */
   sleep?: (ms: number) => Promise<void>;
@@ -61,6 +66,30 @@ interface PendingRefund {
   expires: number;
 }
 
+/** One drafting request the agent asked for and has not seen finish. The body is kept so a retry is byte-for-byte the same (never a second model call). */
+interface PendingDraft {
+  handle: string;
+  generation: string;
+  key: string;
+  body: Record<string, unknown>;
+  ticket: string;
+  requestId?: string;
+  expires: number;
+}
+/** The text of the last draft THIS requester released. It is what a later "publish" submits explicitly: the agent never reads stored output any other way. */
+interface ReleasedDraft {
+  requestId: string;
+  ticket: string;
+  text: string;
+}
+interface PendingPublish {
+  handle: string;
+  generation: string;
+  key: string;
+  body: Record<string, unknown>;
+  requestId?: string;
+  expires: number;
+}
 type Submitted = { kind: 'reply'; reply: GatewayReply; viaStatus: boolean } | { kind: 'unconfirmed' };
 
 /**
@@ -76,6 +105,9 @@ type Submitted = { kind: 'reply'; reply: GatewayReply; viaStatus: boolean } | { 
 export class AgentRuntime {
   private readonly pending = new Map<string, Pending>();
   private readonly refunds = new Map<string, PendingRefund>();
+  private readonly drafts = new Map<string, PendingDraft>();
+  private readonly released = new Map<string, ReleasedDraft>();
+  private readonly publishes = new Map<string, PendingPublish>();
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
   private readonly maxAttempts: number;
@@ -108,8 +140,16 @@ export class AgentRuntime {
         return this.checkRefund(intent, input);
       case 'REFUND_RETRY':
         return this.retryRefund(intent, input);
+      case 'DRAFT_REPLY':
+        return this.draftReply(intent, input);
+      case 'DRAFT_CHECK':
+        return this.draftCheck(input);
+      case 'PUBLISH_DRAFT':
+        return this.publishDraft(input);
+      case 'PUBLISH_CHECK':
+        return this.publishCheck(input);
       case 'UNKNOWN':
-        return { outcome: 'NO_ACTION', reply: 'I can look up a support ticket (for example "Answer ticket TCK-1042"), ask for a refund ("Refund £12.50 for TCK-1042"), check a refund ("Check my refund"), or try an HR record lookup to see a denial.' };
+        return { outcome: 'NO_ACTION', reply: 'I can look up a support ticket (for example "Answer ticket TCK-1042"), draft a reply ("Draft a reply for TCK-1042"), publish a draft to the demonstration outbox ("Publish the draft"), ask for a refund ("Refund £12.50 for TCK-1042"), check a refund ("Check my refund"), or try an HR record lookup to see a denial.' };
       default:
         return this.govern(intent, input);
     }
@@ -424,8 +464,207 @@ export class AgentRuntime {
     return { outcome, action, reply: explanation || 'The request was not completed.' };
   }
 
+  // ---------------------------------------------------------------------------------------------------------------------
+  // drafting and publishing (S4)
+  // ---------------------------------------------------------------------------------------------------------------------
+  private scope = (input: TurnInput) => `${input.generation}|${input.handle}`;
+  private myDraft(input: TurnInput): PendingDraft | undefined {
+    return [...this.drafts.values()].find((d) => d.generation === input.generation && d.handle === input.handle);
+  }
+  /**
+   * "Draft a reply for TCK-1042": a same-call governed READ of the ticket, then ONE hosted draft whose typed payload carries only the ticket id,
+   * subject, summary and the user's bounded instructions. The agent never sends the customer's email, a conversation or anything else (D2).
+   */
+  private async draftReply(intent: Extract<Intent, { kind: 'DRAFT_REPLY' }>, input: TurnInput): Promise<TurnResult> {
+    const c = this.opts.catalog;
+    const tool = c.tools.draft_response_tool;
+    if (!tool) throw new Error('catalog is missing the drafting tool');
+    const existing = this.myDraft(input);
+    if (existing && (!intent.recordId || existing.ticket === intent.recordId)) return this.progressDraft(existing, input.requesterRef, 'You already have a draft in progress.');
+    if (!intent.recordId) return { outcome: 'NO_ACTION', reply: 'Which ticket should I draft a reply for? For example, "Draft a reply for TCK-1042". I have not sent anything.' };
+    // 1. The governed read (a fresh key each time: it has no side effect and its records are only ever returned in the original call).
+    const readKey = newKey();
+    const read = await this.submitWithReconcile(
+      this.buildBody({ kind: 'TICKET_READ', recordId: intent.recordId }, { key: readKey, correlationId: randomUUID(), timestamp: new Date(this.now()).toISOString(), expires: 0 }, input.generation),
+      readKey, input.requesterRef,
+    );
+    if (read.kind === 'unconfirmed') return unconfirmed('I could not read the ticket just now, so I have not asked for a draft. Please try again in a moment.');
+    const record = Array.isArray(read.reply.json?.records) ? (read.reply.json!.records as Record<string, unknown>[])[0] : undefined;
+    if (read.reply.status !== 200 || !record) return this.describe(read.reply.json, read.reply.status, read.viaStatus);
+    const str = (v: unknown) => (typeof v === 'string' ? v : '');
+    const ticket = { id: str(record.ticket_id) || intent.recordId, subject: str(record.subject), summary: str(record.summary) };
+    if (!ticket.subject || !ticket.summary) return { outcome: 'NO_ACTION', reply: `I could not find a subject and summary for ${intent.recordId}, so I have not asked for a draft.` };
+    // 2. ONE hosted draft with its own key. A repeat resolves THIS request; it never makes a second model call.
+    const entry: PendingDraft = {
+      handle: input.handle, generation: input.generation, key: newKey(), ticket: ticket.id, expires: this.now() + this.ttl,
+      body: {
+        agent_version: c.agentVersion, action_type: 'TOOL_INVOCATION', resource_type: 'TOOL', resource_id: tool.id, resource_version: tool.version,
+        operation: tool.operation, requested_fields: [], declared_purpose: c.approvedPurpose, environment: c.environment,
+        params: { ticket_id: ticket.id, ticket_subject: ticket.subject, ticket_summary: ticket.summary, ...(intent.instructions ? { instructions: intent.instructions } : {}) },
+        idempotency_key: '', environment_generation: input.generation, correlation_id: randomUUID(), request_timestamp: new Date(this.now()).toISOString(),
+      },
+    };
+    entry.body.idempotency_key = entry.key;
+    this.drafts.set(this.scope(input), entry);
+    const out = await this.submitWithReconcile(entry.body, entry.key, input.requesterRef);
+    if (out.kind === 'unconfirmed') return unconfirmed('I could not confirm whether the draft was requested. It is not repeated: say "check my draft" in a moment.');
+    return this.afterDraftReply(entry, input, out.reply, out.viaStatus);
+  }
+  /** Handles a Gateway reply about the draft: the original call (which carries the output), or a status. The model is never called from here. */
+  private async afterDraftReply(entry: PendingDraft, input: TurnInput, reply: GatewayReply, viaStatus: boolean): Promise<TurnResult> {
+    const j = reply.json;
+    if (reply.status !== 200 || !j || typeof j.status !== 'string') {
+      this.drafts.delete(this.scope(input));
+      return this.describe(j, reply.status, viaStatus);
+    }
+    entry.requestId = String(j.request_id);
+    const action = actionOf(j, viaStatus);
+    const output = j.output as { text?: unknown } | undefined;
+    if (j.status === 'EXECUTED' && output && typeof output.text === 'string') {
+      this.drafts.delete(this.scope(input));
+      this.released.set(this.scope(input), { requestId: entry.requestId, ticket: entry.ticket, text: output.text });
+      return { outcome: 'COMPLETED', action, draft: { requestId: entry.requestId, hostedState: 'released' }, reply: `I drafted a reply for ${entry.ticket}. It is an AI-generated draft and needs human review before it is sent. The preview is below.` };
+    }
+    if (j.status === 'EXECUTED' || j.status === 'RESULT_RECORDED') return this.releaseDraft(entry, input, input.requesterRef);
+    if (j.status === 'DISPATCHED') {
+      return { outcome: 'UNCONFIRMED', action, reply: j.hosted_state === 'outcome_unknown' ? 'The draft was requested but its outcome is not known, and it will never be sent to the model again. Ask for a new draft if you want one.' : 'The draft is being produced and its outcome is not known yet. It will not be requested again. Say "check my draft" in a moment.' };
+    }
+    this.drafts.delete(this.scope(input));
+    if (j.status === 'OUTCOME_UNKNOWN') return { outcome: 'UNCONFIRMED', action, reply: 'The outcome of the draft request is not known, and it will never be sent to the model again. Ask for a new draft if you want one.' };
+    if (j.status === 'FAILED') return { outcome: 'ERROR', action, reply: 'The model provider reported that it could not process the draft. Nothing was drafted. Ask for a new draft to try again.' };
+    if (j.status === 'OUTPUT_WITHHELD') return { outcome: 'DENIED', action, reply: `The draft exists but its output is withheld: ${typeof j.explanation === 'string' ? j.explanation : 'authorization was not confirmed at release.'}` };
+    return this.describe(j, 200, viaStatus);
+  }
+  private async draftCheck(input: TurnInput): Promise<TurnResult> {
+    const entry = this.myDraft(input);
+    if (!entry) return { outcome: 'NOT_RECOVERABLE', reply: 'I have no draft in progress in my memory. I have not sent or repeated anything. To make one, say "Draft a reply for TCK-1042".' };
+    return this.progressDraft(entry, input.requesterRef);
+  }
+  private async progressDraft(entry: PendingDraft, ref: string, lead = ''): Promise<TurnResult> {
+    const input = { generation: entry.generation, handle: entry.handle, requesterRef: ref, message: '' } as TurnInput;
+    let status: GatewayReply | null = null;
+    try {
+      status = await this.opts.gateway.statusByKey(entry.key, ref);
+    } catch (err) {
+      if (!(err instanceof GatewayTransportError)) throw err;
+    }
+    const say = (r: TurnResult): TurnResult => (lead ? { ...r, reply: `${lead} ${r.reply}` } : r);
+    if (!status) return say(unconfirmed('I could not reach the governance gateway, so I do not know the state of that draft. Try again in a moment.'));
+    if (status.status === 404) {
+      const out = await this.submitWithReconcile(entry.body, entry.key, ref); // never recorded: the SAME key and body, so it can only ever make one request
+      if (out.kind === 'unconfirmed') return say(unconfirmed());
+      return say(await this.afterDraftReply(entry, input, out.reply, out.viaStatus));
+    }
+    return say(await this.afterDraftReply(entry, input, status, true));
+  }
+  /** An Output Release Request: the stored draft, rechecked by the server. The agent never reruns the model to get it. */
+  private async releaseDraft(entry: PendingDraft, input: TurnInput, ref: string): Promise<TurnResult> {
+    const release = this.opts.gateway.release;
+    if (!release) return { outcome: 'ERROR', reply: 'I cannot request the stored draft right now. Nothing was repeated.' };
+    let reply: GatewayReply | null = null;
+    try {
+      reply = await release.call(this.opts.gateway, entry.requestId!, ref);
+    } catch (err) {
+      if (!(err instanceof GatewayTransportError)) throw err;
+    }
+    if (!reply) return unconfirmed('I could not fetch the stored draft just now. Say "check my draft" to try again; the model will not be called again.');
+    const j = reply.json;
+    const output = j?.output as { text?: unknown } | undefined;
+    if (reply.status === 200 && j?.release === 'RELEASED' && output && typeof output.text === 'string') {
+      this.drafts.delete(this.scope(input));
+      this.released.set(this.scope(input), { requestId: entry.requestId!, ticket: entry.ticket, text: output.text });
+      return { outcome: 'COMPLETED', action: actionOf(j, true), draft: { requestId: entry.requestId!, hostedState: 'released' }, reply: `Here is the stored draft for ${entry.ticket}. It is an AI-generated draft and needs human review before it is sent.` };
+    }
+    if (reply.status === 200 && j?.release === 'WITHHELD') {
+      if (j.status === 'OUTPUT_WITHHELD') this.drafts.delete(this.scope(input));
+      return { outcome: 'DENIED', action: actionOf(j, true), reply: `The draft is not being released: ${typeof j.explanation === 'string' ? j.explanation : 'authorization was not confirmed.'}` };
+    }
+    if (reply.status === 401) return { outcome: 'ERROR', reply: 'I am not authorized to fetch that draft any more. Nothing was repeated.' };
+    return unconfirmed('I could not fetch the stored draft just now. Say "check my draft" to try again; the model will not be called again.');
+  }
+  /** "Publish the draft": the text released earlier is submitted EXPLICITLY as the request's parameters. The approval binds to exactly this text and the outbox. */
+  private async publishDraft(input: TurnInput): Promise<TurnResult> {
+    const c = this.opts.catalog;
+    const tool = c.tools.publish_message_tool;
+    if (!tool) throw new Error('catalog is missing the publication tool');
+    const draft = this.released.get(this.scope(input));
+    if (!draft) return { outcome: 'NO_ACTION', reply: 'I have no released draft in my memory to publish. Ask me to draft a reply first. I have not sent anything.' };
+    const existing = [...this.publishes.values()].find((p) => p.generation === input.generation && p.handle === input.handle);
+    if (existing) return this.progressPublish(existing, input.requesterRef, 'You already have a publication in progress.');
+    const entry: PendingPublish = {
+      handle: input.handle, generation: input.generation, key: newKey(), expires: this.now() + this.ttl,
+      body: {
+        agent_version: c.agentVersion, action_type: 'TOOL_INVOCATION', resource_type: 'TOOL', resource_id: tool.id, resource_version: tool.version,
+        operation: tool.operation, requested_fields: [], declared_purpose: c.approvedPurpose, environment: c.environment,
+        params: { message: draft.text, destination: 'DEMO_OUTBOX' },
+        idempotency_key: '', environment_generation: input.generation, correlation_id: randomUUID(), request_timestamp: new Date(this.now()).toISOString(),
+      },
+    };
+    entry.body.idempotency_key = entry.key;
+    this.publishes.set(this.scope(input), entry);
+    const out = await this.submitWithReconcile(entry.body, entry.key, input.requesterRef);
+    if (out.kind === 'unconfirmed') return unconfirmed('I could not confirm whether the publication was requested. Say "check my publication" in a moment; it will not be duplicated.');
+    return this.afterPublish(entry, input, out.reply, out.viaStatus);
+  }
+  private async publishCheck(input: TurnInput): Promise<TurnResult> {
+    const entry = [...this.publishes.values()].find((p) => p.generation === input.generation && p.handle === input.handle);
+    if (!entry) return { outcome: 'NOT_RECOVERABLE', reply: 'I have no publication in progress in my memory. I have not sent or repeated anything.' };
+    return this.progressPublish(entry, input.requesterRef);
+  }
+  private async progressPublish(entry: PendingPublish, ref: string, lead = ''): Promise<TurnResult> {
+    const input = { generation: entry.generation, handle: entry.handle, requesterRef: ref, message: '' } as TurnInput;
+    let status: GatewayReply | null = null;
+    try {
+      status = await this.opts.gateway.statusByKey(entry.key, ref);
+    } catch (err) {
+      if (!(err instanceof GatewayTransportError)) throw err;
+    }
+    const say = (r: TurnResult): TurnResult => (lead ? { ...r, reply: `${lead} ${r.reply}` } : r);
+    if (!status) return say(unconfirmed('I could not reach the governance gateway, so I do not know the state of that publication. Try again in a moment.'));
+    if (status.status === 404) {
+      const out = await this.submitWithReconcile(entry.body, entry.key, ref);
+      if (out.kind === 'unconfirmed') return say(unconfirmed());
+      return say(await this.afterPublish(entry, input, out.reply, out.viaStatus));
+    }
+    return say(await this.afterPublish(entry, input, status, true));
+  }
+  private async afterPublish(entry: PendingPublish, input: TurnInput, reply: GatewayReply, viaStatus: boolean): Promise<TurnResult> {
+    const j = reply.json;
+    const id = this.scope(input);
+    if (reply.status !== 200 || !j || typeof j.status !== 'string') {
+      this.publishes.delete(id);
+      return this.describe(j, reply.status, viaStatus);
+    }
+    entry.requestId = String(j.request_id);
+    if (j.status === 'AWAITING_APPROVAL') return { outcome: 'AWAITING_APPROVAL', action: actionOf(j, viaStatus), reply: 'Publishing this draft to the demonstration outbox needs approval from the Business Owner for exactly this text. I have not published anything. Say "check my publication" once it has been decided.' };
+    if (j.status === 'AUTHORIZED') {
+      let ex: GatewayReply | null = null;
+      try {
+        ex = await this.opts.gateway.execute(entry.requestId, input.requesterRef);
+      } catch (err) {
+        if (!(err instanceof GatewayTransportError)) throw err;
+      }
+      if (!ex) return unconfirmed('I could not confirm whether the publication ran. It will not be repeated until I can see its state. Say "check my publication" in a moment.');
+      if (ex.status === 200 && ex.json?.status === 'EXECUTED') {
+        this.publishes.delete(id);
+        const receipt = ex.json.receipt && typeof ex.json.receipt === 'object' ? (ex.json.receipt as Record<string, unknown>) : undefined;
+        return { outcome: 'COMPLETED', action: actionOf(ex.json, false), ...(receipt ? { receipt } : {}), reply: 'The approved text was written to the demonstration outbox. It is a synthetic message: nothing was sent or delivered to anyone.' };
+      }
+      if (ex.status === 409 && ex.json?.error === 'ACTION_IN_PROGRESS') return { outcome: 'AWAITING_APPROVAL', reply: 'That publication is being processed right now. Ask me to check again in a moment.' };
+      this.publishes.delete(id);
+      return this.describe(ex.json, ex.status, false);
+    }
+    if (j.status === 'EXECUTED') {
+      this.publishes.delete(id);
+      return { outcome: 'COMPLETED', action: actionOf(j, viaStatus), reply: 'That publication was already written to the demonstration outbox once. Nothing was sent.' };
+    }
+    this.publishes.delete(id);
+    return this.describe(j, 200, viaStatus);
+  }
   private sweep(): void {
     const t = this.now();
+    for (const [k, v] of this.drafts) if (v.expires <= t) this.drafts.delete(k);
+    for (const [k, v] of this.publishes) if (v.expires <= t) this.publishes.delete(k);
     for (const [k, v] of this.pending) if (v.expires <= t) this.pending.delete(k);
     for (const [k, v] of this.refunds) if (v.expires <= t) this.refunds.delete(k);
   }

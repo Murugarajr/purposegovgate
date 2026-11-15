@@ -24,6 +24,8 @@ export interface Turn {
   action?: TurnAction;
   records?: Record<string, unknown>[];
   receipt?: Record<string, unknown>;
+  /** S4: a drafted reply exists. Only its identity travels here; the text is fetched through the Requester's own release route. */
+  draft?: { requestId: string; hostedState: string };
 }
 export interface QueueTask {
   taskId: string;
@@ -58,6 +60,25 @@ export interface RequestSummary {
   resourceName: string | null;
   requester: string | null;
   createdAt: string;
+  /** S4: the hosted label (in_flight, completed_pending_release, released, failed, outcome_unknown, withheld), or null for a local request. */
+  hostedState?: string | null;
+}
+/** The answer to an Output Release Request (R32.11). The text is protected output: it is rendered as plain text only. */
+export interface ReleaseBody {
+  status: string;
+  release: 'RELEASED' | 'WITHHELD' | 'NOT_AVAILABLE';
+  primary_reason_code: string | null;
+  explanation: string;
+  hosted_state?: string;
+  output?: { text: string; sha256: string };
+}
+export interface OutboxEntry {
+  id: string;
+  requestId: string;
+  body: string;
+  createdAt: string;
+  synthetic: boolean;
+  delivered: boolean;
 }
 export interface TimelineEvent {
   seq: string;
@@ -154,5 +175,7 @@ export const api = {
       request_digest: requestDigest,
       ...(comment ? { comment } : {}),
     }),
+  releaseDraft: (id: string) => request<ReleaseBody>('POST', `/requests/${encodeURIComponent(id)}/release`, {}),
+  outbox: () => request<{ label: string; entries: OutboxEntry[] }>('GET', '/outbox'),
   exportEvidence: (id: string) => request<Record<string, unknown>>('POST', `/requests/${encodeURIComponent(id)}/export`, {}),
 };
