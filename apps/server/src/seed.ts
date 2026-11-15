@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { SeedConfigSchema, governanceDocFromSeed, uuidv7, type SeedConfig } from '@pgg/core';
 import { insertAudit } from './audit/audit';
 import { DIGEST_KEY_ID } from './config/env';
@@ -13,6 +14,18 @@ export interface SeedInput {
   passwords: Record<string, string>;
   integrationKey: string;
   operatorId: string;
+  /** Set only by `reset teardown`: the new environment's FIRST audit event records the reset (S6 amendment 10). */
+  reset?: ResetCompletion;
+}
+
+export interface ResetCompletion {
+  previousGeneration: string;
+  /** Whether an export was taken or explicitly skipped. */
+  exportState: 'EXPORTED' | 'EXPORT_SKIPPED';
+  exportSha256?: string;
+  exportBytes?: number;
+  /** The phases the reset went through in the old database (action and UTC time). The old database no longer exists. */
+  phaseHistory: { action: string; at: string }[];
 }
 
 export class SeedError extends Error {
@@ -23,6 +36,25 @@ export class SeedError extends Error {
 }
 
 export const passwordVarName = (username: string): string => `SEED_PASSWORD_${username.toUpperCase().replace(/-/g, '_')}`;
+
+/**
+ * Everything `seedEnvironment` needs from the host environment, checked WITHOUT touching any database. `reset teardown` calls it before it drops anything, so a missing password or key stops the
+ * reset while the old environment still exists.
+ */
+export function prepareSeedInput(file: string, env: NodeJS.ProcessEnv, operatorId: string): Omit<SeedInput, 'reset'> {
+  const documentText = readFileSync(file, 'utf8');
+  const cfg = parseSeed(documentText);
+  const passwords: Record<string, string> = {};
+  for (const a of cfg.accounts) {
+    const v = env[passwordVarName(a.username)];
+    if (v) passwords[a.username] = v;
+    if (!v || v.length < 12) throw new SeedError(`${passwordVarName(a.username)} is missing or shorter than 12 characters (password for ${a.username})`);
+  }
+  const integrationKey = env.INTEGRATION_KEY ?? '';
+  if (integrationKey.length < 32) throw new SeedError('INTEGRATION_KEY must be at least 32 characters');
+  if (!operatorId) throw new SeedError('an operator identity is required (PGG_OPERATOR_ID)');
+  return { documentText, passwords, integrationKey, operatorId };
+}
 
 export function parseSeed(documentText: string): SeedConfig {
   let raw: unknown;
@@ -162,6 +194,30 @@ export async function seedEnvironment(operatorDb: Db, input: SeedInput): Promise
     await trx.insertInto('product_kb_demo').values(cfg.fixtures.product_kb_demo).execute();
     await trx.insertInto('hr_records_demo').values(cfg.fixtures.hr_records_demo).execute();
 
+    // After a reset, the FIRST audit event of the new environment says so. The history of the old environment did not survive the teardown, and nothing here claims a continuous or tamper-proof chain.
+    if (input.reset) {
+      await insertAudit(trx, {
+        actorId: input.operatorId,
+        actorType: 'SYSTEM',
+        action: 'ENVIRONMENT_RESET_COMPLETED',
+        resourceType: 'ENVIRONMENT',
+        resourceId: generation,
+        policyVersion: cfg.policy_version,
+        generation,
+        payload: {
+          new_generation: generation,
+          previous_generation: input.reset.previousGeneration,
+          operator_id: input.operatorId,
+          completed_at_utc: new Date().toISOString(),
+          export: input.reset.exportState === 'EXPORTED' ? 'taken' : 'skipped',
+          export_sha256: input.reset.exportSha256 ?? null,
+          export_bytes: input.reset.exportBytes ?? null,
+          phase_history: input.reset.phaseHistory,
+          digest_key_id: DIGEST_KEY_ID,
+          note: 'The audit history of the previous generation did not survive the teardown. This is the first event of the new environment; no continuous or tamper-proof chain across the reset is claimed.',
+        },
+      });
+    }
     await insertAudit(trx, {
       actorId: input.operatorId,
       actorType: 'SYSTEM',

@@ -14,10 +14,10 @@ export const DIGEST_NOTE =
   'The request digest is a keyed HMAC-SHA-256 over the canonical Material Parameters. The key is never exported, and the digest cannot be recomputed from the redacted content in this bundle.';
 export const EXPORT_ROLES = new Set(['Auditor', 'Administrator']);
 
-type OutcomeState = 'COMPLETED' | 'NOT_EXECUTED' | 'IN_FLIGHT' | 'UNKNOWN' | 'NOT_RECORDED';
+export type OutcomeState = 'COMPLETED' | 'NOT_EXECUTED' | 'IN_FLIGHT' | 'UNKNOWN' | 'NOT_RECORDED';
 
 /** R19.7: DISPATCHED, OUTCOME_UNKNOWN and "not recorded" outcomes are marked explicitly, never omitted. */
-function outcomeState(status: string, hasReceipt: boolean, actionClass: string): OutcomeState {
+export function outcomeState(status: string, hasReceipt: boolean, actionClass: string): OutcomeState {
   if (status === 'EXECUTED') return actionClass === 'LOCAL_WRITE' && !hasReceipt ? 'NOT_RECORDED' : 'COMPLETED';
   if (status === 'DISPATCHED') return 'IN_FLIGHT';
   if (status === 'OUTCOME_UNKNOWN') return 'UNKNOWN';

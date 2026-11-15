@@ -3,6 +3,7 @@ import { CredentialError, issueIntegrationCredential, revokeIntegrationCredentia
 import { McpTokenError, issueMcpToken, listMcpTokens, parseScopes, revokeMcpToken } from './mcp-tokens';
 import { parseSeed, passwordVarName, seedEnvironment, SeedError } from './seed';
 import { dbUrl } from './config/db-urls';
+import { runResetCommand } from './reset/cli';
 import { createDb } from './db/pool';
 // Operator command line. It runs with the operator database role, which the web application never holds.
 //   seed                    --config <file>
@@ -11,9 +12,10 @@ import { createDb } from './db/pool';
 //   mcp-token issue         --account <id> --scopes <list> [--ttl <days>]   prints the new read-only MCP token ONCE, alone, on stdout
 //   mcp-token revoke        <token-id> --reason <text>
 //   mcp-token list                                                           ID, display prefix, account, scopes, expiry. Never the token or its hash.
+//   reset start|status|drain|export|skip-export|teardown|abort   and   maintenance inspect|exit      (task 27.2; see docs/RESET.md and `operator reset`)
 // A key is never accepted as an argument and is never written anywhere but stdout, once, after the credential committed.
 const USAGE =
-  'usage: operator.ts seed --config <file> | issue-integration-key --integration <id> | revoke-integration-key --integration <id> --reason <text> | mcp-token issue --account <id> --scopes <list> [--ttl <days>] | mcp-token revoke <token-id> --reason <text> | mcp-token list';
+  'usage: operator.ts seed --config <file> | issue-integration-key --integration <id> | revoke-integration-key --integration <id> --reason <text> | mcp-token issue --account <id> --scopes <list> [--ttl <days>] | mcp-token revoke <token-id> --reason <text> | mcp-token list | reset ... | maintenance ... (run `operator reset` for the list)';
 const flag = (args: string[], name: string): string | undefined => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
@@ -130,6 +132,7 @@ async function main(): Promise<number> {
   const [cmd, ...rest] = process.argv.slice(2);
   if (cmd === 'issue-integration-key' || cmd === 'revoke-integration-key') return credentialCommand(cmd, rest);
   if (cmd === 'mcp-token') return mcpTokenCommand(rest);
+  if (cmd === 'reset' || cmd === 'maintenance') return runResetCommand(cmd, rest);
   if (cmd !== 'seed') {
     console.error(USAGE);
     return 2;
