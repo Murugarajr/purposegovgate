@@ -23,7 +23,7 @@ test('s5-views: the dashboard and the Recorded Inventory, shows the version and 
   await expect(auditor.getByText('Risk tiers are internal governance classifications under configured Policy.').first()).toBeVisible();
   // EX-1: the seeded demonstration integration records its version, vendor and owner. Nothing is "not recorded", and it still says how it came to exist.
   const ig = auditor.getByRole('table', { name: 'Integrations' });
-  await expect(ig).toContainText('HR Records Demo Integration');
+  await expect(ig).toContainText('Support & Refund Demo Integration');
   await expect(ig).toContainText('1.0.0-demo');
   await expect(ig).toContainText('Demo Business Owner (synthetic)');
   await expect(ig).not.toContainText('Owner not recorded');
@@ -63,7 +63,7 @@ test('s5-views: Agent detail (Coven registry), Circle of reach, high-impact acti
   await expect(admin.getByRole('region', { name: 'High-impact actions' }).getByText('refund_request_tool')).toBeVisible();
   await expect(admin.getByRole('link', { name: 'Open the audit trail for this agent' })).toBeVisible();
   // The integration row on the agent page shows the recorded version and owner too.
-  await expect(admin.getByText('HR Records Demo Integration (ACTIVE). Version: 1.0.0-demo. Owner: Demo Business Owner (synthetic).')).toBeVisible();
+  await expect(admin.getByText('Support & Refund Demo Integration (ACTIVE). Version: 1.0.0-demo. Owner: Demo Business Owner (synthetic).')).toBeVisible();
   await expect(admin.getByText('Version not recorded')).toHaveCount(0);
   await expect(admin.getByText('Owner not recorded')).toHaveCount(0);
   // A dataset detail: which agents hold permissions, for what, which fields (field names only), and the policy version.

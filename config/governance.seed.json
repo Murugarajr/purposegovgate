@@ -74,8 +74,8 @@
   "integrations": [
     {
       "id": "00000000-0000-4000-8000-0000000000e1",
-      "name": "HR Records Demo Integration",
-      "description": "Seeded demonstration integration for the PurposeGovGate demo environment.",
+      "name": "Support & Refund Demo Integration",
+      "description": "Seeded demonstration integration for the support and refund agent in the PurposeGovGate demo environment.",
       "agent_id": "00000000-0000-4000-8000-0000000000d1",
       "vendor_id": "00000000-0000-4000-8000-0000000000b2",
       "version": "1.0.0-demo",

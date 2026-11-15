@@ -66,7 +66,7 @@ describe('seed.schema: config/governance.seed.json', () => {
     const i = c.integrations[0];
     const vendor = c.vendors.find((v: any) => v.id === i.vendor_id);
     const owner = c.accounts.find((a: any) => a.id === i.owner);
-    expect(i).toMatchObject({ name: 'HR Records Demo Integration', version: '1.0.0-demo', status: 'ACTIVE', description: 'Seeded demonstration integration for the PurposeGovGate demo environment.' });
+    expect(i).toMatchObject({ name: 'Support & Refund Demo Integration', version: '1.0.0-demo', status: 'ACTIVE', description: 'Seeded demonstration integration for the support and refund agent in the PurposeGovGate demo environment.' });
     expect(vendor).toMatchObject({ name: 'PurposeGovGate Demo', status: 'ACTIVE' });
     expect(vendor.description).toMatch(/demonstration vendor \(synthetic\)/i);
     expect(owner.username).toBe('demo-business-owner');

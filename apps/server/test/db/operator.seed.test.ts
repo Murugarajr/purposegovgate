@@ -111,7 +111,7 @@ describe('operator.seed', () => {
       `select i.name, i.description, i.version, i.owner_account_id, i.registered_by, v.name as vendor, a.username as owner, i.status, (i.key_hash is not null) as has_key
        from integrations i join vendors v on v.id = i.vendor_id join accounts a on a.id = i.owner_account_id where i.id = '00000000-0000-4000-8000-0000000000e1'`); // the seeded row; other test files add integrations of their own
     expect(rows).toEqual([{
-      name: 'HR Records Demo Integration', description: 'Seeded demonstration integration for the PurposeGovGate demo environment.', version: '1.0.0-demo', owner_account_id: '00000000-0000-4000-8000-0000000000a3',
+      name: 'Support & Refund Demo Integration', description: 'Seeded demonstration integration for the support and refund agent in the PurposeGovGate demo environment.', version: '1.0.0-demo', owner_account_id: '00000000-0000-4000-8000-0000000000a3',
       registered_by: null, vendor: 'PurposeGovGate Demo', owner: 'demo-business-owner', status: 'ACTIVE', has_key: true,
     }]); // registered_by stays null: no authenticated person registered it, and the row does not claim one did
     expect((await h.owner<{ n: string }>('select count(*) n from integrations where registered_by is null and (version is null or owner_account_id is null or vendor_id is null)'))[0]!.n).toBe('0'); // nothing operator-seeded lacks its metadata
