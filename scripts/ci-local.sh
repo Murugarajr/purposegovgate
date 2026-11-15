@@ -7,6 +7,9 @@ npm run check:mcp-deps
 node scripts/check-mcp-deps.mjs --selftest
 npm run check:test-code
 node scripts/check-test-code.mjs --selftest
+npm run docs:check
+npx tsx scripts/docs-check.ts --selftest
+npm run perf -- --dry-run
 npm run lint
 npm run lint:selftest
 npm run typecheck

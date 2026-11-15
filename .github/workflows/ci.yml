@@ -41,6 +41,9 @@ jobs:
       - run: node scripts/check-mcp-deps.mjs --selftest
       - run: npm run check:test-code
       - run: node scripts/check-test-code.mjs --selftest
+      - run: npm run docs:check
+      - run: npx tsx scripts/docs-check.ts --selftest
+      - run: npm run perf -- --dry-run
       - run: npm run lint
       - run: npm run lint:selftest
       - run: npm run typecheck

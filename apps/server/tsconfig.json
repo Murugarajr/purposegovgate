@@ -1,1 +1,1 @@
-{ "extends": "../../tsconfig.base.json", "include": ["src", "test", "*.ts", "../../scripts/perf.ts", "../../scripts/perf-lib.ts"] }
+{ "extends": "../../tsconfig.base.json", "include": ["src", "test", "*.ts", "../../scripts/perf.ts", "../../scripts/perf-lib.ts", "../../scripts/docs-check.ts", "../../scripts/docs-check-lib.ts", "../../scripts/notices-lib.ts", "../../scripts/gen-notices.ts"] }

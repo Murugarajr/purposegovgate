@@ -4,9 +4,9 @@
 
 An AI agent never touches data directly. Every action goes through a gateway that checks it against registered purposes, permissions and policy, records the decision in an append-only audit trail, and only then lets it run.
 
-> **Status: slice S2 (refund approval, atomic local effect and receipts) is accepted with the documented limits below.** S1 (allowed read, denied read, idempotent intake, audit timeline) was accepted earlier with the same kind of limits. **Slice S3 is accepted (checkpoint 16) with its linked exceptions. Slice S4 (hosted drafting, unknown outcomes, authorized release and the outbox) is implemented and awaiting review (checkpoint 21).** Monitoring, MCP and reset are later slices. See `.kiro/specs/purposegovgate-mvp/tasks.md`.
+> **Status: slices S1 to S5 are accepted with the documented limits. Slice S6 (maintenance and reset, the performance harness, the container files and the submission documents) is implemented and awaits review at checkpoint 31.** The final submission is still blocked by exception **EX-1** (the legacy seeded integration, see "Integration registration and credentials"). **NOT RUN:** the Docker build and run (V-01 and the image), the remote GitHub Actions run (V-02, the exception), the performance run (manual, so `docs/EVALUATION.md` has no measured numbers), a person's accessibility pass, and the optional live-model task 20. See "Known gaps and verification limits".
 
-All data is synthetic. By default and in every automated test, the "hosted model" is a deterministic fake that makes no network call. Nothing here calls a real AI provider, a cloud service or a paid resource unless a person deliberately configures one (not authorized for this build). License: not chosen yet.
+All data is synthetic. By default and in every automated test, the "hosted model" is a deterministic fake that makes no network call. Nothing here calls a real AI provider, a cloud service or a paid resource unless a person deliberately configures one (not authorized for this build). License: not yet chosen (see "License").
 
 ## What it does
 
@@ -34,6 +34,39 @@ If a requester has several refunds waiting, "Check my refund" asks which one ("c
 5. `demo-admin` can reassign an owner (pending tasks that needed that role are invalidated), revoke a Permission, and edit the governance document under **Configuration** (load, preview the difference, apply with a reason). A change that would lower a CRITICAL risk tier is never applied there: it becomes a proposal that a different Reviewer (`demo-reviewer`) approves or rejects, bound to the digest shown.
 6. If the effect of a change on a request cannot be determined, the request is **blocked pending review**. `demo-reviewer`, `demo-admin` or `demo-security-owner` can re-evaluate it or invalidate it. **There is no control that releases it.**
 7. An approval that has reached its expiry time but has not been recorded yet shows "Expiry time reached; recording pending" beside its recorded status. That label is display only. The sweeper (every 15 seconds) records the expiry.
+
+## Demo script
+
+`docs/DEMO.md` is the full script, with the account for each step: the refund approval flow (an allowed read, a denied read, a request that waits for a different person, a single atomic effect and a receipt), a governance change in mid-flight, the drafted reply and the outbox, the first-versus-later release behavior, monitoring and the read-only tool, and the maintenance banner. About 15 minutes. Everything is synthetic (`docs/DEMO_DATA.md`).
+
+## Limitations
+
+The application's Limitations page shows the same statements. They are repeated here word for word, and `npm run docs:check` fails if this list and the page differ.
+
+- Risk Tiers are internal governance classifications under configured Policy. They are not legal, regulatory or compliance determinations.
+- The inventory is a Recorded Inventory of explicitly registered Assets. It is not automatic discovery.
+- Monitoring consists only of the Monitoring Checks in Requirement 18. It does not detect all hallucinations, drift, misuse or anomalies.
+- Audit storage is append-only under normal application controls. It is not tamper-proof.
+- Retention settings are informational and are not enforced.
+- The Gateway governs only the Supported Integration. Actions submitted outside it are not governed.
+- Transactional atomicity covers only the System's own database.
+- The System promises at most one application-initiated dispatch per Hosted Model Operation. It does not promise exactly-once provider execution, and it cannot recall inputs that were transmitted.
+- Rejected attempts made while storage is unavailable can go unrecorded.
+- Separation of duties is enforced per authenticated account.
+- Output, receipts or data already delivered in a response cannot be recalled, and a recorded release does not prove that the client received it.
+
+- An ALLOW outcome means allowed under configured policy. No outcome is described as legally compliant or certified. The System does not claim to prevent all harmful actions and is not production-ready for audit retention or records-management compliance.
+- Every cost figure is a synthetic estimate in simulation units. It is not vendor billing or actual spend.
+
+## Intentional behaviors
+
+These are deliberate, documented and tested. They are not defects.
+
+1. **Intentional behavior 1.** A status lookup by request ID or idempotency key returns permitted status metadata only. A matching retry of a committed local write may return the authorized, redacted Operation Receipt, with no second effect.
+2. **Intentional behavior 2.** A confirmed hard authorization denial on the first release of a model result sets the request to OUTPUT_WITHHELD, which is terminal, so that result is withheld permanently. A denial on a later retrieval of an EXECUTED result withholds only that attempt and the status stays EXECUTED. If applicability cannot be determined, only the current attempt is withheld and the result stays pending release.
+3. **Intentional behavior 3.** An infrastructure failure (a lock timeout, a connection loss, an audit-write failure or a policy-engine exception) is not an authorization denial. It is reported as a response-only result and never sets OUTPUT_WITHHELD.
+
+The first-versus-later release behavior (number 2) is walked through in `docs/DEMO.md`.
 
 ## Prerequisites
 
@@ -103,6 +136,9 @@ npm run test:e2e          # browser tests against a separate stack and database,
 npm run check:secrets
 npm run check:mcp-deps    # apps/mcp must not reach a database driver (also checked in CI)
 npm run check:test-code   # no production source imports test-only code, and no build output contains a test implementation
+npm run docs:check        # submission documents: required files, novelty statement and limitations verbatim, no unqualified overclaim, current notices, only measured numbers
+npm run notices           # regenerates docs/THIRD_PARTY_NOTICES.md from package-lock.json
+npm run perf -- --dry-run # validates the performance harness configuration; creates and starts nothing (the real run is manual)
 ```
 
 Databases are kept apart: `pgg_dev` is yours, `pgg_test` is recreated by `test:db`, and `pgg_e2e` is recreated by `test:e2e`. Test helpers refuse to reset any other database name. `npm run ci:local` runs the whole CI sequence.
@@ -115,10 +151,13 @@ Databases are kept apart: `pgg_dev` is yours, `pgg_test` is recreated by `test:d
 | `apps/server` | Gateway (`/gw/v1`), human API (`/api/v1`), audit, intake, migrations CLI |
 | `apps/agent` | Deterministic demo agent. No database access |
 | `apps/web` | React single-page app (login, demo console, requests, audit timeline) |
-| `apps/mcp` | Placeholder for a later slice |
+| `apps/mcp` | Read-only MCP server (stdio, six tools, HTTP client of the read API) |
 | `db/migrations` | SQL migrations (up and down) |
 | `config/governance.seed.json` | Synthetic governance configuration and fixtures |
 | `e2e` | Playwright tests |
+| `scripts` | local database, secrets and CI helpers; the performance harness (`perf`), the notices generator and `docs:check` |
+| `Dockerfile`, `.dockerignore` | the container image (not built or run; `docs/DEPLOY.md`) |
+| `docs` | demo script, reset runbook, deployment, evaluation, originality, demo-data statement, third-party notices |
 
 ## Hosted drafting, unknown outcomes and release (S4)
 The agent asks for a draft reply to a ticket. The agent never calls a model: the governance **server** makes the call, as a governed Hosted Model Operation.
@@ -187,6 +226,49 @@ The subshell's `umask 077` makes the shell create the output file as owner-only 
 
 `npm run db:reset:dev` recreates `pgg_dev` empty; then `npm run db:migrate` and `npm run seed`. It is deliberately hard to point at the wrong thing: it only ever resets `pgg_dev`, refuses unless the configuration resolves to `127.0.0.1:55432`, refuses an inherited `DATABASE_URL` that points anywhere else, checks that the server on that port is the project-local cluster, and refuses while the server or agent is running. All of those checks run before any connection is opened. Stop `npm run dev` first. Tests recreate their own databases (`pgg_test`, `pgg_e2e`) and cannot touch `pgg_dev`.
 
+## Reset and maintenance (S6)
+
+An operator, from a shell on the host, can put the environment in **maintenance** (every page shows a banner; new requests, approval decisions, governance changes, executions, releases, exports and the monitor are refused with `ENVIRONMENT_RESET_IN_PROGRESS`; reads, login and the system's own recording of a hosted result continue), wait for **Quiescence** (no live server heartbeat, no active dispatch lease), take a redacted **export** or explicitly skip it, and **tear down** the schema of an allow-listed disposable database to start a **new generation** whose first audit event records the reset. There is no route for any of it.
+
+**Pre-reset audit history does not survive teardown, and no continuous or tamper-proof audit chain across a reset is claimed.** The reset also cannot recall inputs already sent to a model provider or stop provider-side processing. The full runbook, the downtime, the phases, recovery after an abort and safe handling of the export: `docs/RESET.md`.
+
+```sh
+npm run -s operator -- reset start        # then stop the server and agent
+npm run -s operator -- reset drain
+npm run -s operator -- reset export --out <a new file outside this repository>
+npm run -s operator -- reset teardown --config config/governance.seed.json --confirm-database <exact name>
+```
+
+## Deployment
+
+`Dockerfile` and `.dockerignore` describe one image with a server and an agent entrypoint, run by a non-root user, with no secret baked in. **The image has not been built or run**, and nothing has been provisioned. Its text is checked statically by a unit test. `NODE_ENV=production` refuses to start without HTTPS origins and secure cookies. See `docs/DEPLOY.md`.
+
+## Performance
+
+`npm run perf` is the harness for the documented workload (five synthetic agents, ten requests a second, sixty seconds, the fake provider) with server-side timings and optional Playwright page loads. Its dry run is automated; **the real run is manual and has not been run**, so `docs/EVALUATION.md` contains targets (labelled as targets) and **no measured numbers**.
+
+## How Kiro was used
+
+The project was specified and built in Kiro's spec-driven workflow, with an AI agent doing the work inside the IDE and a person deciding.
+
+- **Spec first.** `.kiro/specs/purposegovgate-mvp/` holds the requirements (34, each with acceptance criteria), the design, and the task list with its slices (S1 to S6) and checkpoint tasks. Code, tests and documents trace back to numbered requirements and tasks.
+- **Slice by slice, with a human at each checkpoint.** Every slice ended at a checkpoint where the owner reviewed what was done and what was not, and approved or sent it back. Changes to the plan were recorded as dated amendments ("S4 amendments", "S6 amendments") before any code changed.
+- **Preflights.** Before each slice the agent read the specification and the code, reported scope, risks and conflicts, and waited for decisions. The owner's answers are recorded in the specification.
+- **Tests that could fail.** Several fixes were written test first and confirmed red before the change (for example the mapping-storage failure test, A-03, and the maintenance admission tests). Selected safety properties were checked by breaking the code on purpose and watching a test fail.
+- **Evidence kept honest.** `docs/implementation-notes.md` records what was run, what was not, and what is carried forward. Items that were not run (Docker, the remote workflow, the performance run, a person's accessibility pass) are named as such in every place they matter.
+- **What the agent did not do.** It did not push, publish, provision anything, create a license, or call a real provider; those are the owner's actions or are still undecided.
+- **Not used.** Steering files and hooks were drafted as proposals (`docs/implementation-notes.md`, sections 5 and 6) but were not created in this repository. The MCP server in `apps/mcp` is part of the product (a read-only governance tool); it is not how Kiro was driven.
+
+## Originality and third-party software
+
+> PurposeGovGate combines a registered agent inventory, purpose-bound least-privilege permissions, pre-execution policy enforcement, human approval for high-impact actions, append-only audit evidence, and operational monitoring in one focused agent-governance workflow. It does not claim to invent agent identity, authorization, audit logging, or AI governance.
+
+`docs/ORIGINALITY.md` states the specific contribution, the products and capabilities it overlaps with, what was left out on purpose, and the open-source software used. `docs/THIRD_PARTY_NOTICES.md` lists every package with its license, in separate runtime and development sections, generated from `package-lock.json`. The license texts and copyright lines themselves are an outstanding item.
+
+## License
+
+**License: not yet chosen.** There is no `LICENSE` file, because the choice belongs to the project owner (decision D-LIC). Until one exists the repository grants no permission to reuse the code. `npm run docs:check -- --final`, the submission check, fails while it is missing.
+
 ## Security notes
 
 - Passwords and keys are stored only as hashes (argon2id, SHA-256, HMAC). `.env` is git-ignored; `.env.example` holds placeholders only.
@@ -227,4 +309,11 @@ The subshell's `umask 077` makes the shell create the output file as owner-only 
   - Visibility is read fresh on every call. Token checking is enforcement at the server, not physical revocation of a string someone already holds.
   - The existing requests list, request timeline and outbox now follow the same visibility definition as the new views: an Accountable Owner sees only the use cases they are assigned to (S2 let any owner role see every request).
   - **Manual checks:** an agent-driven keyboard-only Chromium session was run (not a person's review). Passed: the four keyboard workflows, reachability and visible focus on every control, focus to the heading after navigation, dark default, paired theme headings, no game or gore content, text labels on severities. **"Skip to main content" was not the first Tab stop after a fresh page load** (the page moved focus to its heading by itself); this was fixed and rechecked: it is now the first Tab stop on all 15 pages that have the link, and the sign-in page (one form, no navigation) has no skip link by design. NOT RUN: screen reader, zoom and reflow, reduced-motion toggle, a second browser, a person's own pass, `summary` controls (none exist). Details: `docs/implementation-notes.md`, "Checkpoint 26 manual checklist session". EX-1, V-01 and V-02 (the exception) are unchanged.
-- Reset and operations arrive in S6.
+- **S6 limits.**
+  - **The reset command line marks no request `OUTCOME_UNKNOWN` itself** (the design had it do so). The operator role is read-only on requests, attempts and leases, so a lease left active by a stopped server is cleared by starting the server in maintenance and letting its dispatch sweeper record the outcome, then stopping it again. The reset export labels every `DISPATCHED` request as an unrecorded outcome.
+  - **The reset export is a redacted summary (`reset-export/1`), not a set of evidence bundles**, because the operator role cannot read stored model output. It holds no Material Parameters, digests or output.
+  - **Only the server is heartbeat-tracked.** The agent holds no database access and writes no heartbeat; the operator stops it as a documented step.
+  - **The expiry sweeper stays stopped during maintenance**, which is stricter than the design (it had it running until Quiescence), because expiry changes governed state. An approval can therefore stay recorded as pending past its expiry time until maintenance ends; every decision and execute still treats it as expired.
+  - `reset teardown` works only on an allow-listed disposable database. `pgg_dev` can never be torn down this way; use `npm run db:reset:dev`.
+  - **Not verified:** the container image (`Dockerfile`, never built or run), a reset of any database but the disposable `pgg_reset_check`, the performance targets, and the remote workflow. No alert is delivered anywhere: Alerts appear in the application only. The dashboard is not the landing page (the demo console still is).
+  - **Outstanding:** the license texts and copyright lines of third-party packages (`docs/THIRD_PARTY_NOTICES.md` lists SPDX identifiers only), and the choice of the project's own license.

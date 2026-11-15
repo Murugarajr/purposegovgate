@@ -36,6 +36,8 @@
     "start:server": "tsx --env-file=.env apps/server/src/index.ts",
     "start:agent": "tsx --env-file=.env apps/agent/src/index.ts",
     "perf": "tsx scripts/perf.ts",
+    "notices": "tsx scripts/gen-notices.ts",
+    "docs:check": "tsx scripts/docs-check.ts",
     "ci:local": "bash scripts/ci-local.sh"
   },
   "devDependencies": {
