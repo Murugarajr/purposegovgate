@@ -738,6 +738,8 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
 
 ### S6: Operations, reset, performance and submission documentation
 
+**S6 authorization and amendments (approved at the S6 preflight; recorded before implementation; see design "S6 amendments").** Order: migration 0010 with narrow grants; the admission function and heartbeat writer; maintenance behavior and banner; mapping-failure tests; the reset and maintenance CLI; the performance harness; the Dockerfile, `.dockerignore` and runbook; submission documents and `docs:check`; a small maintenance-banner browser test. **H-07 is implemented in 27.2** (27.1 tests admission and heartbeats with a library-level transition). Stop for separate approval before any destructive teardown outside the disposable `pgg_reset_check` database, a Docker build or run (task 29 stays statically verified and NOT RUN), any `pgg_dev` change, provider call, push, publishing, provisioning or `LICENSE`. Checkpoint 31 is the stop. EX-1 still blocks the final submission.
+
 - [ ] 27. Maintenance, Quiescence and operator-controlled reset
   - [ ] 27.1 Admission control and process heartbeats
     - **Deliverable:**
