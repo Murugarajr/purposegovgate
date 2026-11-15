@@ -1694,11 +1694,14 @@ Triggered by the S5 acceptance-gap review. Scope: the minimal repair only. No S6
 
 **Behavior changes and limits to know.**
 - An execute is now two shared-lock transactions. A governance mutation can serialize between T_start and the commit point, and the commit point sees it. The existing test `C-03` ("suspension started while an execute is paused at ANY of its statements") failed once for exactly that reason (retained in `s5r-reg-local.txt`); it was changed to pause the commit-point transaction (`skip: 1`), as it always meant to, and a new test in the same file pauses T_start. This is a change to an existing test, made deliberately.
-- An attempt whose T_start committed while the request was AUTHORIZED, but whose request was settled before its commit transaction (a suspension closes every open request of the Agent; a concurrent attempt), is counted once and has no terminal row.
-- If a T_start COMMIT is unconfirmed and the start later proves to exist, that attempt did not run but is counted (at most one per such failure).
+- An attempt whose T_start committed while the request was AUTHORIZED, but whose request was settled before its commit transaction (a suspension closes every open request of the Agent; a concurrent attempt), is counted once and has no terminal row (approved; pinned by the new C-03 test).
+- If a T_start COMMIT is unconfirmed and the start later proves to exist, that attempt did not run but is counted once: a bounded uncertainty of at most one start per uncertain commit, never repeated (approved). **No test exercises this path.**
 - A retry after a transient commit-point or T_close failure counts separately, by decision.
-- Attempt rows written before 0009 are priced by the timestamp lookup (fallback). A hosted request that fails revalidation at execute writes a LOCAL `ROLLED_BACK` row with no start; the fallback counts it as a tool invocation (existing behavior, not changed here).
+- Attempt rows written before 0009 are **legacy data**, counted once through a fallback and priced by the timestamp lookup; that is not the current pricing rule.
+- A hosted request that fails revalidation at execute never reached a reservation or provider call. `T_close` writes a LOCAL `ROLLED_BACK` row for it (no start). **That row is not a fact and carries no synthetic cost** (corrected after review: the first repair counted it as a tool invocation through the fallback). The fallback now counts a LOCAL row only when its request is a LOCAL_WRITE.
 - An unreadable monitoring configuration now stops a hosted reservation before any provider call (previously it would have failed after the call, in T_result).
+
+**Counting rules (approved by the reviewer).** (1) A local attempt counts once when its T_start committed: this holds even if its request was settled before its commit transaction (a suspension, a concurrent attempt), in which case it has no terminal row. (2) An unconfirmed T_start COMMIT that later proves to exist counts once: a bounded uncertainty of at most one start per uncertain commit, never a repeated count. This path is not exercised by any test. (3) Attempt rows written before migration 0009 are legacy data, counted once through a fallback and priced by timestamp lookup; that is not the current pricing rule. (4) A HOSTED request that fails revalidation at execute never reached a reservation or a provider call: `T_close` still writes a LOCAL `ROLLED_BACK` row for it (no start), and that row is NOT a fact and carries no synthetic cost; it is not a hosted tool invocation, a model invocation or a tool invocation. The legacy fallback counts a LOCAL row only when its request is a LOCAL_WRITE. Still counted: a durable local start (including a later suspension or crash), a committed hosted reservation (including a later unknown outcome), a retry after a transient failure as its own attempt, and old rows only through the legacy fallback.
 
 **Eight checks (accepted reconciliation).** REPEATED-DENIAL, UNAPPROVED-TOOL, OUT-OF-SCOPE-DATA (`ingestDecisions`), DATA-VOLUME (`evalDataVolume`), TOOL-USAGE (`evalToolUsage`), COST (`evalCost`), OUTPUT-DRIFT (`evalDrift`) raise Alerts; **OUTPUT-CHECK** is the eighth: evaluated at write time in T_result, raises no Alert, status reflects source readability (see the S5 section above).
 
@@ -1718,6 +1721,19 @@ Triggered by the S5 acceptance-gap review. Scope: the minimal repair only. No S6
 | Server unit config (includes the import-boundary tests) | `s5r-unit.txt` | 156 passed |
 | `e2e/s5-monitoring.spec.ts` | `s5r-e2e-monitoring.txt` | 1 passed |
 | `lint`, `typecheck` (all workspaces), `check:secrets` (301 files), `check:test-code`, `check:mcp-deps`, `lint:selftest` | `s5r-static.txt` | all exit 0 |
+
+**Counting correction (second repair round; retained logs `s5r2-*.txt`).** Fallback now excludes LOCAL rows of non-LOCAL_WRITE requests; three tests added to `M-05`.
+| Run | Log | Result |
+| --- | --- | --- |
+| `M-05`, the new hosted-revalidation test with the exclusion temporarily removed (restored immediately) | `s5r2-red-exclusion.txt` | failed: one fact where none is correct |
+| `M-05.usage-starts` | `s5r2-m05.txt` | 18 passed |
+| `M-01`, `M-02` | `s5r2-m01-m02.txt` | 18 passed |
+| `M-04`, `C-03` | `s5r2-m04-c03.txt` | 22 passed |
+| Hosted regression group (`H-15`, `H-02`, `H-09`, `H-outbox.registry`, `integration-registration`, `C-04`, `H-16`, `sweeper`) | `s5r2-reg-hosted.txt` | 86 passed in 8 files |
+| Static checks | `s5r2-static.txt` | all exit 0 |
+Not rerun in this round: `V-03`, the server unit config, `migrations.updown`, `V-02.visibility`, the local-execute regression group (`C-01`, `C-04`, `C-05`, `C-09`, `H-03`, `S-01`, `K-01`, `K-02`, `K-03`), the browser specs, `ci:local` and every other DB file; their last results are those of the first repair round, which predates this one-query change.
+
+The pinning tests: a hosted revalidation failure produces no fact (`M-05`); a committed hosted reservation is one fact, including a later unknown outcome (`M-05`); a committed local start with a later suspension is one fact (`C-03`, new test); a transient local failure and its retry are two facts, and a replay, status read or terminal row adds none (`M-05`, first round); a legacy local row of a LOCAL_WRITE request is still counted once (`M-05`).
 The runs are on the working tree before the repair commits; the association with commits is by timestamp. **Not rerun:** `ci:local`, all other DB files (including `I-0x`, `expiry*`, `export.contract`, `H-release*`, `H-timeout`, `tier-guidance`, `restart.regression`), the other browser specs (including `s2-refund` and `s4-outbox`, which run the execute path in a browser), repeated runs and mutation campaigns. The final-candidate full regression gate is preserved.
 
 **Manual checks: NOT RUN.** The keyboard-only, focus and route-change, zoom and reflow, and theme-restraint and plain-language checklist was given in the review and has not been performed by anyone. Checkpoint 26 stays unchecked until it has been.
