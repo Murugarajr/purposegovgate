@@ -578,7 +578,7 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
   - **Review round 1 (bounded), checkpoint stays unchecked:**
     - Accepted: old-scope OR new-scope match makes a narrowed-away rule applicable (regression coverage in `applicability.test.ts` and, through the real endpoint, in `S-01.stale-authorization.test.ts`); one standalone downgrade proposal at a time; Governance-only blocked visibility; one expiry batch of 50 per cycle, no hosted-model transitions.
     - Item 1 (removal): `config.removal.test.ts` (16) shows, per entity type, that omission is refused and retirement is an explicit status edit, and that a removed policy rule's Decisions, Approvals, audit events and earlier configuration version survive; the removal event now records the rule's previous record.
-    - Item 2 (suspended then retired): `retired-suspension.test.ts` (1) and `e2e/s3-zz-retired.spec.ts` (1). The read model reports such a suspension as superseded history, not open, and the view offers no resume or suspend.
+    - Item 2 (suspended then retired): `retired-suspension.test.ts` (1) and `e2e/zz-s3-retired.spec.ts` (1). The read model reports such a suspension as superseded history, not open, and the view offers no resume or suspend.
     - Item 4 (S2 timing tests): `K-02` now holds the COMMIT behind a gate and proves from `pg_stat_activity` that a written, open server transaction exists when the response is asserted; `tx.helpers` has no timer.
     - **Closeout round 2 (implemented, verified, checkpoint 16 still unchecked):** R7.2 and R7.3 tier guidance, R7.8 labels in every view that exists today (S5 views still owe it), permanent non-reuse of a removed rule's ID, and R2.3 integration registration (metadata through the application, credentials by the operator only, retirement with closure). Requests closed by an integration's retirement carry the dedicated Reason Code `INTEGRATION_RETIRED` (explicitly approved glossary correction, no numbered criterion added). The operator-seeded integration is the legacy exception **EX-1** (see implementation notes): version, owner and provenance unrecorded and not invented; R2.8 not claimed for it. **Not required in the MVP:** the risk tier affecting the evaluator (R7.4, R7.5 define High-Impact by Tool and operation), notifications for blocked requests (no requirement or design text), account provisioning through the application (R24.10).
     - Results of this round: server DB tests: **374 passed in 35 files** in the full run; after it the updated `S-01` file was run separately (12 passed). No full-suite total after that addition has been executed yet; e2e **15 passed**; the full `ci:local` was not rerun. The unit-test counts above are unchanged.
@@ -588,7 +588,7 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
 
 ### S4: Hosted drafting, unknown outcomes, authorized release and outbox
 
-- [ ] 17. Model adapter and fake provider
+- [x] 17. Model adapter and fake provider
   - **Deliverable:**
     - `apps/server/src/model/adapter.ts`: plain `fetch`, redirect set to error, an `AbortController` timeout equal to `model_timeout`, no retry wrapper or retrying agent, and an assertion that no governed transaction is active.
     - The classification table from design §6.1.
@@ -598,8 +598,8 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
   - **Accept:** H-01 is implemented: each scripted outcome maps to its class, with exactly one outbound call per request.
   - _Requirements: 24.4, 32.3 to 32.7; Design: §6.1_
 
-- [ ] 18. Reservation, results, unknown outcomes and release
-  - [ ] 18.1 Dispatch Reservation, T_result and sweeper
+- [x] 18. Reservation, results, unknown outcomes and release
+  - [x] 18.1 Dispatch Reservation, T_result and sweeper
     - **Deliverable:**
       - The ALLOW hosted branch of T_intake and the explicit T_reserve: DISPATCHED, dispatch lease and intent audit, with the provider called only after commit.
       - T_result: RESULT_RECORDED with `model_outputs` (output and SHA-256), or FAILED, or OUTCOME_UNKNOWN; draft checks MON-OUTPUT-CHECK (length 20 to 2,000 inclusive; `demo-phrases-v1` literal, case-insensitive, counted once).
@@ -609,7 +609,7 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - **Verify:** `npm run test:db -- K-03 K-04 C-09 H-09 H-02.hosted drafts`
     - **Accept:** K-03, K-04, C-09, H-09 and the hosted cases of H-02 are implemented, plus draft-check unit cases for the phrase list.
     - _Requirements: 15.7, 16.7, 17.3, 18.8, 18.24 to 18.26, 18.28, 32.1 to 32.9, 34.12; Design: §6.1, §6.2_
-  - [ ] 18.2 Distinguish confirmed authorization denial from infrastructure failure in T_release
+  - [x] 18.2 Distinguish confirmed authorization denial from infrastructure failure in T_release
     - **Deliverable:** a typed release-outcome classifier used by T_release. It has no new request state; it only chooses among existing statuses.
 
       | Outcome class | Condition | Effect |
@@ -622,7 +622,7 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
     - **Verify:** `npm test -w apps/server -- release.classifier` (planning addition)
     - **Accept:** every §3.2.6 error class maps to "infrastructure failure"; only R33.4 hard-denial Findings map to "confirmed denial"; undetermined applicability maps to its own class; a case with both a confirmed denial and undetermined applicability maps to "confirmed denial".
     - _Requirements: 16.5, 16.12, 32.10, 32.13, 32.16, 32.19, 33.4; Design: §3.2.6, §3.7_
-  - [ ] 18.3 Output Release Request endpoints (T_release)
+  - [x] 18.3 Output Release Request endpoints (T_release)
     - **Deliverable:**
       - `POST /gw/v1/actions/{id}/release`, plus `POST /api/v1/requests/{id}/release` for the Requester's own preview, following design §3.7: full authentication and scope; maintenance check; status gate; fresh recheck; durable Re-evaluation Record and release-attempt audit event before the response; output read inside the transaction and returned only after commit.
       - Repeatable release of the same stored bytes, with no retrieval counter.
@@ -639,21 +639,21 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
       - **H-14:** undetermined applicability returns POLICY_APPLICABILITY_UNKNOWN, withholds only that attempt, keeps RESULT_RECORDED, records and routes the finding, and a later complete recheck can release the output. No provider call occurs.
     - _Requirements: 25.4, 29.10, 29.21, 32.10 to 32.19, 33.4; Design: §3.7, §6.3, §12.3_
 
-- [ ] 19. Drafting and outbox scenarios
-  - [ ] 19.1 Agent drafting flow and draft preview
+- [x] 19. Drafting and outbox scenarios
+  - [x] 19.1 Agent drafting flow and draft preview
     - **Deliverable:** the agent "draft reply" intent through a hosted operation; the UI draft preview with the label "AI-generated draft. Requires human review before sending."; status labels `in_flight`, `completed_pending_release`, `released`, `failed`, `outcome_unknown` and `withheld`.
     - **Dependencies:** 18.3
     - **Verify:** `npm run test:e2e -- s4-draft` *(planning addition, fake provider)*
     - **Accept:** R23.6 works; the label appears only on customer-facing previews.
     - _Requirements: 18.22, 18.23, 23.6; Design: §6.2, §9.1_
-  - [ ] 19.2 Secondary outbox publication
+  - [x] 19.2 Secondary outbox publication
     - **Deliverable:** the "publish draft" intent: REQUIRE_APPROVAL, then approval, then `/execute`, which writes one `customer_messages_demo` row (synthetic, not delivered) with no network call. Plus an outbox view.
     - **Dependencies:** 19.1, 11.1
     - **Verify:** `npm run test:e2e -- s4-outbox` *(planning addition)*; a network-call spy asserts there is no outbound request.
     - **Accept:** the R28 flow works.
     - _Requirements: 24.4, 28.1 to 28.6; Design: §9.3_
 
-- [ ] 20. Optional live-model demonstration (manual, not in CI)
+- [ ] 20. Optional live-model demonstration (manual, not in CI) **(excluded from checkpoint 21; not implemented; no external call authorized)**
   - **Deliverable:** `npm run demo:live`, which uses `MODEL_BASE_URL`, `MODEL_NAME` and `MODEL_API_KEY` from `.env` and records latency and outcome class to a local file outside the repository. It is documented as non-deterministic and not part of pass or fail.
   - **Dependencies:** 19.1
   - **Verify:** manual run only; excluded from `npm test` and CI by configuration.
@@ -661,6 +661,9 @@ Neither exception blocks S1 acceptance. Neither is cleared by starting Docker or
   - _Requirements: 32.5; Design: §10.3_
 
 - [ ] 21. **Checkpoint S4: human review**
+  - **Status: implemented and verified locally; awaiting your review. Leave unchecked until approved.**
+  - **Run results** (final `npm run ci:local`, exit 0, log `.local/logs/ci-s4-final.txt`): unit 365 (core 109, agent 88, mcp 13, server 139, web 16); server DB tests **472 passed in 48 files**; e2e **21** (S1 6, S2 5, S3 6, S4 2, plus the final retired-agent spec) in Chromium against `pgg_e2e`; every static check, lint, typecheck and build passed. Failures seen on the way (load-related timeouts, a UUID-contains-"1250" test flake, spec ordering) are recorded in the S4 section of `docs/implementation-notes.md`. **Not verified, carried over:** V-01 Docker Compose startup and V-02 remote GitHub Actions stay NOT RUN / unverified. **Carried:** EX-1 (blocks final submission) and the S5 R7.8 labels. Task 20 is optional, not implemented, and excluded from this checkpoint.
+  - **S4 amendments (approved at the S4 preflight):** see design "S4 amendments". Proposed tests added to the map, approved: **K-05** (provider responds, crash before the result is recorded; 18.1), **H-15** (reservation race: parallel same-key intakes and parallel `/execute`, one reservation and one provider call; 18.1), **H-16** (concurrent first release: serialized transition, per-attempt evidence, audit-failure and denial races; 18.3), **H-17** (uncertain reservation COMMIT on intake and `/execute` never dispatches; 18.1), and **reservation audit-failure coverage** (A-01 hosted: no reservation, no provider call; 18.1). Checkpoint 21 depends on 19.2 only; task 20 is optional.
   - Review: the drafting, release and outbox flows; tests H-01, H-05, H-06, H-08, H-09, H-11 to H-14, K-03, K-04, C-09 and S-03 implemented.
   - Stop for your approval before S5.
 
@@ -819,6 +822,9 @@ Every design test (§10.2) and every planning-added test is mapped to the task t
 | Test | Task | Purpose |
 |---|---|---|
 | N-01 | 5.2 | Authentication failures |
+| K-05, H-15, H-16, H-17 | 18.1, 18.1, 18.3, 18.1 | Approved at the S4 preflight and now design tests (design 10.2): crash after the provider answered; reservation races; concurrent first release; uncertain reservation COMMIT |
+| A-01 (hosted extension) | 18.1 | A failing reservation audit event gives no request, no reservation and no provider call |
+| H-timeout (caller abort), release.boundary, bootstrap, H-outbox.registry | 19.1, 18.3, 18.1, 19.2 | D7 caller abort leaves the gateway work running; no import path to the model adapter; both sweepers wired in the production bootstrap; the operation registry and the outbox |
 | H-11 to H-14 | 18.3 | Now design tests: first-release confirmed denial is permanent; later-release denial affects one attempt; infrastructure failure isn't a denial; undetermined applicability withholds one attempt |
 | release.classifier | 18.2 | Release-outcome classification |
 | Lookup-no-receipt assertion | 11.3 | Behavior 1 |
@@ -826,7 +832,7 @@ Every design test (§10.2) and every planning-added test is mapped to the task t
 | s1-flow, s2-approval, s2-refund, s3-governance, s4-draft, s4-outbox, s5-monitoring, s5-views | 7.2, 10.2, 12.1, 15, 19.1, 19.2, 22.2, 24 | Slice end-to-end flows |
 | docs:check | 30 | Submission documentation |
 
-All 62 design tests are mapped. TC-001 to TC-031 in `docs/implementation-notes.md` are covered by these tests and the slice end-to-end flows.
+All 66 design tests are mapped (the 62 above plus K-05, H-15, H-16 and H-17). TC-001 to TC-031 in `docs/implementation-notes.md` are covered by these tests and the slice end-to-end flows.
 
 ---
 

@@ -36,7 +36,7 @@ const dropWithDependents: Record<string, (d: any) => string> = {
   },
   models: (d) => { const id = d.models[0].id; d.models = d.models.filter((m: any) => m.id !== id); return id; },
   datasets: (d) => { d.datasets = d.datasets.filter((x: any) => x.id !== IDS.hrDataset); return IDS.hrDataset; },
-  tools: (d) => { d.tools = d.tools.filter((x: any) => x.id !== IDS.draftTool); return IDS.draftTool; },
+  tools: (d) => { d.tools = d.tools.filter((x: any) => x.id !== IDS.draftTool); d.permissions = d.permissions.filter((p: any) => p.resource_id !== IDS.draftTool); return IDS.draftTool; },
   agents: (d) => { const id = d.agents[0].id; d.permissions = d.permissions.filter((p: any) => p.agent_id !== id); d.agents = []; return id; },
   use_cases: (d) => {
     const id = d.use_cases[0].id;

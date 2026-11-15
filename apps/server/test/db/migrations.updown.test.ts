@@ -49,7 +49,7 @@ afterAll(async () => {
   await admin((c) => c.query(`DROP DATABASE IF EXISTS ${NAME} WITH (FORCE)`));
 });
 
-const ALL = ['0001_roles', '0002_core_schema', '0003_approvals_execution', '0004_governance', '0005_integration_registration'];
+const ALL = ['0001_roles', '0002_core_schema', '0003_approvals_execution', '0004_governance', '0005_integration_registration', '0006_hosted_dispatch'];
 describe('migrations.updown', () => {
   it('has a down file for every up file, in order', () => {
     const m = readMigrations(MIGRATIONS_DIR);
@@ -76,8 +76,8 @@ describe('migrations.updown', () => {
   });
 
   it('reverts one migration at a time', async () => {
-    expect(await migrateDown(opts(), { all: false })).toEqual(['0005_integration_registration']);
-    expect((await migrationStatus(opts())).pending).toEqual(['0005_integration_registration']);
+    expect(await migrateDown(opts(), { all: false })).toEqual(['0006_hosted_dispatch']);
+    expect((await migrationStatus(opts())).pending).toEqual(['0006_hosted_dispatch']);
     await migrateUp(opts());
   });
   it('0004 adds the governance tables, an explicit absence reason for old configuration rows, and no unlisted privilege', async () => {
@@ -141,8 +141,9 @@ describe('migrations.updown', () => {
     } finally {
       await c.end();
     }
+    expect(await migrateDown(opts(), { all: false })).toEqual(['0006_hosted_dispatch']); // 0006 has no rows here and goes down first
     await expect(migrateDown(opts(), { all: false })).rejects.toThrow(/key_hash/);
-    expect((await migrationStatus(opts())).pending).toEqual([]);
+    expect((await migrationStatus(opts())).pending).toEqual(['0006_hosted_dispatch']);
     const c2 = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
     await c2.connect();
     try {
@@ -155,7 +156,7 @@ describe('migrations.updown', () => {
       await c2.end();
     }
     expect(await migrateDown(opts(), { all: false })).toEqual(['0005_integration_registration']);
-    expect(await migrateUp(opts())).toEqual(['0005_integration_registration']);
+    expect(await migrateUp(opts())).toEqual(['0005_integration_registration', '0006_hosted_dispatch']);
     // The seeded row survived down and up.
     const c3 = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
     await c3.connect();
@@ -164,6 +165,35 @@ describe('migrations.updown', () => {
       expect((await c3.query(`select count(*)::int n from integrations`)).rows[0].n).toBe(1);
     } finally {
       await c3.end();
+    }
+  });
+  it('0006: hosted attempt history stays append-only, one dispatch per request, one terminal outcome per dispatch attempt, protected output tables, and least privilege', async () => {
+    const c = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
+    await c.connect();
+    try {
+      await c.query('SET search_path TO pgg');
+      const tables = await c.query(`select table_name from information_schema.tables where table_schema='pgg' and table_name in ('dispatch_leases','model_outputs','late_results','draft_checks') order by 1`);
+      expect(tables.rows.map((r) => r.table_name)).toEqual(['dispatch_leases', 'draft_checks', 'late_results', 'model_outputs']);
+      const idx = await c.query(`select indexname from pg_indexes where schemaname='pgg' and tablename='execution_attempts' order by 1`);
+      expect(idx.rows.map((r) => r.indexname)).toEqual(expect.arrayContaining(['execution_attempts_one_dispatch', 'execution_attempts_one_outcome']));
+      const priv = async (role: string, table: string, p: string) => (await c.query(`select has_table_privilege($1, $2, $3) as ok`, [role, `pgg.${table}`, p])).rows[0].ok as boolean;
+      for (const t of ['model_outputs', 'late_results', 'draft_checks']) {
+        expect(await priv('pgg_app', t, 'INSERT'), `${t} INSERT`).toBe(true);
+        for (const p of ['UPDATE', 'DELETE', 'TRUNCATE']) expect(await priv('pgg_app', t, p), `${t} ${p}`).toBe(false);
+      }
+      expect(await priv('pgg_operator', 'model_outputs', 'SELECT')).toBe(false); // the operator role cannot read stored output
+      const leaseCols = (await c.query(`select column_name from information_schema.columns where table_schema='pgg' and table_name='dispatch_leases' and has_column_privilege('pgg_app', 'pgg.dispatch_leases', column_name, 'UPDATE') order by 1`)).rows.map((r) => r.column_name);
+      expect(leaseCols).toEqual(['heartbeat_at', 'released_at']);
+      expect(await priv('pgg_app', 'customer_messages_demo', 'INSERT')).toBe(true);
+      expect(await priv('pgg_app', 'customer_messages_demo', 'UPDATE')).toBe(false);
+      // The down migration refuses while hosted evidence exists, and deletes nothing to make itself pass. (This is the last test: the row stays.)
+      await c.query(`insert into action_requests (id, environment_generation, integration_id, agent_id, action_class, action_type, resource_type, resource_id, operation, material_params, request_digest, digest_key_id, scope_values, status, correlation_id, idempotency_key, intake_attempt_id)
+        values ('00000000-0000-4000-8000-0000000000aa', gen_random_uuid(), '00000000-0000-4000-8000-0000000000e1', '00000000-0000-4000-8000-0000000000d1', 'HOSTED', 'TOOL_INVOCATION', 'TOOL', gen_random_uuid(), 'WRITE', '{}', 'x', 'dk-1', '{}', 'DISPATCHED', gen_random_uuid(), 'k', gen_random_uuid())`);
+      await c.query(`insert into execution_attempts (attempt_id, request_id, kind, outcome) values (gen_random_uuid(), '00000000-0000-4000-8000-0000000000aa', 'HOSTED', 'DISPATCHED')`);
+      await expect(migrateDown(opts(), { all: false })).rejects.toThrow(/hosted attempt evidence exists/);
+      expect((await c.query(`select count(*)::int n from execution_attempts where kind = 'HOSTED'`)).rows[0].n).toBe(1);
+    } finally {
+      await c.end();
     }
   });
 });

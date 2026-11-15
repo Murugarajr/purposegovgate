@@ -72,6 +72,10 @@ const base = {
   // The browser gets the production cookie shape (__Host- prefix, Secure). Chromium accepts Secure cookies on localhost.
   PGG_SECURE_COOKIES: 'true',
   WEB_ROOT: path.join(root, 'apps', 'web', 'dist'),
+  // The automated stack ALWAYS uses the deterministic default fake provider: no live endpoint or key can reach it, whatever the developer's .env holds (S4 D6, D8).
+  MODEL_BASE_URL: '',
+  MODEL_NAME: '',
+  MODEL_API_KEY: '',
 };
 const children: ChildProcess[] = [
   spawn('npx', ['tsx', 'apps/agent/src/index.ts'], { cwd: root, env: base, stdio: 'ignore' }),

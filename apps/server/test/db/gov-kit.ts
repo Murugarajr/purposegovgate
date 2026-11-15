@@ -2,7 +2,10 @@ import { IDS, type Harness } from './harness';
 import { GOV, type refundKit } from './refund-kit';
 
 export const RULE_ID = 'RULE-FINANCIAL-APPROVAL';
+export const EXT_RULE_ID = 'RULE-EXTERNAL-COMMUNICATION-APPROVAL';
 export const PERM_REFUND = '00000000-0000-4000-8000-000000000203';
+export const PERM_DRAFT = '00000000-0000-4000-8000-000000000204';
+export const PERM_PUBLISH = '00000000-0000-4000-8000-000000000205';
 export const PERM_TICKETS = '00000000-0000-4000-8000-000000000201';
 
 /** Helpers for the S3 governance tests. Everything that is a mutation goes through the real HTTP endpoints. */
@@ -30,16 +33,18 @@ export function govKit(h: Harness, k: ReturnType<typeof refundKit>) {
   /** Restores the seeded governance state directly in the database. Test cleanup only, never the behavior under test. */
   async function resetBaseline() {
     await k.govern(`
-      delete from policy_rules where rule_id <> '${RULE_ID}';
+      delete from policy_rules where rule_id not in ('${RULE_ID}', '${EXT_RULE_ID}');
       update policy_rules set revision = 1, scope_agent = '*', scope_use_case = '*', scope_purpose = '*', scope_resource = '*', scope_operation = 'FINANCIAL', scope_environment = '*',
         enforcement = '{"effect":"REQUIRE_APPROVAL","approver_role":"BUSINESS_OWNER"}', documentation = 'Financial operations are high-impact actions and need approval from the Business Owner.'
         where rule_id = '${RULE_ID}';
       insert into policy_rules (rule_id, revision, scope_agent, scope_use_case, scope_purpose, scope_resource, scope_operation, scope_environment, enforcement, documentation)
         select '${RULE_ID}', 1, '*', '*', '*', '*', 'FINANCIAL', '*', '{"effect":"REQUIRE_APPROVAL","approver_role":"BUSINESS_OWNER"}', 'Financial operations are high-impact actions and need approval from the Business Owner.'
         where not exists (select 1 from policy_rules where rule_id = '${RULE_ID}');
+      update policy_rules set revision = 1, scope_agent = '*', scope_use_case = '*', scope_purpose = '*', scope_resource = '*', scope_operation = 'EXTERNAL_COMMUNICATION', scope_environment = '*',
+        enforcement = '{"effect":"REQUIRE_APPROVAL","approver_role":"BUSINESS_OWNER"}' where rule_id = '${EXT_RULE_ID}';
       delete from policy_versions where version <> '1.0.0';
-      update permissions set status = 'ACTIVE' where id in ('${PERM_REFUND}', '${PERM_TICKETS}');
-      update tools set status = 'ACTIVE' where id in ('${IDS.refundTool}', '${IDS.draftTool}');
+      update permissions set status = 'ACTIVE' where id in ('${PERM_REFUND}', '${PERM_TICKETS}', '${PERM_DRAFT}', '${PERM_PUBLISH}');
+      update tools set status = 'ACTIVE' where id in ('${IDS.refundTool}', '${IDS.draftTool}', '${IDS.publishTool}');
       update agents set status = 'ACTIVE' where id = '${IDS.agent}';
       update vendors set status = 'ACTIVE'; update models set status = 'ACTIVE'; update datasets set status = 'ACTIVE';
       update use_cases set status = 'ACTIVE', risk_tier = 'HIGH' where id = '${GOV.useCase}';
@@ -59,5 +64,14 @@ export function govKit(h: Harness, k: ReturnType<typeof refundKit>) {
   }
   const count = async (sqlText: string, params: unknown[] = []) => Number((await h.owner<{ n: string }>(sqlText, params))[0]!.n);
   const auditCount = (where = 'true') => count(`select count(*) n from audit_events where ${where}`);
-  return { config, apply, rule, newRule, resetBaseline, removeTestAccounts, nextPolicyVersion, count, auditCount };
+  /**
+   * Closes every request this file left open (AWAITING_APPROVAL, AUTHORIZED, BLOCKED) with one real suspension and resume, so later files, whose policy
+   * changes evaluate every open request, are not slowed by them. Test cleanup only.
+   */
+  async function closeOpen() {
+    const r = await k.gov('demo-admin', 'suspensions', { target_type: 'AGENT', agent_id: IDS.agent, reason: 'test cleanup: close open requests' });
+    const id = (r.json as { suspension_id?: string } | null)?.suspension_id;
+    if (id) await k.gov('demo-admin', `suspensions/${id}/resume`, { reason: 'test cleanup' });
+  }
+  return { config, apply, rule, newRule, resetBaseline, closeOpen, removeTestAccounts, nextPolicyVersion, count, auditCount };
 }

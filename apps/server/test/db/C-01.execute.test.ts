@@ -27,7 +27,7 @@ describe('11.1 the commit point: happy path and eligibility', () => {
     expect(e.json).toMatchObject({ decision: 'ALLOW', status: 'EXECUTED', replay: false });
     expect(e.json.receipt).toMatchObject({ request_id: a.requestId, operation_type: 'REFUND_REQUEST', completion_status: 'COMPLETED', target_ref: 'TCK-1042' });
     expect(Object.keys(e.json.receipt).sort()).toEqual(['completed_at', 'completion_status', 'operation_type', 'outcome_reference', 'request_id', 'target_ref']);
-    expect(e.text).not.toMatch(/1250|GBP/); // no amount or currency on the receipt
+    expect(e.text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '')).not.toMatch(/1250|GBP/); // no amount or currency on the receipt
 
     const row = await k.one<{ amount_minor: string; currency: string; target_id: string }>('select amount_minor::text, currency, target_id from refund_requests_demo where request_id = $1', [a.requestId]);
     expect(row).toEqual({ amount_minor: '1250', currency: 'GBP', target_id: 'TCK-1042' });

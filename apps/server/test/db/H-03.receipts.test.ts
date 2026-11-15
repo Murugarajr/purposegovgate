@@ -80,7 +80,8 @@ describe('H-04 receipt after revocation: status metadata only', () => {
       expect(r.status).toBe(200);
       expect(r.json).toMatchObject({ request_id: a.requestId, status: 'EXECUTED', primary_reason_code: 'ACTION_ALREADY_EXECUTED' });
       expect(r.json.receipt).toBeUndefined();
-      expect(r.text).not.toMatch(/TCK-1042|1250|GBP|SUSPENDED|REVOKED/i); // no target, no parameters, no lifecycle detail (R11.12)
+      // no target, no parameters, no lifecycle detail (R11.12). Identifiers are removed first: a random UUID can contain "1250" by chance.
+      expect(r.text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '')).not.toMatch(/TCK-1042|1250|GBP|SUSPENDED|REVOKED/i);
     }
     expect(await k.refundRows()).toBe(rowsBefore);
     expect(await evidenceCount(a.requestId)).toBe(evidenceBefore);
@@ -100,7 +101,7 @@ describe('lookups never return a receipt, and are scoped', () => {
       expect(r.status).toBe(200);
       expect(r.json).toMatchObject({ request_id: a.requestId, status: 'EXECUTED', outcome_reference: a.receipt.outcome_reference });
       expect(r.json.receipt).toBeUndefined();
-      expect(r.text).not.toMatch(/TCK-1042|1250|GBP|operation_type|REFUND_REQUEST/);
+      expect(r.text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '')).not.toMatch(/TCK-1042|1250|GBP|operation_type|REFUND_REQUEST/); // identifiers removed first: a random UUID can contain "1250"
     }
     const other = await h.ref('demo-admin');
     expect((await k.lookup('id', a.requestId, other)).status).toBe(404);
@@ -240,7 +241,7 @@ describe('receipt withheld because the required recheck record cannot be written
       expect(r.json).toMatchObject({ request_id: a.requestId, status: 'EXECUTED', primary_reason_code: 'ACTION_ALREADY_EXECUTED', decision: 'ALLOW', replay: true });
       expect(r.json.outcome_reference).toBe(a.receipt.outcome_reference);
       expect(r.json.receipt).toBeUndefined();
-      expect(r.text).not.toMatch(/TCK-1042|1250|GBP|operation_type|completed_at|REFUND_REQUEST|receipt/i); // no receipt field, no target, no parameter
+      expect(r.text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '')).not.toMatch(/TCK-1042|1250|GBP|operation_type|completed_at|REFUND_REQUEST|receipt/i); // no receipt field, no target, no parameter
       expect(r.text).not.toMatch(/DENY|withheld|not authorized|AUDIT_WRITE_FAILED/i); // it is not presented as a denial, nor as a failure of the operation
       expect(r.headers['cache-control']).toContain('no-store');
     }

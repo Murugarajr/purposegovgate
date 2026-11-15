@@ -16,7 +16,7 @@ export type FaultPlan =
   /** COMMIT is never forwarded to PostgreSQL: `onBlocked` fires right before it would be, and the call then hangs forever (K-01). */
   | { kind: 'blockBeforeCommit'; when: RegExp; onBlocked: () => void }
   /** A statement fails with the given SQLSTATE before it reaches PostgreSQL (R-02: serialization failure and the like). */
-  | { kind: 'failStatement'; when: RegExp; code: string };
+  | { kind: 'failStatement'; when: RegExp; code: string; /** Fail this many matching statements (default 1). */ times?: number };
 
 interface Tracked {
   stmts: string[];
@@ -26,6 +26,7 @@ interface Tracked {
 class FaultDriver extends PostgresDriver {
   readonly #tracked = new WeakMap<object, Tracked>();
   #fired = false;
+  #failures = 0;
   constructor(config: PostgresDialectConfig, private readonly plan: FaultPlan) {
     super(config);
   }
@@ -35,6 +36,7 @@ class FaultDriver extends PostgresDriver {
     const state: Tracked = { stmts: [], delayed: false };
     const plan = this.plan;
     const fired = () => this.#fired;
+    const countFailure = () => (this.#failures < (plan.kind === 'failStatement' ? plan.times ?? 1 : 1) ? ++this.#failures > 0 : false);
     const markFired = () => {
       this.#fired = true;
     };
@@ -44,7 +46,7 @@ class FaultDriver extends PostgresDriver {
           return async (q: { sql: string }) => {
             if (/^begin|^start transaction/i.test(q.sql)) state.stmts = [];
             else state.stmts.push(q.sql);
-            if (plan.kind === 'failStatement' && !fired() && plan.when.test(q.sql)) {
+            if (plan.kind === 'failStatement' && plan.when.test(q.sql) && (plan.times ? countFailure() : !fired())) {
               markFired();
               throw Object.assign(new Error('injected failure'), { code: plan.code });
             }

@@ -4,9 +4,9 @@
 
 An AI agent never touches data directly. Every action goes through a gateway that checks it against registered purposes, permissions and policy, records the decision in an append-only audit trail, and only then lets it run.
 
-> **Status: slice S2 (refund approval, atomic local effect and receipts) is accepted with the documented limits below.** S1 (allowed read, denied read, idempotent intake, audit timeline) was accepted earlier with the same kind of limits. **Slice S3 (governance changes, races and invalidation) is implemented and awaiting review (checkpoint 16).** Hosted drafting, monitoring, MCP and reset are later slices. See `.kiro/specs/purposegovgate-mvp/tasks.md`.
+> **Status: slice S2 (refund approval, atomic local effect and receipts) is accepted with the documented limits below.** S1 (allowed read, denied read, idempotent intake, audit timeline) was accepted earlier with the same kind of limits. **Slice S3 is accepted (checkpoint 16) with its linked exceptions. Slice S4 (hosted drafting, unknown outcomes, authorized release and the outbox) is implemented and awaiting review (checkpoint 21).** Monitoring, MCP and reset are later slices. See `.kiro/specs/purposegovgate-mvp/tasks.md`.
 
-All data is synthetic. Nothing here calls a hosted AI model, a cloud service or a paid resource. License: not chosen yet.
+All data is synthetic. By default and in every automated test, the "hosted model" is a deterministic fake that makes no network call. Nothing here calls a real AI provider, a cloud service or a paid resource unless a person deliberately configures one (not authorized for this build). License: not chosen yet.
 
 ## What it does
 
@@ -76,7 +76,8 @@ Open **http://localhost:4000** (use `localhost`, not `127.0.0.1`: the Origin che
 | `SEED_PASSWORD_DEMO_*` | seed | one password per demo account |
 | `PUBLIC_ORIGINS`, `SERVER_PORT`, `AGENT_PORT`, `AGENT_URL` | server, agent | non-secret addresses |
 | `DATABASE_URL` | server (optional) | overrides the application connection only |
-| `MODEL_*` | later slice | unused in S1 |
+| `PGG_MODEL_TIMEOUT_MS` | server | the one provider call's timeout (default 30000 ms) |
+| `MODEL_BASE_URL`, `MODEL_NAME`, `MODEL_API_KEY` | server only | **leave empty**: the server then uses the deterministic fake provider. A live endpoint is the optional task 20 and is not implemented or authorized. Chosen by server configuration only, never by a request |
 
 ### Demo accounts
 
@@ -117,6 +118,24 @@ Databases are kept apart: `pgg_dev` is yours, `pgg_test` is recreated by `test:d
 | `db/migrations` | SQL migrations (up and down) |
 | `config/governance.seed.json` | Synthetic governance configuration and fixtures |
 | `e2e` | Playwright tests |
+
+## Hosted drafting, unknown outcomes and release (S4)
+The agent asks for a draft reply to a ticket. The agent never calls a model: the governance **server** makes the call, as a governed Hosted Model Operation.
+
+**Try it** (after `npm run seed`, with the agent and server running): sign in as `demo-requester`, then
+1. "Draft a reply for TCK-1042". The agent reads the ticket through the governed read, then the server reserves, makes **one** call to the (fake) provider, stores the result and releases it. The preview shows **"AI-generated draft. Requires human review before sending."**. "Show again" returns the same stored text and never calls the model again.
+2. "Publish the draft". Publishing needs the Business Owner's approval of exactly this text (Approvals). After approval, "check my publication" writes one **synthetic, undelivered** row to the outbox (Outbox). Nothing is sent anywhere.
+3. Open Requests: the hosted state is shown (`in flight`, `completed, pending release`, `released`, `failed`, `outcome unknown`, `withheld`).
+
+**How a hosted call is bounded**
+- The request, its Decision, the intent record and the **Dispatch Reservation** commit in ONE transaction **before anything is sent**. Only the handler that saw that COMMIT acknowledged makes the one provider call, **outside every transaction and lock**. A retry, a status lookup, a release, the sweeper and a reconciliation after an uncertain COMMIT can never call the provider.
+- The outcome is recorded in a separate transaction (a small finite number of attempts, idempotent by the durable dispatch attempt ID). If the call times out, the process dies or the result cannot be recorded, the request is **OUTCOME_UNKNOWN** (the dispatch sweeper marks it after the model timeout plus 15 s). It is never sent again. A result that arrives after that is kept only as sanitized evidence and is **never released**.
+- Output reaches a caller only through an **Output Release Request** (`POST /gw/v1/actions/{id}/release`, or the Requester's own preview `POST /api/v1/requests/{id}/release`). Every request re-authenticates and runs a fresh authorization recheck, writes its Re-evaluation Record and audit event **before** any output is returned, and sends `Cache-Control: no-store`. Output is never in a status lookup, a matching retry, an audit event, an export or an MCP response.
+- **The first-versus-later asymmetry (behavior 2).** "First release" is the request's own status: `RESULT_RECORDED` until a release succeeds or is permanently withheld. A **confirmed authorization denial on the first release** (suspended agent, revoked Permission, retired integration, ...) makes the output **permanently withheld** (`OUTPUT_WITHHELD`). **Indeterminate** applicability withholds only that attempt and leaves the result pending release. An **infrastructure or policy-engine failure** never withholds: the attempt rolls back and a later one can release. After a successful release a later denial withholds **only that attempt** and the status stays `EXECUTED`. A response that is lost after the first release commits means the next retrieval is already a "later" one.
+- Drafts get demonstration checks only (length 20 to 2,000 characters and three literal phrases, case-insensitive). They also flag quoted or negated uses and miss differently worded claims. They are **not** a claim of content safety.
+- What the provider is sent: fixed instructions plus the typed ticket id, subject, summary and your bounded instructions, as JSON data in a separate message. Never the customer's email, the conversation, HR data, credentials, session references, the requester handle or any governance record.
+
+**Limits.** Output already returned in a response cannot be recalled, and a recorded release does not prove the client received it. The system does not control or cancel provider-side processing and cannot recall what was transmitted. Atomicity covers only this system's own database. The live-provider demonstration (task 20) is not implemented and not authorized.
 
 ## Integration registration and credentials (R2.3)
 An Administrator registers an integration in **Governance actions > Integrations** (or `POST /api/v1/governance/integrations`, session, CSRF and Origin checks as for every governance write). The record holds name, vendor, version, owner, description, agent and status. A record that omits a field is rejected and each missing field is named (R2.4). There is no delete: **retire** is final (R2.5, R2.6). Integrations are not part of the governance document, so configuration apply and export never see them.
@@ -172,4 +191,4 @@ The subshell's `umask 077` makes the shell create the output file as owner-only 
   - Blocked requests are visible to the Security Owner, Reviewers and Administrators in the Governance view. There is no push notification.
   - The sweeper handles one batch of 50 per run; DISPATCHED and RESULT_RECORDED requests are not expired by it (slice S4).
   - The lint rule against a shared-to-exclusive lock upgrade is syntactic. The runtime nesting guard, the exclusive-lock trigger and the race tests are the other layers; none of them alone proves every lock-order property.
-- Hosted models, monitoring, MCP and reset arrive in S4 to S6.
+- Monitoring, MCP and reset arrive in S5 and S6.

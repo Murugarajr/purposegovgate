@@ -84,7 +84,8 @@ test.describe('s3-governance', () => {
     const section = admin.getByRole('region', { name: 'Configuration' });
     await section.getByLabel('Reason').fill('Nothing to change');
     await section.getByRole('button', { name: 'Apply' }).click();
-    await expect(admin.getByRole('alert').filter({ hasText: /Nothing was applied|matches the current configuration|Nothing changed/ })).toBeVisible();
+    // The preview's problem list and the apply message can both be on screen (each says nothing changed), so either one satisfies this.
+    await expect(admin.getByRole('alert').filter({ hasText: /Nothing was applied|matches the current configuration|Nothing changed/ }).first()).toBeVisible();
     await admin.context().close();
   });
 

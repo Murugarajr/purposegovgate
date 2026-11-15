@@ -36,6 +36,7 @@ afterAll(async () => {
   opBdb.disarm();
   // Leave no extra ACTIVE credentialed integration behind: the demo console binds to exactly one.
   if (created.length && created.every((id) => /^[0-9a-f-]{36}$/.test(id))) await k.govern(`update integrations set status = 'RETIRED' where id in (${created.map((id) => `'${id}'`).join(',')})`);
+  await g.closeOpen();
   await g.resetBaseline();
   await operator.destroy();
   await h.close();
@@ -399,17 +400,16 @@ describe('retirement (R2.5, R2.6): immediate, closes open local requests, keeps 
     expect((await lookupVia(newI, 'id', done.requestId, ref)).statusCode).toBe(404);
   });
 
-  it('hosted-model requests are outside generic local closure: they keep their own release-time contract', async () => {
+  it('S4 amendment D3: a hosted request that has NOT reached its reservation is closed like any other open request (a DISPATCHED or stored result is covered in H-release.integration)', async () => {
     const integ = await newIntegration();
     const hostedLike = await authorizedVia(integ);
     const local = await submitVia(integ);
-    // Mark one authorized request as HOSTED (a column the request guard does not lock) as the S4 contract will have it.
+    // Mark one authorized request as HOSTED (a column the request guard does not lock): it is still pre-dispatch, so it is in the open set.
     await h.owner(`update action_requests set action_class = 'HOSTED' where id = $1`, [hostedLike.requestId]);
     expect((await retire(integ.id)).status).toBe(200);
-    expect(await reqStatus(hostedLike.requestId)).toMatchObject({ status: 'AUTHORIZED' }); // untouched by local closure
-    expect(await k.approvalOf(hostedLike.requestId)).toMatchObject({ status: 'APPROVED' });
-    expect(await reqStatus(local.requestId)).toMatchObject({ status: 'DENIED' });
-    await h.owner(`update action_requests set action_class = 'LOCAL_WRITE' where id = $1`, [hostedLike.requestId]); // restore the fixture class
+    expect(await reqStatus(hostedLike.requestId)).toMatchObject({ status: 'DENIED', primary_reason_code: 'INTEGRATION_RETIRED' });
+    expect(await k.approvalOf(hostedLike.requestId)).toMatchObject({ status: 'INVALIDATED', invalidation_reason: 'LIFECYCLE' });
+    expect(await reqStatus(local.requestId)).toMatchObject({ status: 'DENIED', primary_reason_code: 'INTEGRATION_RETIRED' });
   });
 
   it('retirement and every invalidation roll back together when its audit evidence cannot be written', async () => {

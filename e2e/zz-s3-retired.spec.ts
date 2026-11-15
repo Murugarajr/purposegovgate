@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { personAs } from './support';
 
-// Named to run LAST: it retires the demo agent, which is final, so no later spec can use it. The browser has no "retire" button; retirement
+// Named to run LAST (it sorts after every s* spec, including the S4 drafting specs): it retires the demo agent, which is final, so no later spec can use it. The browser has no "retire" button; retirement
 // is the explicit lifecycle edit in the configuration document, which this test makes through the same API the Configuration editor uses.
 test('an agent retired while suspended is not offered for resume, and is shown as final', async ({ browser }) => {
   const admin = await personAs(browser, 'demo-admin');

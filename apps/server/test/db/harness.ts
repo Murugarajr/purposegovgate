@@ -16,7 +16,8 @@ export const IDS = {
   kbDataset: '00000000-0000-4000-8000-0000000000f2',
   hrDataset: '00000000-0000-4000-8000-0000000000f3',
   refundTool: '00000000-0000-4000-8000-000000000101',
-  draftTool: '00000000-0000-4000-8000-000000000102', // registered and linked, but holds no Permission
+  draftTool: '00000000-0000-4000-8000-000000000102', // the hosted drafting Tool (S4: holds the WRITE Permission and is classified HOSTED)
+  publishTool: '00000000-0000-4000-8000-000000000103', // the Demonstration Outbox publication Tool (LOCAL_WRITE)
   agent: '00000000-0000-4000-8000-0000000000d1',
   integration: '00000000-0000-4000-8000-0000000000e1',
 } as const;
