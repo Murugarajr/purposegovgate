@@ -3,6 +3,7 @@ import { DEFAULT_MONITORING_CONFIG } from '@pgg/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createFaultDb, createStatementHold } from './faults';
 import { IDS, startHarness, type Harness } from './harness';
+import { govKit } from './gov-kit';
 import { hostedKit } from './hosted-kit';
 import { scriptedProvider, type ScriptedProvider } from './model-fakes';
 import { monitorKit } from './monitor-kit';
@@ -15,6 +16,7 @@ let h: Harness;
 let k: ReturnType<typeof refundKit>;
 let hk: ReturnType<typeof hostedKit>;
 let mk: ReturnType<typeof monitorKit>;
+let g: ReturnType<typeof govKit>;
 let model: ScriptedProvider;
 const hold = createStatementHold();
 /** Matches the shared governance lock that every execution-path transaction takes first. The edit takes the EXCLUSIVE lock, which this does not match. */
@@ -25,10 +27,12 @@ beforeAll(async () => {
   k = refundKit(h);
   hk = hostedKit(h, k);
   mk = monitorKit(h, k);
+  g = govKit(h, k);
 });
 afterAll(async () => {
   hold.release();
   await mk.resetMonitor();
+  await g.resetBaseline();
   await h.close();
 });
 beforeEach(async () => {
@@ -306,5 +310,49 @@ describe('monitor compatibility: attempt rows without a start are still counted,
     expect(facts).toHaveLength(2);
     expect(facts.map((f) => f.fact_id)).toContain(legacy);
     expect((await attemptsOf(a.requestId)).filter((x) => x.attempt_id === legacy)[0]!.start_id).toBeNull();
+  });
+});
+
+describe('counting rules pinned by the reviewer: what is and is not a fact', () => {
+  const needApproval = (rule: string) => g.apply((d) => d.policy_rules.push(g.newRule(rule, { resource: IDS.draftTool }, { effect: 'REQUIRE_APPROVAL', approver_role: 'BUSINESS_OWNER' })), { bumpPolicy: true });
+  it('a HOSTED request that fails revalidation at execute (no reservation, no provider call) produces NO usage fact: its LOCAL ROLLED_BACK row is neither a model nor a tool invocation', async () => {
+    expect((await needApproval('RULE-M05-DRAFT')).status).toBe(200);
+    try {
+      const a = await hk.approvedDraft(); // AUTHORIZED, not yet reserved
+      const calls = model.calls;
+      await k.govern(`update agents set status = 'SUSPENDED' where id = '${IDS.agent}'`);
+      let res;
+      try {
+        res = await k.execute(a.requestId, a.ref);
+      } finally {
+        await k.govern(`update agents set status = 'ACTIVE' where id = '${IDS.agent}'`);
+      }
+      expect(res.json).toMatchObject({ status: 'DENIED', primary_reason_code: 'AGENT_NOT_ACTIVE' });
+      expect(model.calls, 'no provider call').toBe(calls);
+      // The row exists (T_close writes it for every request that fails revalidation), has no start, and is exactly what must not be counted.
+      expect(await attemptsOf(a.requestId)).toEqual([{ attempt_id: expect.any(String), outcome: 'ROLLED_BACK', start_id: null }]);
+      expect(await startsOf(a.requestId)).toEqual([]);
+      await scan();
+      await scan();
+      expect(await factsOf(a.requestId)).toEqual([]);
+    } finally {
+      await g.resetBaseline();
+    }
+  });
+  it('a committed hosted reservation is exactly one fact, including when the outcome is later unknown', async () => {
+    model.script.push({ outcome: { kind: 'UNKNOWN', cause: 'TIMEOUT' } });
+    const d = await hk.draft();
+    expect(d.res.json).toMatchObject({ status: 'OUTCOME_UNKNOWN' });
+    expect((await hk.attempts(d.requestId)).map((x) => x.outcome).sort()).toEqual(['DISPATCHED', 'UNKNOWN']);
+    await scan();
+    await scan();
+    expect(await factsOf(d.requestId)).toEqual([expect.objectContaining({ kind: 'MODEL', units: '1.0000', config_version: 1 })]);
+  });
+  it('a local legacy ROLLED_BACK row of a LOCAL_WRITE request (fixture, no start) is still counted through the documented legacy fallback, once', async () => {
+    const a = await k.authorized();
+    const legacy = await mk.localAttempt(a.requestId, new Date(Date.now() - 1000));
+    await scan();
+    await scan();
+    expect((await factsOf(a.requestId)).map((x) => x.fact_id)).toEqual([legacy]);
   });
 });

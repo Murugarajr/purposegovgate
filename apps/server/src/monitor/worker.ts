@@ -190,7 +190,7 @@ interface AttemptRow {
 /**
  * Phase B: the invocation-start facts (D3). One fact per durable start (`usage_starts`): a local attempt recorded by T_start, a hosted attempt recorded in its reservation transaction.
  * The start carries its own price, read in the transaction that recorded it. Attempt rows are facts only as a LEGACY fallback, when no start exists for the attempt: a hosted
- * DISPATCHED row is one model invocation, a LOCAL COMMITTED or ROLLED_BACK row one tool invocation, priced by the timestamp lookup. Terminal rows of an attempt that has a start,
+ * DISPATCHED row is one model invocation, a LOCAL COMMITTED or ROLLED_BACK row of a LOCAL_WRITE request one tool invocation, priced by the timestamp lookup. A LOCAL ROLLED_BACK row of a HOSTED request (it failed revalidation at execute; no reservation, no provider call) is not a fact. Terminal rows of an attempt that has a start,
  * terminal hosted outcome rows, replays and status reads are never facts.
  */
 async function ingestAttempts(trx: Trx, ctx: Ctx, configs: ActiveConfig[]): Promise<number> {
@@ -207,13 +207,15 @@ async function ingestAttempts(trx: Trx, ctx: Ctx, configs: ActiveConfig[]): Prom
       on conflict do nothing returning fact_id`.execute(trx)
   ).rows.length;
   // (2) LEGACY attempt rows: an attempt row is a fact ONLY when no durable start exists for that attempt (rows written before 0009, and fixtures). A terminal row of an attempt that has
-  // a start is never a second fact, and neither is a hosted DISPATCHED row that has one. These are priced by the timestamp lookup below, which is why it is the fallback and not the rule.
+  // a start is never a second fact, and neither is a hosted DISPATCHED row that has one. These are priced by the timestamp lookup below, which is why it is the legacy fallback and not
+  // the current rule. A LOCAL ROLLED_BACK row is a tool invocation only when its request is a LOCAL_WRITE: T_close also writes one when a HOSTED request fails revalidation at
+  // execute, and that request never reached a reservation or a provider call, so it is neither a model nor a tool invocation.
   const rows = (
     await sql<AttemptRow>`
       select e.attempt_id, e.request_id, e.kind, e.created_at, r.agent_id
       from execution_attempts e join action_requests r on r.id = e.request_id
       where e.created_at > ${ctx.since} and e.created_at <= ${ctx.now}
-        and ((e.kind = 'LOCAL' and e.outcome in ('COMMITTED', 'ROLLED_BACK')) or (e.kind = 'HOSTED' and e.outcome = 'DISPATCHED'))
+        and ((e.kind = 'LOCAL' and e.outcome in ('COMMITTED', 'ROLLED_BACK') and r.action_class = 'LOCAL_WRITE') or (e.kind = 'HOSTED' and e.outcome = 'DISPATCHED'))
         and not exists (select 1 from usage_starts s where s.start_id = e.attempt_id)
         and not exists (select 1 from monitor_processed p where p.source_type = 'EXECUTION_ATTEMPT' and p.source_id = e.attempt_id)
       order by e.created_at, e.attempt_id limit ${SCAN_BATCH}`.execute(trx)
