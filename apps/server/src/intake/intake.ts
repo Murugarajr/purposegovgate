@@ -27,7 +27,7 @@ import type { AppConfig } from '../config/env';
 import { classifyDbError, DeterministicOperationError, InvalidOperationParamsError, NotImplementedInSliceError, UnsupportedOperationError } from '../db/errors';
 import type { Db } from '../db/pool';
 import { confirmCommit, intakeAttemptCommitted } from '../db/reconcile';
-import { withExecutionTx, type Trx } from '../db/tx';
+import { isCommitPhaseError, withExecutionTx, type Trx } from '../db/tx';
 import { createApprovalTask, type OwnerRole } from '../approvals/approvals';
 import { serverNow, type Clock } from '../time';
 import { draftMessagesOf, insertReservation, runHostedCall, type DispatchTicket } from '../execute/hosted';
@@ -115,8 +115,12 @@ const rejectWith = (
 export async function runIntake(deps: IntakeDeps, input: IntakeInput): Promise<IntakeResult> {
   const ids = { requestId: uuidv7(), attemptId: uuidv7(), dispatchAttemptId: uuidv7() };
   const stage: Stage = { current: 'lock' };
+  // A connection failure while the transaction body was still running (COMMIT not yet sent) cannot have committed anything. Only a failure in the COMMIT phase is uncertain and is reconciled (R31.8).
+  // At the mapping step that body-phase failure means the mapping storage could not be used: a Response-Only rejection (A-03, R34.13).
   const settle = (err: unknown, st: Stage): Promise<IntakeResult> | IntakeResult =>
-    classifyDbError(err).kind === 'CONNECTION_LOST' ? reconcileIntake(deps, ids.attemptId) : mapIntakeError(input, err, st);
+    classifyDbError(err).kind === 'CONNECTION_LOST' && !(st.current === 'mapping' && !isCommitPhaseError(err))
+      ? reconcileIntake(deps, ids.attemptId)
+      : mapIntakeError(input, err, st);
   let committed: IntakeResult;
   try {
     committed = await withExecutionTx(deps.db, 'intake', (trx) => intakeTx(deps, trx, input, ids, stage, undefined));
@@ -187,6 +191,7 @@ function mapIntakeError(input: IntakeInput, err: unknown, stage: Stage): Respons
     };
   }
   const f = classifyDbError(err);
+  if (stage.current === 'mapping' && !isCommitPhaseError(err) && f.kind !== 'LOCK_TIMEOUT') return mappingStorageUnavailable(input);
   switch (f.kind) {
     case 'LOCK_TIMEOUT':
       if (stage.current === 'mapping') {
@@ -211,6 +216,17 @@ function mapIntakeError(input: IntakeInput, err: unknown, stage: Stage): Respons
       throw err;
   }
 }
+
+/**
+ * A-03 (R34.13, design 5.4): the Idempotency Mapping for the scoped key could not be read or written, so the System cannot know whether this submission is new. It answers without
+ * creating a request, evaluating, or acting, and says nothing about the database. The audit event is best-effort (R15.13) and names no request, because none exists.
+ */
+const mappingStorageUnavailable = (input: IntakeInput): ResponseOnly => ({
+  ...transient('mapping_storage_unavailable'),
+  audit: {
+    actorId: input.integration.id, actorType: 'AGENT', action: 'REQUEST_REJECTED', resourceType: 'ACTION_REQUEST', resourceId: '(not created)', reasonCode: null,
+    correlationId: input.body.correlation_id, payload: { reason: 'idempotency mapping storage unavailable; the submission was not recorded' } },
+});
 
 const transient = (code: string): ResponseOnly => ({
   kind: 'response-only',
@@ -298,13 +314,14 @@ async function intakeTx(
       on conflict do nothing
       returning request_id
     `.execute(trx);
-    stage.current = 'body';
+    if (ins.rows.length > 0) stage.current = 'body'; // the mapping is ours; the conflict path below keeps the mapping stage until its lookup is done
     if (ins.rows.length === 0) {
       const existing = await sql<{ request_id: string; request_digest: Buffer }>`
         select request_id, request_digest from idempotency_mappings
         where environment_generation = ${generation} and integration_id = ${integration.id}
           and requester_account_id = ${ref.accountId} and idempotency_key = ${b.idempotency_key}
       `.execute(trx);
+      stage.current = 'body';
       const m = existing.rows[0];
       if (!m) throw new Error('idempotency conflict without a visible mapping');
       if (!digestsEqual(m.request_digest, digest)) {
