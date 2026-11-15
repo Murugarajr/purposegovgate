@@ -11,6 +11,8 @@ import { requesterHandle } from '../security/handle';
 import { expiryOf } from '../governance/read';
 import { serverNow } from '../time';
 import { registerGovernanceRoutes } from './governance';
+import { registerViewRoutes } from './views';
+import { loadVisibility, requestVisible } from '../views/visibility';
 import type { Clock } from '../time';
 import {
   SESSION_ABSOLUTE_HOURS,
@@ -33,16 +35,6 @@ declare module 'fastify' {
   }
 }
 
-/** Roles that may open any request's audit trail. The Requester may always open their own. (R11.13, R15.9) */
-const PRIVILEGED_ROLES = new Set([
-  'Administrator',
-  'Auditor',
-  'Reviewer',
-  'Business Owner',
-  'Data Owner',
-  'Security Owner',
-  'Legal Owner',
-]);
 const VIEW_FINDINGS_ROLES = new Set(['Administrator', 'Auditor', 'Reviewer']);
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -247,6 +239,8 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
 
   // --- governance mutations and reads (S3). Same session, CSRF, Origin and JSON rules as everything above. ----------------------
   registerGovernanceRoutes(app, { db, config, clock: deps.clock, requireSession });
+  // --- S5 views: dashboard, agent detail and scope, audit search, recorded policy denials, monitoring, alert status, limitations. Read through the narrower view role. ---
+  registerViewRoutes(app, { db, config, clock: deps.clock, requireSession });
 
   // --- per-request evidence export (R19) -----------------------------------------------------------------------------------
   app.post<{ Params: { id: string } }>('/requests/:id/export', async (req, reply) => {
@@ -285,11 +279,11 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
   app.get('/outbox', async (req, reply) => {
     const s = await requireSession(req, reply, { csrf: false });
     if (!s) return;
-    const all = s.account.roles.some((r) => PRIVILEGED_ROLES.has(r));
+    const vis = await loadVisibility(db, s.account); // the one definition of what this person may see (D6): all roles, assigned use cases, or only their own requests
     const rows = await sql<{ message_id: string; request_id: string; body: string; created_at: Date; synthetic: boolean; delivered: boolean }>`
       select m.message_id, m.request_id, m.body, m.created_at, m.synthetic, m.delivered
-      from customer_messages_demo m join action_requests r on r.id = m.request_id
-      where ${all} or r.requester_account_id = ${s.account.id}
+      from customer_messages_demo m join action_requests r on r.id = m.request_id join agents ag on ag.id = r.agent_id
+      where ${requestVisible(vis)}
       order by m.created_at desc, m.message_id limit 50`.execute(db);
     return reply.code(200).send({
       label: 'Synthetic demonstration messages. Nothing here was sent or delivered to anyone.',
@@ -300,7 +294,7 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
   app.get('/requests', async (req, reply) => {
     const s = await requireSession(req, reply, { csrf: false });
     if (!s) return;
-    const all = s.account.roles.some((r) => PRIVILEGED_ROLES.has(r));
+    const vis = await loadVisibility(db, s.account);
     const r = await sql<{
       id: string;
       status: string;
@@ -328,7 +322,8 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
         left join accounts a on a.id = r.requester_account_id
         left join datasets ds on ds.id = r.resource_id
         left join tools t on t.id = r.resource_id
-      where ${all} or r.requester_account_id = ${s.account.id}
+        join agents ag on ag.id = r.agent_id
+      where ${requestVisible(vis)}
       order by r.created_at desc limit 50
     `.execute(db);
     const now = await serverNow(db, deps.clock);
@@ -382,12 +377,12 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
         left join accounts a on a.id = r.requester_account_id
         left join datasets ds on ds.id = r.resource_id
         left join tools t on t.id = r.resource_id
-      where r.id = ${req.params.id}
+        join agents ag on ag.id = r.agent_id
+      where r.id = ${req.params.id} and ${requestVisible(await loadVisibility(db, s.account))}
     `.execute(db);
     const row = reqRow.rows[0];
-    const privileged = s.account.roles.some((r) => PRIVILEGED_ROLES.has(r));
-    // Same response whether the request is missing or not visible to this user.
-    if (!row || (!privileged && row.requester_account_id !== s.account.id)) return reply.code(404).send({ error: 'not_found' });
+    // Same response whether the request is missing or not visible to this user (D6: all roles, assigned use cases, or only their own requests).
+    if (!row) return reply.code(404).send({ error: 'not_found' });
     const showFindings = s.account.roles.some((r) => VIEW_FINDINGS_ROLES.has(r));
     const ev = await sql<{
       seq: string;

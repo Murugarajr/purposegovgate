@@ -10,7 +10,14 @@ import { createLogger } from './logger';
 import { createModelAdapter } from './model';
 import { gatewayRoutes } from './routes/gateway';
 import { humanRoutes } from './routes/human';
+import { readRoutes } from './routes/read';
 
+declare module 'fastify' {
+  interface FastifyInstance {
+    /** The routes Fastify registered, as `{ method, url }`. For tests of the route table. */
+    registeredRoutes: () => { method: string; url: string }[];
+  }
+}
 export interface AppDeps extends Pick<IntakeDeps, 'evaluate' | 'readFixture' | 'recheckMs' | 'clock' | 'model'> {
   config: AppConfig;
   db: Db;
@@ -28,6 +35,13 @@ export async function buildServer(deps: AppDeps): Promise<FastifyInstance> {
     trustProxy: false,
   }) as unknown as FastifyInstance;
 
+  // The registered route table, for the O-03 test that no reset, maintenance or audit-mutation route exists and that every read route is GET (R29.5, R22.2). It is a record of
+  // what Fastify registered; nothing reads it at run time.
+  const routeTable: { method: string; url: string }[] = [];
+  app.addHook('onRoute', (r) => {
+    for (const method of Array.isArray(r.method) ? r.method : [r.method]) routeTable.push({ method, url: r.url });
+  });
+  app.decorate('registeredRoutes', () => routeTable.map((x) => ({ ...x })));
   await app.register(cookie);
 
   app.addHook('onSend', async (req, reply, payload) => {
@@ -64,6 +78,8 @@ export async function buildServer(deps: AppDeps): Promise<FastifyInstance> {
   const execute = { db, config, evaluate: deps.evaluate, recheckMs: deps.recheckMs, clock: deps.clock, model };
   await app.register(gatewayRoutes, { prefix: '/gw/v1', db, config, intake, execute });
   await app.register(humanRoutes, { prefix: '/api/v1', db, config, fetchImpl: deps.fetchImpl ?? fetch, clock: deps.clock, evaluate: deps.evaluate });
+  // The read-only API for the MCP server (GET only, token authenticated, task 23). Its own plugin: it never shares the session hook or the cookie rules of the human routes.
+  await app.register(readRoutes, { prefix: '/api/v1/read', db, config, clock: deps.clock });
 
   // The built single-page app, when present. It contains no secrets (R17.1).
   const webRoot = config.webRoot ? path.resolve(config.webRoot) : null;

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { CredentialError, issueIntegrationCredential, revokeIntegrationCredential } from './integration-credentials';
+import { McpTokenError, issueMcpToken, listMcpTokens, parseScopes, revokeMcpToken } from './mcp-tokens';
 import { parseSeed, passwordVarName, seedEnvironment, SeedError } from './seed';
 import { dbUrl } from './config/db-urls';
 import { createDb } from './db/pool';
@@ -7,8 +8,12 @@ import { createDb } from './db/pool';
 //   seed                    --config <file>
 //   issue-integration-key   --integration <id>        prints the new key ONCE, alone, on stdout
 //   revoke-integration-key  --integration <id> --reason <text>
+//   mcp-token issue         --account <id> --scopes <list> [--ttl <days>]   prints the new read-only MCP token ONCE, alone, on stdout
+//   mcp-token revoke        <token-id> --reason <text>
+//   mcp-token list                                                           ID, display prefix, account, scopes, expiry. Never the token or its hash.
 // A key is never accepted as an argument and is never written anywhere but stdout, once, after the credential committed.
-const USAGE = 'usage: operator.ts seed --config <file> | issue-integration-key --integration <id> | revoke-integration-key --integration <id> --reason <text>';
+const USAGE =
+  'usage: operator.ts seed --config <file> | issue-integration-key --integration <id> | revoke-integration-key --integration <id> --reason <text> | mcp-token issue --account <id> --scopes <list> [--ttl <days>] | mcp-token revoke <token-id> --reason <text> | mcp-token list';
 const flag = (args: string[], name: string): string | undefined => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
@@ -60,9 +65,71 @@ async function credentialCommand(cmd: 'issue-integration-key' | 'revoke-integrat
     await opened.db.destroy();
   }
 }
+/**
+ * `mcp-token issue|revoke|list` (task 23). The plaintext token is written to stdout once, alone, after the database committed, and nowhere else: a lost token is revoked and
+ * issued again. Everything else goes to stderr, so `> file` captures only the token. Write it to an owner-only file (see the README), never paste it into a shared place.
+ */
+async function mcpTokenCommand(rest: string[]): Promise<number> {
+  const [sub, ...args] = rest;
+  const operatorId = process.env.PGG_OPERATOR_ID;
+  if (!operatorId) {
+    console.error('PGG_OPERATOR_ID is required: every operator action is attributed to a named operator');
+    return 2;
+  }
+  const opened = operatorDbOrExit();
+  if ('exit' in opened) return opened.exit;
+  try {
+    if (sub === 'issue') {
+      const account = flag(args, '--account');
+      const scopesText = flag(args, '--scopes');
+      if (!account || !scopesText) {
+        console.error('mcp-token issue requires --account <id> and --scopes <comma-separated list>');
+        return 2;
+      }
+      const ttlText = flag(args, '--ttl');
+      const ttl = ttlText === undefined ? undefined : Number(ttlText);
+      const issued = await issueMcpToken(opened.db, { accountId: account, scopes: parseScopes(scopesText), ttlDays: ttl, operatorId });
+      console.error(`issued MCP token ${issued.id} (prefix ${issued.displayPrefix}) for account ${account}, scopes ${issued.scopes.join(',')}, expires ${issued.expiresAt.toISOString()}.`);
+      console.error('The token is on stdout below, once. It cannot be shown again; if it is lost, revoke it and issue another. Keep it in an owner-only file.');
+      process.stdout.write(`${issued.token}\n`);
+      return 0;
+    }
+    if (sub === 'revoke') {
+      const id = args.find((a) => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--reason');
+      const reason = flag(args, '--reason');
+      if (!id || !reason) {
+        console.error('mcp-token revoke requires <token-id> and --reason <text>');
+        return 2;
+      }
+      await revokeMcpToken(opened.db, { tokenId: id, operatorId, reason });
+      console.error(`revoked MCP token ${id}. It no longer authenticates.`);
+      return 0;
+    }
+    if (sub === 'list') {
+      const rows = await listMcpTokens(opened.db);
+      for (const t of rows) {
+        const state = t.revokedAt ? 'REVOKED' : t.expiresAt.getTime() <= Date.now() ? 'EXPIRED' : 'ACTIVE';
+        console.log([t.id, t.displayPrefix, t.accountId, t.scopes.join(','), `expires ${t.expiresAt.toISOString()}`, state].join('  '));
+      }
+      if (rows.length === 0) console.log('no MCP tokens');
+      return 0;
+    }
+    console.error(USAGE);
+    return 2;
+  } catch (err) {
+    if (err instanceof McpTokenError) {
+      console.error(`mcp-token ${sub} refused (${err.code}): ${err.message}`);
+      return 1;
+    }
+    throw err;
+  } finally {
+    await opened.db.destroy();
+  }
+}
 async function main(): Promise<number> {
   const [cmd, ...rest] = process.argv.slice(2);
   if (cmd === 'issue-integration-key' || cmd === 'revoke-integration-key') return credentialCommand(cmd, rest);
+  if (cmd === 'mcp-token') return mcpTokenCommand(rest);
   if (cmd !== 'seed') {
     console.error(USAGE);
     return 2;

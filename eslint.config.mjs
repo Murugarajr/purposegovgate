@@ -94,11 +94,29 @@ export default tseslint.config(
       ],
     },
   },
+  // Rule 3b (S5): the monitor, the read views, the read API and the token module never import the model adapter or anything in execute/ (the hosted call, the release path, the reservation). They
+  // read recorded facts only. This is the first of two layers: the second is the database, because the same code runs as the narrower `pgg_view` role, which has no privilege on the stored model
+  // output at all (an import rule cannot stop raw SQL; the role can). V-03 tests both.
+  {
+    files: ['**/apps/server/src/monitor/**/*.ts', '**/apps/server/src/views/**/*.ts', '**/apps/server/src/routes/read.ts', '**/apps/server/src/routes/views.ts', '**/apps/server/src/mcp-tokens.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { group: ['**/model', '**/model/*', '**/model/**'], message: 'Monitoring and the read side must not import the model adapter.' },
+            { group: ['**/execute', '**/execute/*', '**/execute/**'], message: 'Monitoring and the read side must not import the hosted-call, reservation or release code: they never touch model output.' },
+            TEST_ONLY,
+          ],
+        },
+      ],
+    },
+  },
   // Rule 4: no production source imports test-only code. (Blocks 2 and 3 above carry the same pattern for their own files, because a
   // later block replaces an earlier one for the same rule.)
   {
     files: ['**/apps/*/src/**/*.{ts,tsx}', '**/packages/*/src/**/*.ts'],
-    ignores: ['**/apps/agent/src/**', '**/apps/mcp/src/**', '**/apps/server/src/release/**', '**/apps/server/src/execute/release.ts', '**/apps/server/src/execute/dispatch-sweeper.ts', '**/apps/server/src/db/reconcile.ts', '**/apps/server/src/governance/**'],
+    ignores: ['**/apps/agent/src/**', '**/apps/mcp/src/**', '**/apps/server/src/release/**', '**/apps/server/src/execute/release.ts', '**/apps/server/src/execute/dispatch-sweeper.ts', '**/apps/server/src/db/reconcile.ts', '**/apps/server/src/governance/**', '**/apps/server/src/monitor/**', '**/apps/server/src/views/**', '**/apps/server/src/routes/read.ts', '**/apps/server/src/routes/views.ts', '**/apps/server/src/mcp-tokens.ts'],
     rules: { 'no-restricted-imports': ['error', { patterns: [TEST_ONLY] }] },
   },
 );

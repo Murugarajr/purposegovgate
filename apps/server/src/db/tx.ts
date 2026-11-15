@@ -9,7 +9,7 @@ export const GOV_LOCK_KEY = 5201;
 
 export type Trx = Transaction<Database>;
 export type LockMode = 'shared' | 'exclusive';
-export type ExecutionKind = 'intake' | 'commit' | 'close' | 'reserve' | 'result' | 'release' | 'decide' | 'sweep' | 'export' | 'suspension_request';
+export type ExecutionKind = 'intake' | 'commit' | 'close' | 'reserve' | 'result' | 'release' | 'decide' | 'sweep' | 'export' | 'suspension_request' | 'monitor' | 'alert_status';
 export type TimeoutProfile = 'execution' | 'governance' | 'maintenance';
 
 /** Bounded waits per design 3.2.5. */

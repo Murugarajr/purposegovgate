@@ -1,5 +1,6 @@
 import { PROMPT_TEMPLATE_VERSION, buildDraftMessages, checkDraft, uuidv7, validateDraftParams, type DraftCheck, type MaterialParams, type ModelMessage, type evaluate as defaultEvaluate } from '@pgg/core';
 import { sql } from 'kysely';
+import { latestMonitoringConfig, latestPhraseList } from '../monitor/settings';
 import { AuditWriteError, insertAudit } from '../audit/audit';
 import type { AppConfig } from '../config/env';
 import { classifyDbError } from '../db/errors';
@@ -100,7 +101,15 @@ async function resultTx(deps: HostedDeps, trx: Trx, t: DispatchTicket, outcome: 
   }
   if (request.status !== 'DISPATCHED') throw new Error('request is not DISPATCHED and has no recorded outcome'); // cannot happen: fail closed, retried, then left for the sweeper
   const kind = outcomeRowOf(outcome);
-  const check = outcome.kind === 'COMPLETED' ? checkDraft(outcome.text) : undefined;
+  // D8: the ACTIVE phrase list and length bounds are read here, inside the result transaction (shared L1), so a configuration edit, which takes exclusive L1, lands entirely before or
+  // entirely after this result. The exact list version and configuration version are stored with the check and never rewritten. Reading them is not a provider call and not output access.
+  const active = outcome.kind === 'COMPLETED' ? { cfg: await latestMonitoringConfig(trx), list: await latestPhraseList(trx) } : undefined;
+  const check = outcome.kind === 'COMPLETED' && active
+    ? checkDraft(outcome.text, {
+        phrases: active.list.phrases, phraseListVersion: active.list.versionId,
+        minLength: active.cfg.config.checks['MON-OUTPUT-CHECK'].min_length, maxLength: active.cfg.config.checks['MON-OUTPUT-CHECK'].max_length,
+      })
+    : undefined;
   const status = outcome.kind === 'COMPLETED' ? 'RESULT_RECORDED' : outcome.kind === 'FAILED' ? 'FAILED' : 'OUTCOME_UNKNOWN';
   const u = await trx.updateTable('action_requests').set({ status, previous_status: 'DISPATCHED', primary_reason_code: null }).where('id', '=', t.requestId).where('status', '=', 'DISPATCHED').executeTakeFirst();
   if (Number(u.numUpdatedRows) !== 1) throw new Error('request changed while locked');
@@ -109,7 +118,7 @@ async function resultTx(deps: HostedDeps, trx: Trx, t: DispatchTicket, outcome: 
     await trx.insertInto('model_outputs').values({ request_id: t.requestId, dispatch_attempt_id: t.dispatchAttemptId, output: outcome.text, output_sha256: sha256Hex(outcome.text), stored_at: now }).execute();
     await trx.insertInto('draft_checks').values({
       request_id: t.requestId, dispatch_attempt_id: t.dispatchAttemptId, output_length: check.length, length_ok: check.lengthOk, phrase_matches: JSON.stringify(check.phraseMatches),
-      phrase_list_version: check.phraseListVersion, template_version: PROMPT_TEMPLATE_VERSION, failing: check.failing, created_at: now,
+      phrase_list_version: check.phraseListVersion, template_version: PROMPT_TEMPLATE_VERSION, failing: check.failing, created_at: now, check_config_version: active!.cfg.version,
     }).execute();
   }
   await trx.updateTable('dispatch_leases').set({ released_at: now }).where('request_id', '=', t.requestId).execute();

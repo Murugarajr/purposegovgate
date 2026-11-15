@@ -6,6 +6,7 @@ import { assertReadCommitted } from './db/tx';
 import { buildServer } from './app';
 import { sweepDispatchOnce } from './execute/dispatch-sweeper';
 import { startPeriodic, startSweeper } from './governance/sweeper';
+import { startMonitor } from './monitor/worker';
 
 let config: ReturnType<typeof loadConfig>;
 try {
@@ -29,12 +30,16 @@ const dispatchSweeper = startPeriodic(() => sweepDispatchOnce({ db, modelTimeout
   intervalMs: 10_000,
   onError: (err) => app.log.error({ err: (err as Error).name }, 'dispatch sweep failed; it will run again'),
 });
+// The monitor (task 22.1): every 5 s it ingests recorded facts and evaluates the eight Monitoring Checks. It only reads recorded facts and writes Alerts (design 7.4); it
+// changes no governance state. Started here, in the production bootstrap, with no callback needed for it to do its work.
+const monitor = startMonitor({ db }, { intervalMs: 5000, onError: (err) => app.log.error({ err: (err as Error).name }, 'monitor scan failed; it will run again') });
 app.log.info(`PurposeGovGate server listening on http://${host}:${config.port} (${config.nodeEnv})`);
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, async () => {
     await sweeper.stop(); // lets a sweep that is running finish whole, and starts no further one
     await dispatchSweeper.stop();
+    await monitor.stop();
     await app.close();
     await db.destroy();
     process.exit(0);

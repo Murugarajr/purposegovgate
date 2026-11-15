@@ -66,12 +66,25 @@ export interface DraftCheck {
   /** A draft counts once however many rules it fails (R18.8). */
   failing: boolean;
 }
-/** MON-OUTPUT-CHECK inputs (R18.8, R18.24, R18.25). A limited demonstration check, not a claim of content safety. */
-export function checkDraft(text: string): DraftCheck {
+/** The active version of the check (S5): the phrase list that applies and the length bounds. Absent means the demonstration defaults of S4. */
+export interface DraftCheckOptions {
+  phrases?: readonly string[];
+  phraseListVersion?: string;
+  minLength?: number;
+  maxLength?: number;
+}
+/**
+ * MON-OUTPUT-CHECK inputs (R18.8, R18.24, R18.25). Matching is a case-insensitive literal substring over the active list only: no stemming, no model,
+ * no semantic step. A limited demonstration check, not a claim of content safety. A draft counts once however many rules or phrases it fails.
+ */
+export function checkDraft(text: string, opts: DraftCheckOptions = {}): DraftCheck {
+  const phrases = opts.phrases ?? DEMO_PHRASES;
+  const min = opts.minLength ?? DRAFT_LENGTH_MIN;
+  const max = opts.maxLength ?? DRAFT_LENGTH_MAX;
   const lower = text.toLowerCase();
-  const phraseMatches = DEMO_PHRASES.filter((p) => lower.includes(p));
-  const lengthOk = text.length >= DRAFT_LENGTH_MIN && text.length <= DRAFT_LENGTH_MAX;
-  return { length: text.length, lengthOk, phraseMatches, phraseListVersion: PHRASE_LIST_VERSION, failing: !lengthOk || phraseMatches.length > 0 };
+  const phraseMatches = phrases.filter((p) => p.length > 0 && lower.includes(p.toLowerCase()));
+  const lengthOk = text.length >= min && text.length <= max;
+  return { length: text.length, lengthOk, phraseMatches, phraseListVersion: opts.phraseListVersion ?? PHRASE_LIST_VERSION, failing: !lengthOk || phraseMatches.length > 0 };
 }
 /** The only destination a publication may name (R28.4): the local Demonstration Outbox. It is a Material Parameter, so approval is bound to it. */
 export const OUTBOX_DESTINATION = 'DEMO_OUTBOX';
