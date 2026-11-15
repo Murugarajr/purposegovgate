@@ -1,3 +1,4 @@
+import { admission } from '@pgg/core';
 import { ApprovalDecisionBodySchema, DemoChatBodySchema, LoginBodySchema, fieldErrors, redactSecrets, type evaluate as defaultEvaluate } from '@pgg/core';
 import { runRelease } from '../execute/release';
 import { hostedStateOf } from '../intake/status';
@@ -106,11 +107,13 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
   };
 
   const sessionBody = async (s: SessionInfo) => {
-    const sys = await db.selectFrom('system_state').select('environment_generation').executeTakeFirst();
+    const sys = await db.selectFrom('system_state').select(['environment_generation', 'mode']).executeTakeFirst();
     return {
       account: { id: s.account.id, username: s.account.username, displayName: s.account.displayName, roles: s.account.roles },
       csrfToken: s.csrfSecret,
       environmentGeneration: sys?.environment_generation ?? null,
+      /** True while the environment is in Reset Maintenance Mode: views are read-only and every change is refused (R29.10). A flag in an existing body, not a route (O-03). */
+      maintenance: sys?.mode === 'MAINTENANCE',
     };
   };
 
@@ -168,7 +171,7 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
 
     const sys = await db.selectFrom('system_state').select(['environment_generation', 'mode']).executeTakeFirst();
     if (!sys) return reply.code(503).send({ error: 'not_seeded' });
-    if (sys.mode === 'MAINTENANCE') return reply.code(503).send({ error: 'ENVIRONMENT_RESET_IN_PROGRESS' });
+    if (!admission(sys.mode, 'REQUESTER_SESSION_ISSUE').admitted) return reply.code(503).send({ error: 'ENVIRONMENT_RESET_IN_PROGRESS' });
     // The demo agent holds exactly one credential. Only an ACTIVE integration that actually has one can be the demo's, so a registered but
     // not-yet-credentialed integration is never picked. If more than one qualifies the server cannot know which one the agent uses, so it refuses.
     const candidates = await db.selectFrom('integrations').select('id').where('status', '=', 'ACTIVE').where('key_hash', 'is not', null).orderBy('id').limit(2).execute();

@@ -1,3 +1,4 @@
+import { admittedNow } from './admission';
 import { insertAudit } from './audit/audit';
 import type { Db } from './db/pool';
 import { withGovernanceTx } from './db/tx';
@@ -10,7 +11,7 @@ import { randomToken, sha256Hex } from './security/hash';
 // that fails or whose output is lost is never repeated automatically: a second issue is refused while a credential exists. Recovery is explicit:
 // revoke, then issue again (same integration identity), or retire the integration and register a new one (a new identity).
 export class CredentialError extends Error {
-  constructor(readonly code: 'NOT_FOUND' | 'NOT_ACTIVE' | 'ALREADY_ISSUED' | 'NOT_ISSUED' | 'OPERATOR_REQUIRED' | 'REASON_REQUIRED', message: string) {
+  constructor(readonly code: 'NOT_FOUND' | 'NOT_ACTIVE' | 'ALREADY_ISSUED' | 'NOT_ISSUED' | 'OPERATOR_REQUIRED' | 'REASON_REQUIRED' | 'ENVIRONMENT_RESET_IN_PROGRESS', message: string) {
     super(message);
     this.name = 'CredentialError';
   }
@@ -29,6 +30,8 @@ export async function issueIntegrationCredential(operatorDb: Db, input: { integr
   const key = randomToken(INTEGRATION_KEY_PREFIX, 32); // 256 bits
   const hash = sha256Hex(key);
   await withGovernanceTx(operatorDb, async (trx) => {
+    // Issuing a credential is refused in MAINTENANCE (S6 amendment 6). Revoking one is protective and is not.
+    if (!(await admittedNow(trx, 'OPERATOR_CREDENTIAL_CHANGE'))) throw new CredentialError('ENVIRONMENT_RESET_IN_PROGRESS', 'the environment is in maintenance mode; credential issuance is refused until it ends');
     const row = await trx.selectFrom('integrations').select(['id', 'status', 'key_hash']).where('id', '=', input.integrationId).forUpdate().executeTakeFirst();
     if (!row) throw new CredentialError('NOT_FOUND', 'no such integration');
     if (row.status !== 'ACTIVE') throw new CredentialError('NOT_ACTIVE', 'a RETIRED integration cannot receive a credential');

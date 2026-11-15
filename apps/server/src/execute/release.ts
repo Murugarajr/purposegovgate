@@ -1,3 +1,4 @@
+import { admission } from '@pgg/core';
 import {
   classifyRelease,
   evaluate as defaultEvaluate,
@@ -60,7 +61,7 @@ async function releaseTx(deps: ReleaseDeps, trx: Trx, input: { caller: ReleaseCa
   const sys = await trx.selectFrom('system_state').select(['environment_generation', 'mode']).executeTakeFirst();
   if (!sys) throw new Error('the environment is not seeded');
   const generation = sys.environment_generation;
-  if (sys.mode === 'MAINTENANCE') {
+  if (!admission(sys.mode, 'OUTPUT_RELEASE').admitted) {
     return reject(caller, requestId, 503, 'ENVIRONMENT_RESET_IN_PROGRESS', { explanation: explain('ENVIRONMENT_RESET_IN_PROGRESS') });
   }
   const now = await serverNow(trx, deps.clock);

@@ -1,3 +1,4 @@
+import { admission } from '@pgg/core';
 import { sql } from 'kysely';
 import type { Db } from '../db/pool';
 import { classifyDbError } from '../db/errors';
@@ -33,7 +34,7 @@ export async function sweepOnce(deps: SweepDeps, limit = SWEEP_BATCH): Promise<S
   try {
     return await withExecutionTx(deps.db, 'sweep', async (trx) => {
       const sys = await trx.selectFrom('system_state').select('mode').executeTakeFirst();
-      if (!sys || sys.mode === 'MAINTENANCE') return { expired: 0, claimed: 0, skippedBusy: false };
+      if (!sys || !admission(sys.mode, 'EXPIRY_SWEEP').admitted) return { expired: 0, claimed: 0, skippedBusy: false }; // kept stopped in MAINTENANCE: expiry changes governed state
       const now = await serverNow(trx, deps.clock);
       const due = (
         await sql<RequestRow>`

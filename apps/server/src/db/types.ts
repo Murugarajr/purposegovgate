@@ -269,6 +269,7 @@ export interface Database {
   };
   alert_evidence: { alert_id: string; source_type: string; source_id: string; request_id: string | null; config_version: number; observed_value: string | number; recorded_at: GenTs };
   monitor_processed: { source_type: string; source_id: string; processed_at: GenTs };
+  process_heartbeats: { process: 'server'; instance_id: string; started_at: GenTs; heartbeat_at: GenTs };
   usage_starts: { start_id: string; request_id: string; agent_id: string; kind: 'MODEL' | 'TOOL'; units: string | number; config_version: number; started_at: Ts; recorded_at: GenTs };
   usage_facts: { fact_id: string; request_id: string; agent_id: string; kind: 'MODEL' | 'TOOL'; units: string | number; config_version: number; occurred_at: Ts; recorded_at: GenTs };
   monitor_state: { singleton: Generated<boolean>; last_scan_at: Ts; gap_from: Ts | null; gap_to: Ts | null };

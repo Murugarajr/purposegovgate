@@ -1,3 +1,4 @@
+import { admission } from '@pgg/core';
 import {
   CHECK_IDS,
   OWNER_ROLE_BY_CHECK,
@@ -360,7 +361,7 @@ export async function scanOnce(deps: MonitorDeps): Promise<ScanResult> {
   try {
     const pre = await withViewWrite(deps.db, 'monitor', async (trx) => {
       const sys = await trx.selectFrom('system_state').select('mode').executeTakeFirst();
-      if (!sys || sys.mode === 'MAINTENANCE') return null;
+      if (!sys || !admission(sys.mode, 'MONITOR_SCAN').admitted) return null;
       const t = await serverNow(trx, deps.clock);
       const state = await trx.selectFrom('monitor_state').select('last_scan_at').executeTakeFirst();
       return { t, last: state ? new Date(state.last_scan_at) : null, configs: await allMonitoringConfigs(trx) };

@@ -1,3 +1,4 @@
+import { admission } from '@pgg/core';
 import { digestsEqual, explain, uuidv7, type ReasonCode } from '@pgg/core';
 import { sql } from 'kysely';
 import { AuditWriteError, insertAudit } from '../audit/audit';
@@ -108,7 +109,7 @@ async function decideTx(trx: Trx, input: DecideInput, validityMs: number, clock?
   const { actor } = input;
   const sys = await trx.selectFrom('system_state').select(['environment_generation', 'mode']).executeTakeFirst();
   if (!sys) throw new Error('the environment is not seeded');
-  if (sys.mode === 'MAINTENANCE') return reject('ENVIRONMENT_RESET_IN_PROGRESS', 503);
+  if (!admission(sys.mode, 'APPROVAL_DECISION').admitted) return reject('ENVIRONMENT_RESET_IN_PROGRESS', 503);
 
   const found = await trx.selectFrom('approval_tasks').select(['id', 'request_id']).where('id', '=', input.taskId).executeTakeFirst();
   if (!found) return { httpStatus: 404, body: { error: 'not_found' } };

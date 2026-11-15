@@ -1,3 +1,4 @@
+import { admission } from '@pgg/core';
 import {
   EXECUTION_PRECEDENCE,
   canonicalMaterialParams,
@@ -127,7 +128,7 @@ async function recordStart(deps: ExecuteDeps, input: ExecuteInput, attemptId: st
       stage.current = 'body';
       if (!(await integrationStillAuthenticates(trx, input.integration))) return;
       const sys = await trx.selectFrom('system_state').select(['environment_generation', 'mode']).executeTakeFirst();
-      if (!sys || sys.mode === 'MAINTENANCE') return;
+      if (!sys || !admission(sys.mode, 'EXECUTION_START').admitted) return; // the commit transaction refuses and answers
       const ref = await resolveRequesterRef(trx, input.requesterRef, input.integration.id, sys.environment_generation);
       if (!ref.ok) return;
       stage.current = 'l2';
@@ -197,7 +198,7 @@ async function commitTx(deps: ExecuteDeps, trx: Trx, input: ExecuteInput, attemp
   const sys = await trx.selectFrom('system_state').select(['environment_generation', 'mode']).executeTakeFirst();
   if (!sys) throw new Error('the environment is not seeded');
   const generation = sys.environment_generation;
-  if (sys.mode === 'MAINTENANCE') return refuse(input, generation, 503, 'ENVIRONMENT_RESET_IN_PROGRESS');
+  if (!admission(sys.mode, 'EXECUTION_COMMIT').admitted) return refuse(input, generation, 503, 'ENVIRONMENT_RESET_IN_PROGRESS');
   const now = await serverNow(trx, deps.clock);
 
   const ref = await resolveRequesterRef(trx, input.requesterRef, input.integration.id, generation);

@@ -10,6 +10,8 @@ export interface SessionBody {
   account: Account;
   csrfToken: string;
   environmentGeneration: string | null;
+  /** True while the environment is in Reset Maintenance Mode (R29.10). */
+  maintenance: boolean;
 }
 export interface TurnAction {
   requestId: string;
@@ -108,6 +110,11 @@ export class ApiError extends Error {
 }
 
 let csrfToken: string | null = null;
+let onMaintenance: (() => void) | null = null;
+/** The shell is told when any response says the environment is in maintenance, so its banner appears without a reload. */
+export const setMaintenanceListener = (fn: (() => void) | null) => {
+  onMaintenance = fn;
+};
 export const setCsrfToken = (t: string | null) => {
   csrfToken = t;
 };
@@ -129,7 +136,11 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown):
   } catch {
     /* non-JSON body */
   }
-  if (!res.ok) throw new ApiError(res.status, (json as { error?: string } | null)?.error ?? 'request_failed', json as Record<string, unknown> | null);
+  if (!res.ok) {
+    const body = json as { error?: string; primary_reason_code?: string } | null;
+    if (body?.error === 'ENVIRONMENT_RESET_IN_PROGRESS' || body?.primary_reason_code === 'ENVIRONMENT_RESET_IN_PROGRESS') onMaintenance?.();
+    throw new ApiError(res.status, body?.error ?? 'request_failed', json as Record<string, unknown> | null);
+  }
   return json as T;
 }
 

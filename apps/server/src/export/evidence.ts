@@ -1,3 +1,5 @@
+import { explain } from '@pgg/core';
+import { admittedNow } from '../admission';
 import { redactSecrets } from '@pgg/core';
 import { sql } from 'kysely';
 import { insertAudit } from '../audit/audit';
@@ -126,6 +128,8 @@ export type ExportResult = { httpStatus: number; body: unknown };
 /** Builds the bundle and records the export as an Audit Event in the same transaction. No audit record, no bundle (R19.5). */
 export async function exportEvidence(db: Db, requestId: string, actor: ExportActor): Promise<ExportResult> {
   return withExecutionTx(db, 'export', async (trx) => {
+    // An export writes an audit event, so MAINTENANCE refuses it; it works again after maintenance ends (S6 amendment 5).
+    if (!(await admittedNow(trx, 'EVIDENCE_EXPORT'))) return { httpStatus: 503, body: { error: 'ENVIRONMENT_RESET_IN_PROGRESS', explanation: explain('ENVIRONMENT_RESET_IN_PROGRESS') } };
     const bundle = await buildEvidenceBundle(trx, requestId, actor);
     if (!bundle) return { httpStatus: 404, body: { error: 'not_found' } };
     const req = bundle.request as { correlation_id: string };

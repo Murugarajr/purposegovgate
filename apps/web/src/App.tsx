@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiError, api, setCsrfToken, type OutboxEntry, type QueueTask, type ReleaseBody, type RequestSummary, type SessionBody, type Timeline, type Turn } from './api';
+import { ApiError, api, setCsrfToken, setMaintenanceListener, type OutboxEntry, type QueueTask, type ReleaseBody, type RequestSummary, type SessionBody, type Timeline, type Turn } from './api';
 import { Governance } from './Governance';
 import { Monitoring } from './Monitoring';
 import { AgentView, AssetView, AuditView, Dashboard, LimitationsView, Themed } from './Views';
@@ -455,13 +455,27 @@ function TimelineView({ id, canExport }: { id: string; canExport: boolean }) {
 }
 
 // --- Shell -----------------------------------------------------------------------------------------------------------
+/** Shown while the environment is in Reset Maintenance Mode. Plain text only: no control, no focus, no animation, and a text label in addition to its colour (R21.5). */
+function MaintenanceBanner() {
+  return (
+    <div className="maintenance-banner" role="status">
+      <strong>Maintenance mode.</strong> An operator is resetting this environment. The views are read-only, and every change is refused until the operator ends maintenance. When a reset finishes, the audit history from before it does not survive.
+    </div>
+  );
+}
 export function App() {
   const hash = useHash();
   const [session, setSession] = useState<SessionBody | null | undefined>(undefined); // undefined: still checking
 
+  const [maintenance, setMaintenance] = useState(false);
   const accept = useCallback((s: SessionBody | null) => {
     setCsrfToken(s?.csrfToken ?? null);
     setSession(s);
+    setMaintenance(s?.maintenance === true);
+  }, []);
+  useEffect(() => {
+    setMaintenanceListener(() => setMaintenance(true));
+    return () => setMaintenanceListener(null);
   }, []);
 
   useEffect(() => {
@@ -510,6 +524,7 @@ export function App() {
 
   return (
     <>
+      {maintenance && <MaintenanceBanner />}
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to main content</a>
       <header>
         <strong className="brand">PurposeGovGate</strong>

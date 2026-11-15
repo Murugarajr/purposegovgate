@@ -1,3 +1,5 @@
+import { explain } from '@pgg/core';
+import { admittedNow } from '../admission';
 import { SETTABLE_ALERT_STATUSES, isClosedAlert } from '@pgg/core';
 import type { Actor } from '../approvals/approvals';
 import { AuditWriteError, bestEffortAudit, insertAudit } from '../audit/audit';
@@ -27,6 +29,8 @@ export async function changeAlertStatus(deps: { db: Db; clock?: Clock }, actor: 
   };
   try {
     return await withViewWrite(deps.db, 'alert_status', async (trx) => {
+      // MAINTENANCE refuses every state-changing human API, this one included (R29.10). Read after the shared governance lock, like every other check.
+      if (!(await admittedNow(trx, 'ALERT_STATUS_CHANGE'))) throw new Refusal(503, 'ENVIRONMENT_RESET_IN_PROGRESS', { explanation: explain('ENVIRONMENT_RESET_IN_PROGRESS') });
       // Authorization is read again here, inside the transaction, never taken from the session snapshot.
       const who = await trx.selectFrom('accounts').select(['roles', 'active']).where('id', '=', actor.id).executeTakeFirst();
       if (!who || !who.active || !who.roles.some((r) => (ALERT_STATUS_ROLES as readonly string[]).includes(r))) throw new Refusal(403, 'ALERT_STATUS_NOT_AUTHORIZED', { explanation: 'Only a Reviewer or an Administrator can set an Alert status.' });

@@ -1,3 +1,4 @@
+import { admission } from '@pgg/core';
 import {
   canonicalMaterialParams,
   digestsEqual,
@@ -240,7 +241,7 @@ async function intakeTx(
   const sys = await trx.selectFrom('system_state').select(['environment_generation', 'mode', 'digest_key_id']).executeTakeFirst();
   if (!sys) throw new Error('the environment is not seeded');
   const generation = sys.environment_generation;
-  if (sys.mode === 'MAINTENANCE') return rejectWith(input, generation, 503, 'ENVIRONMENT_RESET_IN_PROGRESS');
+  if (!admission(sys.mode, 'INTAKE').admitted) return rejectWith(input, generation, 503, 'ENVIRONMENT_RESET_IN_PROGRESS');
   if (b.environment_generation !== generation) return rejectWith(input, generation, 409, 'ENVIRONMENT_GENERATION_MISMATCH');
   if (sys.digest_key_id !== config.digestKeyId) throw new Error('digest key id of the environment does not match this server');
 

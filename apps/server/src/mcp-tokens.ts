@@ -1,3 +1,5 @@
+import type { Trx } from './db/tx';
+import { admittedNow } from './admission';
 import { MCP_TOKEN_DEFAULT_DAYS, MCP_TOKEN_MAX_DAYS, MCP_TOKEN_PREFIX, READ_SCOPES, type ReadScope } from '@pgg/core';
 import { sql } from 'kysely';
 import { uuidv7 } from '@pgg/core';
@@ -15,7 +17,7 @@ import { serverNow, type Clock } from './time';
 // AUTHENTICATION (every read call, application role): the token is looked up by its hash; it must be unexpired, unrevoked and map to an ACTIVE account, and must carry the
 // scope the call needs. "Checked on every call" is ENFORCEMENT at the server. It is not physical revocation: whoever holds the string still holds it, and it simply stops working.
 export class McpTokenError extends Error {
-  constructor(readonly code: 'OPERATOR_REQUIRED' | 'ACCOUNT_NOT_FOUND' | 'ACCOUNT_NOT_ACTIVE' | 'BAD_SCOPES' | 'BAD_TTL' | 'NOT_FOUND' | 'ALREADY_REVOKED' | 'REASON_REQUIRED', message: string) {
+  constructor(readonly code: 'OPERATOR_REQUIRED' | 'ACCOUNT_NOT_FOUND' | 'ACCOUNT_NOT_ACTIVE' | 'BAD_SCOPES' | 'BAD_TTL' | 'NOT_FOUND' | 'ALREADY_REVOKED' | 'REASON_REQUIRED' | 'ENVIRONMENT_RESET_IN_PROGRESS', message: string) {
     super(message);
     this.name = 'McpTokenError';
   }
@@ -37,6 +39,10 @@ export interface IssuedToken {
   expiresAt: Date;
   scopes: ReadScope[];
 }
+/** The operator's credential commands are refused in MAINTENANCE (S6 amendment 6), checked after the governance lock like every other admission decision. */
+async function refuseInMaintenance(trx: Trx): Promise<void> {
+  if (!(await admittedNow(trx, 'OPERATOR_CREDENTIAL_CHANGE'))) throw new McpTokenError('ENVIRONMENT_RESET_IN_PROGRESS', 'the environment is in maintenance mode; token changes are refused until it ends');
+}
 export async function issueMcpToken(operatorDb: Db, input: { accountId: string; scopes: ReadScope[]; ttlDays?: number; operatorId: string }): Promise<IssuedToken> {
   if (!input.operatorId) throw new McpTokenError('OPERATOR_REQUIRED', 'an operator identity is required (PGG_OPERATOR_ID)');
   if (!UUID.test(input.accountId)) throw new McpTokenError('ACCOUNT_NOT_FOUND', 'the account id is not a valid id');
@@ -47,6 +53,7 @@ export async function issueMcpToken(operatorDb: Db, input: { accountId: string; 
   const id = uuidv7();
   const displayPrefix = token.slice(0, 8);
   const expiresAt = await withGovernanceTx(operatorDb, async (trx) => {
+    await refuseInMaintenance(trx);
     const acct = await trx.selectFrom('accounts').select(['id', 'active']).where('id', '=', input.accountId).executeTakeFirst();
     if (!acct) throw new McpTokenError('ACCOUNT_NOT_FOUND', 'no such account');
     if (!acct.active) throw new McpTokenError('ACCOUNT_NOT_ACTIVE', 'the account is not active');
@@ -69,6 +76,7 @@ export async function revokeMcpToken(operatorDb: Db, input: { tokenId: string; o
   if (!input.reason.trim()) throw new McpTokenError('REASON_REQUIRED', 'a reason is required');
   if (!UUID.test(input.tokenId)) throw new McpTokenError('NOT_FOUND', 'the token id is not a valid id');
   await withGovernanceTx(operatorDb, async (trx) => {
+    await refuseInMaintenance(trx);
     const row = await trx.selectFrom('mcp_tokens').select(['id', 'revoked_at']).where('id', '=', input.tokenId).forUpdate().executeTakeFirst();
     if (!row) throw new McpTokenError('NOT_FOUND', 'no such token');
     if (row.revoked_at) throw new McpTokenError('ALREADY_REVOKED', 'the token is already revoked');

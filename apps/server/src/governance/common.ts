@@ -1,3 +1,4 @@
+import { admission } from '@pgg/core';
 import { explain } from '@pgg/core';
 import type { Actor } from '../approvals/approvals';
 import { AuditWriteError, bestEffortAudit } from '../audit/audit';
@@ -56,7 +57,7 @@ export async function runGovernance(
     return await withGovernanceTx(deps.db, async (trx) => {
       const sys = await trx.selectFrom('system_state').select(['mode']).executeTakeFirst();
       if (!sys) throw new Error('the environment is not seeded');
-      if (sys.mode === 'MAINTENANCE') throw new GovernanceError(503, 'ENVIRONMENT_RESET_IN_PROGRESS', { explanation: explain('ENVIRONMENT_RESET_IN_PROGRESS') });
+      if (!admission(sys.mode, 'GOVERNANCE_MUTATION').admitted) throw new GovernanceError(503, 'ENVIRONMENT_RESET_IN_PROGRESS', { explanation: explain('ENVIRONMENT_RESET_IN_PROGRESS') });
       const who = await freshActor(trx, actor);
       return fn(trx, who);
     });
@@ -76,7 +77,7 @@ export async function runSharedGovernance(
     return await withExecutionTx(deps.db, 'suspension_request', async (trx) => {
       const sys = await trx.selectFrom('system_state').select(['mode']).executeTakeFirst();
       if (!sys) throw new Error('the environment is not seeded');
-      if (sys.mode === 'MAINTENANCE') throw new GovernanceError(503, 'ENVIRONMENT_RESET_IN_PROGRESS', { explanation: explain('ENVIRONMENT_RESET_IN_PROGRESS') });
+      if (!admission(sys.mode, 'GOVERNANCE_MUTATION').admitted) throw new GovernanceError(503, 'ENVIRONMENT_RESET_IN_PROGRESS', { explanation: explain('ENVIRONMENT_RESET_IN_PROGRESS') });
       return fn(trx, await freshActor(trx, actor));
     });
   } catch (err) {

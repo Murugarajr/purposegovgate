@@ -1,3 +1,4 @@
+import { admission } from '@pgg/core';
 import { uuidv7 } from '@pgg/core';
 import { sql } from 'kysely';
 import { insertAudit } from '../audit/audit';
@@ -31,7 +32,7 @@ export async function sweepDispatchOnce(deps: DispatchSweepDeps, limit = DISPATC
   try {
     return await withExecutionTx(deps.db, 'sweep', async (trx) => {
       const sys = await trx.selectFrom('system_state').select('mode').executeTakeFirst();
-      if (!sys) return { marked: 0, claimed: 0, skippedBusy: false };
+      if (!sys || !admission(sys.mode, 'DISPATCH_SWEEP').admitted) return { marked: 0, claimed: 0, skippedBusy: false }; // admitted in MAINTENANCE until Quiescence (R29.22)
       const now = await serverNow(trx, deps.clock);
       const cutoff = new Date(now.getTime() - deps.modelTimeoutMs - (deps.graceMs ?? DISPATCH_GRACE_MS));
       const due = (
