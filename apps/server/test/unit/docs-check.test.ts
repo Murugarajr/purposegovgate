@@ -4,7 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { LICENSE_PENDING_LINE, README_SECTIONS, REQUIRED_FILES, canonicalNovelty, checkDocs, normalize, scanClaims, type Finding } from '../../../../scripts/docs-check-lib';
-import { classify, renderNotices, type LockFile } from '../../../../scripts/notices-lib';
+import { isCopyrightLine, templateOf, type NoticeData } from '../../../../scripts/notices-collect';
+import { classify, dataCoverage, renderNotices, type LockFile } from '../../../../scripts/notices-lib';
 // Task 30 (R24, R25, S6 amendment 11): `npm run docs:check` and the notices generator, tested on small fixture trees so each rule is shown to fail when it should, and the repository's own
 // documents are shown to pass.
 const ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -141,6 +142,62 @@ describe('claims', () => {
   });
 });
 
+
+const MIT_T = 'MIT License\n\n<COPYRIGHT LINE(S) OF THE PACKAGE>\n\nPermission is hereby granted, free of charge, to any person obtaining a copy.';
+const DATA: NoticeData = {
+  collectedOn: 'test',
+  packages: {
+    'fastify@5.0.0': { copyright: ['Copyright (c) 2016 The Fastify team'], repository: 'https://github.com/fastify/fastify', text: 'T01' },
+    'inner@1.0.0': { copyright: [], author: 'Ada Lovelace', text: 'T01' },
+    'vitest@5.1.0': { copyright: ['Copyright (c) 2021 Vitest'], aggregate: true },
+    'axe-core@4.0.0': { copyright: [], noFile: true, notice: true },
+  },
+  texts: { T01: { spdx: 'MIT', text: MIT_T } },
+};
+
+describe('notices: copyright lines, texts, coverage and the rendered rows', () => {
+  it('recognizes a holder line and not prose or a license template blank', () => {
+    for (const yes of ['Copyright (c) 2020 Foo Bar', 'Original code Copyright Julian Gruber <j@example.test>', 'MIT License & © Jared Wray', '(c) 2019 Someone', 'Copyright 2024 Justin Ridgewell']) expect(isCopyrightLine(yes), yes).toBe(true);
+    for (const no of ['The above copyright notice and this permission notice shall be included', '(c) You must retain, in the Source form of any Derivative Works', 'Copyright [yyyy] [name of copyright owner]', 'THE COPYRIGHT HOLDERS AND CONTRIBUTORS BE LIABLE', 'copyright law', 'Redistributions must retain the above copyright']) expect(isCopyrightLine(no), no).toBe(false);
+  });
+  it('turns the holder lines of a license text into one placeholder, so texts that differ only in the holder are one text', () => {
+    const a = templateOf('MIT License\n\nCopyright (c) 2020 Foo\nCopyright (c) 2021 Bar\n\nPermission is hereby granted.');
+    const b = templateOf('MIT License\n\nCopyright (c) 1999 Someone Else\n\nPermission is hereby granted.');
+    expect(a).toBe(b);
+    expect(a).toContain('<COPYRIGHT LINE(S) OF THE PACKAGE>');
+  });
+  it('each row names the package, version, license, holder, text and upstream; fallbacks say what they are; the appendix holds the text', () => {
+    const t = renderNotices(LOCK, DATA);
+    expect(t).toMatch(/\| fastify \| 5\.0\.0 \| MIT \| Copyright \(c\) 2016 The Fastify team \| \[T01\]\(#t01\) \| \[npm\]\(https:\/\/www\.npmjs\.com\/package\/fastify\/v\/5\.0\.0\) · \[source\]\(https:\/\/github\.com\/fastify\/fastify\) \|/);
+    expect(t).toContain('| inner | 1.0.0 | ISC | Ada Lovelace (named in package.json; the package states no copyright line) |');
+    expect(t).toContain('aggregate file that also covers bundled packages; see upstream');
+    expect(t).toMatch(/axe-core \| 4\.0\.0 \| MPL-2\.0 \| not stated by the package; see upstream \| no license file in the package; see upstream \| \[npm\].*NOTICE file: see upstream/); // no MPL text was collected, so it points upstream
+    expect(t).toMatch(/<a id="t01"><\/a>\n### T01: MIT\n\nUsed by 2 packages/);
+    expect(t).toContain('Permission is hereby granted, free of charge');
+    expect(t.indexOf('| fastify |')).toBeLessThan(t.indexOf('## Development dependencies'));
+    expect(t.indexOf('| vitest |')).toBeGreaterThan(t.indexOf('## Development dependencies'));
+    expect(t.indexOf('## License texts')).toBeGreaterThan(t.indexOf('| vitest |'));
+  });
+  it('a package that was not collected points upstream and says why', () => {
+    const lock: LockFile = { packages: { ...LOCK.packages, 'node_modules/@x/linux-x64': { version: '2.0.0', license: 'MIT', optional: true, resolved: 'https://x/l.tgz' } } };
+    expect(renderNotices(lock, DATA)).toMatch(/@x\/linux-x64 \(optional\) \| 2\.0\.0 \| MIT \| not collected \(an optional build for another platform\); see upstream \| see upstream \| \[npm\]/);
+    expect(dataCoverage(lock, DATA)).toEqual({ missing: [], stale: [] }); // an optional build may be left out
+  });
+  it('coverage: a package the data lacks is missing; data for a package the lock no longer has is stale', () => {
+    const grown: LockFile = { packages: { ...LOCK.packages, 'node_modules/newdep': { version: '1.0.0', license: 'MIT', resolved: 'https://x/n.tgz' } } };
+    expect(dataCoverage(grown, DATA).missing).toEqual(['newdep@1.0.0']);
+    const data = { ...DATA, packages: { ...DATA.packages, 'gone@1.0.0': { copyright: [] } } };
+    expect(dataCoverage(LOCK, data).stale).toEqual(['gone@1.0.0']);
+  });
+  it('docs:check fails when the data does not cover the lock, or the document does not match the data', () => {
+    const f = (over: Record<string, string>) => run({ 'docs/THIRD_PARTY_NOTICES.md': renderNotices(LOCK, DATA), ...over });
+    expect(f({ 'scripts/notices-data.json': JSON.stringify(DATA) })).toEqual([]);
+    const lacking = { ...DATA, packages: { 'fastify@5.0.0': DATA.packages['fastify@5.0.0']! } };
+    expect(f({ 'scripts/notices-data.json': JSON.stringify(lacking) }).map((x) => x.message).join(' ')).toMatch(/no copyright or license data for: .*vitest@5\.1\.0/);
+    expect(rules(f({ 'scripts/notices-data.json': JSON.stringify({ ...DATA, texts: { T01: { spdx: 'MIT', text: 'changed' } } }) }))).toEqual(['notices']);
+  });
+});
+
 describe('the third-party notices generator', () => {
   it('splits runtime from development, skips the project\'s own workspaces and links, and is deterministic', () => {
     const c = classify(LOCK);
@@ -154,7 +211,7 @@ describe('the third-party notices generator', () => {
     expect(text.indexOf('| axe-core')).toBeGreaterThan(text.indexOf('## Development dependencies'));
     expect(text.indexOf('| fastify')).toBeLessThan(text.indexOf('## Development dependencies'));
     expect(text).toMatch(/Weak copyleft, development only/);
-    expect(text).toMatch(/outstanding item/);
+    expect(text).toMatch(/not a legal review/);
   });
 });
 

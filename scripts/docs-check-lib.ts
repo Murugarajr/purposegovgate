@@ -2,7 +2,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { LIMITATIONS } from '../packages/core/src/read-model';
-import { PERMISSIVE_RUNTIME, classify, renderNotices, type LockFile } from './notices-lib';
+import type { NoticeData } from './notices-collect';
+import { PERMISSIVE_RUNTIME, classify, dataCoverage, renderNotices, type LockFile } from './notices-lib';
 
 export interface Finding {
   file: string;
@@ -156,7 +157,14 @@ export function checkDocs(opts: CheckOptions): Finding[] {
   const notices = texts.get('docs/THIRD_PARTY_NOTICES.md');
   if (lockText && notices !== undefined) {
     const lock = JSON.parse(lockText) as LockFile;
-    if (renderNotices(lock) !== notices) out.push({ file: 'docs/THIRD_PARTY_NOTICES.md', rule: 'notices', message: 'is not current with package-lock.json: run `npm run notices`' });
+    const dataText = read(root, 'scripts/notices-data.json');
+    const data = dataText ? (JSON.parse(dataText) as NoticeData) : undefined;
+    if (data) {
+      const { missing, stale } = dataCoverage(lock, data);
+      if (missing.length) out.push({ file: 'scripts/notices-data.json', rule: 'notices', message: `no copyright or license data for: ${missing.join(', ')}. Run \`npm ci\` and \`npm run notices -- --collect\`` });
+      if (stale.length) out.push({ file: 'scripts/notices-data.json', rule: 'notices', message: `data for packages the lock file no longer has: ${stale.join(', ')}. Run \`npm run notices -- --collect\`` });
+    }
+    if (renderNotices(lock, data) !== notices) out.push({ file: 'docs/THIRD_PARTY_NOTICES.md', rule: 'notices', message: 'is not current with package-lock.json: run `npm run notices`' });
     const { runtime, unknownLicense } = classify(lock);
     const review = runtime.filter((p) => !PERMISSIVE_RUNTIME.has(p.license));
     if (review.length) out.push({ file: 'docs/THIRD_PARTY_NOTICES.md', rule: 'notices', message: `runtime packages with a license that needs review: ${review.map((p) => `${p.name} (${p.license})`).join(', ')}` });

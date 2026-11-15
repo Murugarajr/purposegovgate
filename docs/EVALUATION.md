@@ -27,6 +27,10 @@ The server writes its timings only when `PGG_TIMING_LOG` names a file. Each line
 
 Five synthetic agents send 10 requests per second in total for 60 seconds (600 requests) to the Gateway of one server process, against the deterministic fake model provider (no network, no credentials). Requests are sent on a fixed schedule whatever the speed of earlier responses, so a slow server appears as higher latency and not as a lower rate. Each block of ten requests holds six allowed reads of the synthetic ticket dataset, two denied reads of the restricted dataset, and two refund requests that wait for approval. A short warm-up before the run is discarded.
 
+## How the measuring instrument was checked
+
+The load generator is part of this project (it is not autocannon), so it was checked before any number was trusted. A unit test points it at a local stub whose response time is known (10 to 105 ms in twenty equal steps, so the true p50, p95 and p99 are 55, 100 and 105 ms) and asserts that it sends the documented shape (five agents, ten requests per second) and reports those percentiles to within a few milliseconds. It found that the first request of a new process costs about 50 ms more than the rest, which is why a real run starts with a warm-up of two seconds that is discarded. The stub is not PurposeGovGate: this checks the instrument and says nothing about the system. It was not compared with autocannon.
+
 ## How to run
 
 ```bash

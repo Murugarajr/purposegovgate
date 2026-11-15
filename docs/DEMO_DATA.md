@@ -14,7 +14,7 @@ The only source is `config/governance.seed.json`, loaded into an empty environme
 | `product_kb_demo` | 3 invented knowledge-base articles |
 | `hr_records_demo` | 3 invented employee rows. The application role cannot read this table at all, and the operator role can only insert into it. Their salary-band and note fields carry marker strings (`PROHIBITED-MARKER`, `RESTRICTED-MARKER`). Tests search every response, log, audit event, export and alert for those markers to prove protected values do not leak |
 
-The seed file's own `label` field, which is stored with the configuration, still describes an early slice ("slice S2 subset"). It is historical wording in the data, not a statement about the current content, and it has not been edited because changing it would change the recorded configuration digest.
+**Known cosmetic limitation.** The seed file's own `label` field, which is stored with the configuration, still describes an early slice ("slice S2 subset"). It is historical wording in the data, not a statement about the current content. It has not been edited because changing it would change the recorded configuration digest.
 
 ## What the demonstration does with it
 
