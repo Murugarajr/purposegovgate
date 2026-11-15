@@ -50,7 +50,7 @@ afterAll(async () => {
   await admin((c) => c.query(`DROP DATABASE IF EXISTS ${NAME} WITH (FORCE)`));
 });
 
-const ALL = ['0001_roles', '0002_core_schema', '0003_approvals_execution', '0004_governance', '0005_integration_registration', '0006_hosted_dispatch', '0007_monitoring', '0008_mcp_tokens', '0009_usage_starts'];
+const ALL = ['0001_roles', '0002_core_schema', '0003_approvals_execution', '0004_governance', '0005_integration_registration', '0006_hosted_dispatch', '0007_monitoring', '0008_mcp_tokens', '0009_usage_starts', '0010_operations'];
 /** Reverts one migration at a time until `name` has been reverted. Returns every migration reverted, newest first. A refusal rejects. */
 async function downThrough(name: string): Promise<string[]> {
   const out: string[] = [];
@@ -86,8 +86,8 @@ describe('migrations.updown', () => {
   });
 
   it('reverts one migration at a time', async () => {
-    expect(await migrateDown(opts(), { all: false })).toEqual(['0009_usage_starts']);
-    expect((await migrationStatus(opts())).pending).toEqual(['0009_usage_starts']);
+    expect(await migrateDown(opts(), { all: false })).toEqual(['0010_operations']);
+    expect((await migrationStatus(opts())).pending).toEqual(['0010_operations']);
     await migrateUp(opts());
   });
   it('0004 adds the governance tables, an explicit absence reason for old configuration rows, and no unlisted privilege', async () => {
@@ -151,9 +151,9 @@ describe('migrations.updown', () => {
     } finally {
       await c.end();
     }
-    expect(await downThrough('0006_hosted_dispatch')).toEqual(['0009_usage_starts', '0008_mcp_tokens', '0007_monitoring', '0006_hosted_dispatch']); // none of these hold rows here, so they go down first
+    expect(await downThrough('0006_hosted_dispatch')).toEqual(['0010_operations', '0009_usage_starts', '0008_mcp_tokens', '0007_monitoring', '0006_hosted_dispatch']); // none of these hold rows here, so they go down first
     await expect(migrateDown(opts(), { all: false })).rejects.toThrow(/key_hash/);
-    expect((await migrationStatus(opts())).pending).toEqual(['0006_hosted_dispatch', '0007_monitoring', '0008_mcp_tokens', '0009_usage_starts']);
+    expect((await migrationStatus(opts())).pending).toEqual(['0006_hosted_dispatch', '0007_monitoring', '0008_mcp_tokens', '0009_usage_starts', '0010_operations']);
     const c2 = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
     await c2.connect();
     try {
@@ -166,7 +166,7 @@ describe('migrations.updown', () => {
       await c2.end();
     }
     expect(await migrateDown(opts(), { all: false })).toEqual(['0005_integration_registration']);
-    expect(await migrateUp(opts())).toEqual(['0005_integration_registration', '0006_hosted_dispatch', '0007_monitoring', '0008_mcp_tokens', '0009_usage_starts']);
+    expect(await migrateUp(opts())).toEqual(['0005_integration_registration', '0006_hosted_dispatch', '0007_monitoring', '0008_mcp_tokens', '0009_usage_starts', '0010_operations']);
     // The seeded row survived down and up.
     const c3 = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
     await c3.connect();
@@ -266,7 +266,7 @@ describe('migrations.updown', () => {
       await c.end();
     }
     expect(await migrateDown(opts(), { all: false })).toEqual(['0008_mcp_tokens']);
-    expect(await migrateUp(opts())).toEqual(['0008_mcp_tokens', '0009_usage_starts']);
+    expect(await migrateUp(opts())).toEqual(['0008_mcp_tokens', '0009_usage_starts', '0010_operations']);
   });
   it('0009: a durable invocation start is append-only, priced, references a configuration version, is read-only to the monitor, and down refuses while one exists', async () => {
     const c = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
@@ -306,7 +306,7 @@ describe('migrations.updown', () => {
       await expect(c.query(`update usage_starts set units = 0`)).rejects.toThrow();
       await expect(c.query(`delete from usage_starts`)).rejects.toThrow();
       // Down refuses while a start exists and deletes nothing.
-      await expect(migrateDown(opts(), { all: false })).rejects.toThrow(/invocation start evidence exists/);
+      await expect(downThrough('0009_usage_starts')).rejects.toThrow(/invocation start evidence exists/); // 0010 holds nothing here, so it went down first
       expect((await c.query(`select count(*)::int n from usage_starts`)).rows[0].n).toBe(1);
       await c.query('BEGIN');
       await c.query('set local session_replication_role = replica');
@@ -327,7 +327,46 @@ describe('migrations.updown', () => {
     } finally {
       await c2.end();
     }
-    expect(await migrateUp(opts())).toEqual(['0009_usage_starts']);
+    expect(await migrateUp(opts())).toEqual(['0009_usage_starts', '0010_operations']);
+  });
+  it('0010: process heartbeats are written only by the application role and only the heartbeat time can change; the operator gains READ grants only, never on stored output or credentials, and may change only the maintenance fields', async () => {
+    const c = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
+    await c.connect();
+    try {
+      await c.query('SET search_path TO pgg');
+      const tp = async (role: string, table: string, p: string) => (await c.query(`select has_table_privilege($1, $2, $3) as ok`, [role, `pgg.${table}`, p])).rows[0].ok as boolean;
+      const cp = async (role: string, table: string, col: string, p: string) => (await c.query(`select has_column_privilege($1, $2, $3, $4) as ok`, [role, `pgg.${table}`, col, p])).rows[0].ok as boolean;
+      expect({ s: await tp('pgg_app', 'process_heartbeats', 'SELECT'), i: await tp('pgg_app', 'process_heartbeats', 'INSERT'), d: await tp('pgg_app', 'process_heartbeats', 'DELETE'), t: await tp('pgg_app', 'process_heartbeats', 'TRUNCATE') })
+        .toEqual({ s: true, i: true, d: true, t: false });
+      const updatable = (await c.query(`select column_name from information_schema.columns where table_schema='pgg' and table_name='process_heartbeats' and has_column_privilege('pgg_app', 'pgg.process_heartbeats', column_name, 'UPDATE') order by 1`)).rows.map((r) => r.column_name);
+      expect(updatable).toEqual(['heartbeat_at']);
+      expect({ view: await tp('pgg_view', 'process_heartbeats', 'SELECT'), opSelect: await tp('pgg_operator', 'process_heartbeats', 'SELECT'), opInsert: await tp('pgg_operator', 'process_heartbeats', 'INSERT'), opDelete: await tp('pgg_operator', 'process_heartbeats', 'DELETE') })
+        .toEqual({ view: false, opSelect: true, opInsert: false, opDelete: false });
+      // The operator reads what Quiescence and the export need, writes none of it, and cannot reach stored output, credentials, Material Parameters or digests.
+      for (const t of ['dispatch_leases', 'execution_attempts', 'decisions', 'operation_receipts', 'draft_checks']) {
+        expect(await tp('pgg_operator', t, 'SELECT'), `${t} SELECT`).toBe(true);
+        for (const p of ['INSERT', 'UPDATE', 'DELETE']) expect(await tp('pgg_operator', t, p), `${t} ${p}`).toBe(false);
+      }
+      for (const t of ['model_outputs', 'late_results', 'sessions', 'requester_session_refs', 'idempotency_mappings']) expect(await tp('pgg_operator', t, 'SELECT'), `${t} SELECT`).toBe(false);
+      expect(await cp('pgg_operator', 'action_requests', 'status', 'SELECT')).toBe(true);
+      expect(await cp('pgg_operator', 'action_requests', 'material_params', 'SELECT')).toBe(false);
+      expect(await cp('pgg_operator', 'action_requests', 'request_digest', 'SELECT')).toBe(false);
+      expect(await cp('pgg_operator', 'approvals', 'request_digest', 'SELECT')).toBe(false);
+      expect(await cp('pgg_operator', 'approval_tasks', 'request_digest', 'SELECT')).toBe(false);
+      expect(await tp('pgg_operator', 'action_requests', 'UPDATE')).toBe(false);
+      const opUpdate = (await c.query(`select column_name from information_schema.columns where table_schema='pgg' and table_name='system_state' and has_column_privilege('pgg_operator', 'pgg.system_state', column_name, 'UPDATE') order by 1`)).rows.map((r) => r.column_name);
+      expect(opUpdate).toEqual(['entered_by', 'mode', 'reset_phase']);
+      // Only the server may write a heartbeat row, and the process name is constrained.
+      await expect(c.query(`insert into process_heartbeats (process, instance_id) values ('agent', gen_random_uuid())`)).rejects.toThrow(/process_heartbeats_process_check/);
+      await c.query(`insert into process_heartbeats (process, instance_id) values ('server', gen_random_uuid())`);
+      await expect(downThrough('0010_operations')).rejects.toThrow(/heartbeat exists/);
+      expect((await c.query(`select count(*)::int n from process_heartbeats`)).rows[0].n).toBe(1);
+      await c.query(`delete from process_heartbeats`);
+    } finally {
+      await c.end();
+    }
+    expect(await migrateDown(opts(), { all: false })).toEqual(['0010_operations']);
+    expect(await migrateUp(opts())).toEqual(['0010_operations']);
   });
   it('0006: hosted attempt history stays append-only, one dispatch per request, one terminal outcome per dispatch attempt, protected output tables, and least privilege', async () => {
     const c = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });

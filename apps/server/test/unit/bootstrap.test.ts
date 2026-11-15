@@ -19,6 +19,16 @@ describe('production bootstrap', () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(src).not.toMatch(/onScan/); // the monitor's work does not depend on a callback
   });
+  it('claims a server slot before the app is built (a second live server is refused), starts the heartbeat writer, and removes its own heartbeat after the server closes and before the database does', () => {
+    const claim = src.indexOf('await claimServerSlot(db, instanceId)');
+    expect(claim).toBeGreaterThan(src.indexOf('await assertReadCommitted(db)'));
+    expect(claim).toBeLessThan(src.indexOf('await buildServer('));
+    expect(src).toMatch(/startHeartbeat\(db, instanceId,/);
+    const order = ['await monitor.stop()', 'await app.close()', 'await heartbeat.stop()', 'await db.destroy()'].map((x) => src.indexOf(x));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(src).not.toMatch(/agent.*heartbeat|heartbeat.*agent/i); // only the server writes a heartbeat (S6 amendment 3)
+  });
   it('never starts either sweeper only when a callback is supplied: the work does not depend on onSweep or onResult', () => {
     expect(src).not.toMatch(/onSweep|onResult/);
   });
