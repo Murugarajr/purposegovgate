@@ -1,0 +1,46 @@
+# What is NOT sent to the Docker build. The image must never contain a secret, an operator export, a log, a test, or a local database.
+# Secrets and credentials
+.env
+.env.*
+**/.env
+**/.env.*
+*.pem
+*.key
+**/*.pem
+**/*.key
+secrets
+**/secrets
+# Local state, evidence and run output
+.local
+exports
+**/exports
+*.evidence.json
+test-results
+playwright-report
+coverage
+# Version control and tooling
+.git
+.github
+.kiro
+.vscode
+.DS_Store
+**/.DS_Store
+# Dependencies and build output are produced inside the image
+node_modules
+**/node_modules
+**/dist
+**/build
+# Tests, fixtures for tests, end-to-end specs and documentation do not belong in the runtime image
+e2e
+lint-fixtures
+**/test
+**/tests
+**/*.test.ts
+**/*.test.tsx
+docs
+**/*.md
+# Local database tooling and the image's own recipe
+docker-compose.yml
+scripts
+Dockerfile
+.dockerignore
