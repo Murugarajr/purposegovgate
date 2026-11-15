@@ -11,6 +11,7 @@ import { createModelAdapter } from './model';
 import { gatewayRoutes } from './routes/gateway';
 import { humanRoutes } from './routes/human';
 import { readRoutes } from './routes/read';
+import { createTimingSink } from './timing';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -18,7 +19,7 @@ declare module 'fastify' {
     registeredRoutes: () => { method: string; url: string }[];
   }
 }
-export interface AppDeps extends Pick<IntakeDeps, 'evaluate' | 'readFixture' | 'recheckMs' | 'clock' | 'model'> {
+export interface AppDeps extends Pick<IntakeDeps, 'evaluate' | 'readFixture' | 'recheckMs' | 'clock' | 'model' | 'timing'> {
   config: AppConfig;
   db: Db;
   /** Tests capture operational logs here to prove nothing sensitive is logged. */
@@ -74,7 +75,10 @@ export async function buildServer(deps: AppDeps): Promise<FastifyInstance> {
 
   // The provider is chosen here, by server configuration only (the deterministic fake unless a live endpoint is configured). No request can select it.
   const model = deps.model ?? createModelAdapter(config);
-  const intake: IntakeDeps = { db, config, evaluate: deps.evaluate, readFixture: deps.readFixture, recheckMs: deps.recheckMs, clock: deps.clock, model };
+  // Step timings for a performance run: only when PGG_TIMING_LOG names a file (or a test injects a sink). No route reads them.
+  const timing = deps.timing ?? (config.timingLog ? createTimingSink(config.timingLog) : undefined);
+  if (timing && !deps.timing) app.addHook('onClose', async () => timing.close());
+  const intake: IntakeDeps = { db, config, evaluate: deps.evaluate, readFixture: deps.readFixture, recheckMs: deps.recheckMs, clock: deps.clock, model, timing };
   const execute = { db, config, evaluate: deps.evaluate, recheckMs: deps.recheckMs, clock: deps.clock, model };
   await app.register(gatewayRoutes, { prefix: '/gw/v1', db, config, intake, execute });
   await app.register(humanRoutes, { prefix: '/api/v1', db, config, fetchImpl: deps.fetchImpl ?? fetch, clock: deps.clock, evaluate: deps.evaluate });

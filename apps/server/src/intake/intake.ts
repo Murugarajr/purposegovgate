@@ -28,6 +28,7 @@ import { classifyDbError, DeterministicOperationError, InvalidOperationParamsErr
 import type { Db } from '../db/pool';
 import { confirmCommit, intakeAttemptCommitted } from '../db/reconcile';
 import { isCommitPhaseError, withExecutionTx, type Trx } from '../db/tx';
+import { timed, timedSync, type TimingSink } from '../timing';
 import { createApprovalTask, type OwnerRole } from '../approvals/approvals';
 import { serverNow, type Clock } from '../time';
 import { draftMessagesOf, insertReservation, runHostedCall, type DispatchTicket } from '../execute/hosted';
@@ -50,6 +51,8 @@ export interface IntakeDeps {
   clock?: Clock;
   /** The model provider. Chosen by server configuration (app.ts); never by a request. Absent means the deterministic default fake. */
   model?: ModelAdapter;
+  /** Performance runs only (task 28): where step timings go. Absent means nothing is measured. */
+  timing?: TimingSink;
 }
 let fallbackModel: ModelAdapter | undefined;
 export const modelOf = (deps: { model?: ModelAdapter }): ModelAdapter => deps.model ?? (fallbackModel ??= createFakeProvider());
@@ -123,7 +126,7 @@ export async function runIntake(deps: IntakeDeps, input: IntakeInput): Promise<I
       : mapIntakeError(input, err, st);
   let committed: IntakeResult;
   try {
-    committed = await withExecutionTx(deps.db, 'intake', (trx) => intakeTx(deps, trx, input, ids, stage, undefined));
+    committed = await timed(deps.timing, 'intake_tx', () => withExecutionTx(deps.db, 'intake', (trx) => intakeTx(deps, trx, input, ids, stage, undefined)));
   } catch (err) {
     if (err instanceof DeterministicOperationError) {
       // A local operation that will fail again ends the request as FAILED, recorded without any effect (R31.5).
@@ -355,7 +358,7 @@ async function intakeTx(
     status = 'INCOMPLETE';
   } else {
     try {
-      ev = evaluate(evalReq, snapshot, now);
+      ev = timedSync(deps.timing, 'evaluate', () => evaluate(evalReq, snapshot, now));
     } catch {
       ev = null;
     }

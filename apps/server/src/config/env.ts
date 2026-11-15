@@ -16,6 +16,8 @@ export interface AppConfig {
   secureCookies: boolean;
   cookieName: string;
   webRoot: string | null;
+  /** Performance runs only (task 28): a file the server appends step timings to. Null means nothing is measured. Never holds a payload or an identifier. */
+  timingLog: string | null;
   /**
    * R12.10: how long an approval stays valid, in MILLISECONDS here (the variable is in minutes). Counted from the APPROVE
    * transaction's server time and stored on the approval row, so changing it later never rewrites an existing approval.
@@ -93,6 +95,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     secureCookies,
     cookieName: secureCookies ? '__Host-pgg_session' : 'pgg_session',
     webRoot: env.WEB_ROOT ?? null,
+    timingLog: env.PGG_TIMING_LOG ? env.PGG_TIMING_LOG : null,
     approvalValidityMs: Math.round(readPeriod(env, 'PGG_APPROVAL_VALIDITY_MINUTES', 'minutes', DEFAULT_APPROVAL_VALIDITY_MINUTES) * 60_000),
     approvalTaskExpiryMs: Math.round(readPeriod(env, 'PGG_APPROVAL_TASK_EXPIRY_HOURS', 'hours', DEFAULT_APPROVAL_TASK_EXPIRY_HOURS) * 3_600_000),
     modelTimeoutMs: readMs(env, 'PGG_MODEL_TIMEOUT_MS', DEFAULT_MODEL_TIMEOUT_MS),

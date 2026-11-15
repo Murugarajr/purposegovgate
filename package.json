@@ -35,6 +35,7 @@
     "operator": "tsx --env-file=.env apps/server/src/operator.ts",
     "start:server": "tsx --env-file=.env apps/server/src/index.ts",
     "start:agent": "tsx --env-file=.env apps/agent/src/index.ts",
+    "perf": "tsx scripts/perf.ts",
     "ci:local": "bash scripts/ci-local.sh"
   },
   "devDependencies": {

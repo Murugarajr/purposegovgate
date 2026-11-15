@@ -126,7 +126,7 @@ export async function runResetCommand(group: 'reset' | 'maintenance', args: stri
         return 1;
       }
       case 'export': {
-        const r = await resetExport(ctx, { out: flag(rest, '--out') ?? '', roots: { repoRoot: REPO_ROOT, webRoots: [`${REPO_ROOT}apps/web`] }, signal: controller.signal });
+        const r = await resetExport(ctx, { out: flag(rest, '--out') ?? '', roots: { repoRoot: REPO_ROOT, webRoots: [`${REPO_ROOT}apps/web`, ...(env.WEB_ROOT ? [env.WEB_ROOT] : [])] }, signal: controller.signal });
         say(`export written (${r.requests} requests, ${r.auditEvents} audit events, ${r.bytes} bytes, sha256 ${r.sha256}).`,
           'It is a redacted summary, mode 0600. Keep it where only you can read it, do not upload or commit it, and delete it when it is no longer needed. Audit history before the reset does not survive teardown.');
         return 0;
