@@ -158,6 +158,9 @@ export interface PlanSummary {
   tier_changes: { use_case_id: string; from: string; to: string }[];
 }
 export const api = {
+  /** S5 views: plain GET and POST of the human API (session cookie, and the CSRF token on POST). The server decides what each caller may see or do. */
+  get: <T,>(path: string) => request<T>('GET', path),
+  post: <T = Record<string, unknown>>(path: string, body: unknown) => request<T>('POST', path, body),
   govState: () => request<GovernanceState>('GET', '/governance/state'),
   govConfig: () => request<{ config_version: number; document: unknown }>('GET', '/governance/config'),
   govPost: <T = Record<string, unknown>>(path: string, body: unknown) => request<T>('POST', `/governance/${path}`, body),

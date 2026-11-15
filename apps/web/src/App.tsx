@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, api, setCsrfToken, type OutboxEntry, type QueueTask, type ReleaseBody, type RequestSummary, type SessionBody, type Timeline, type Turn } from './api';
 import { Governance } from './Governance';
+import { Monitoring } from './Monitoring';
+import { AgentView, AssetView, AuditView, Dashboard, LimitationsView, Themed } from './Views';
 import { TierBadge, TierLegend } from './Tier';
 import { decisionLabel, decisionTone, errorText, eventText, formatTime } from './text';
 
@@ -314,7 +316,7 @@ function ApprovalQueue() {
   }
   return (
     <section aria-labelledby="aq-h">
-      <h1 id="aq-h">Approval queue</h1>
+      <h1 id="aq-h"><Themed theme="Threshold" plain="Approval queue" /></h1>
       <p className="muted">Tasks you can decide, and your own requests waiting for someone else. Parameters you may not see are not displayed.</p>
       <TierLegend />
       <button type="button" className="secondary" onClick={() => void load()}>Refresh</button>
@@ -405,7 +407,7 @@ function TimelineView({ id, canExport }: { id: string; canExport: boolean }) {
   return (
     <section aria-labelledby="tl-h">
       <p><a href="#/requests">← All requests</a></p>
-      <h1 id="tl-h">Audit timeline</h1>
+      <h1 id="tl-h"><Themed theme="Black ledger" plain="Audit timeline" /></h1>
       {error && <p role="alert" className="error">{error}</p>}
       {!data && !error && <p role="status" className="muted">Loading…</p>}
       {data && (
@@ -466,11 +468,35 @@ export function App() {
     api.session().then(accept, () => accept(null));
   }, [accept]);
 
+
+  const [route, queryText = ''] = hash.replace(/^#/, '').split('?');
+  const query = new URLSearchParams(queryText);
+  // Keyboard and screen-reader users: after a route change focus moves to the new page heading, and the document title names the page (WCAG 2.4.2, 2.4.3).
+  const firstRoute = useRef(true);
+  useEffect(() => {
+    if (session === undefined || session === null) return;
+    if (firstRoute.current) {
+      firstRoute.current = false;
+      return;
+    }
+    let tries = 0;
+    let raf = 0;
+    const focusHeading = () => {
+      const h = document.querySelector<HTMLElement>('main h1');
+      if (h) {
+        h.setAttribute('tabindex', '-1');
+        h.focus({ preventScroll: false });
+        document.title = `${h.textContent ?? 'PurposeGovGate'} · PurposeGovGate`;
+      } else if (tries++ < 30) raf = requestAnimationFrame(focusHeading);
+    };
+    raf = requestAnimationFrame(focusHeading);
+    return () => cancelAnimationFrame(raf);
+  }, [route, queryText, session]);
   if (session === undefined) return <p role="status" className="muted center">Loading…</p>;
   if (session === null) return <Login onSession={accept} />;
-
-  const route = hash.replace(/^#/, '');
   const timelineId = /^\/requests\/([0-9a-f-]{36})$/i.exec(route)?.[1];
+  const agentId = /^\/agents\/([0-9a-f-]{36})$/i.exec(route)?.[1];
+  const assetMatch = /^\/assets\/(usecases|datasets|tools)\/([0-9a-f-]{36})$/i.exec(route);
   const logout = async () => {
     try {
       await api.logout();
@@ -482,21 +508,38 @@ export function App() {
 
   return (
     <>
+      <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to main content</a>
       <header>
         <strong className="brand">PurposeGovGate</strong>
         <nav aria-label="Main">
+          <a href="#/dashboard" aria-current={route === '/dashboard' ? 'page' : undefined}>Dashboard</a>
           <a href="#/" aria-current={route === '/' ? 'page' : undefined}>Demo console</a>
           <a href="#/approvals" aria-current={route === '/approvals' ? 'page' : undefined}>Approvals</a>
           <a href="#/requests" aria-current={route.startsWith('/requests') ? 'page' : undefined}>Requests</a>
+          <a href="#/audit" aria-current={route === '/audit' ? 'page' : undefined}>Audit search</a>
+          {(session.account.roles.some((r) => GOVERNANCE_ROLES.includes(r)) || session.account.roles.includes('Auditor')) && <a href="#/monitoring" aria-current={route === '/monitoring' ? 'page' : undefined}>Monitoring</a>}
           <a href="#/outbox" aria-current={route === '/outbox' ? 'page' : undefined}>Outbox</a>
           {session.account.roles.some((r) => GOVERNANCE_ROLES.includes(r)) && <a href="#/governance" aria-current={route === '/governance' ? 'page' : undefined}>Governance</a>}
+          <a href="#/limitations" aria-current={route === '/limitations' ? 'page' : undefined}>Limitations</a>
         </nav>
         <span className="who-am-i">{session.account.displayName}</span>
         <button type="button" className="secondary" onClick={() => void logout()}>Sign out</button>
       </header>
-      <main>
+      <main id="main" tabIndex={-1}>
         {timelineId ? (
           <TimelineView id={timelineId} canExport={session.account.roles.some((r) => r === 'Auditor' || r === 'Administrator')} />
+        ) : agentId ? (
+          <AgentView id={agentId} />
+        ) : assetMatch ? (
+          <AssetView kind={assetMatch[1]!.toLowerCase()} id={assetMatch[2]!} />
+        ) : route === '/dashboard' ? (
+          <Dashboard />
+        ) : route === '/audit' ? (
+          <AuditView query={query} />
+        ) : route === '/monitoring' ? (
+          <Monitoring roles={session.account.roles} />
+        ) : route === '/limitations' ? (
+          <LimitationsView />
         ) : route === '/requests' ? (
           <Requests />
         ) : route === '/outbox' ? (

@@ -58,3 +58,6 @@ export async function say(page: Page, message: string) {
   await page.getByRole('textbox', { name: 'Message' }).fill(message);
   await page.getByRole('button', { name: 'Send' }).click();
 }
+
+/** A link of the main navigation (the dashboard also repeats some of them in its body, so a page-wide name match would be ambiguous). */
+export const navLink = (page: Page, name: string) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true });
