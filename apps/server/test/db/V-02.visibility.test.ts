@@ -22,6 +22,7 @@ const D2 = '00000000-0000-4000-8000-0000000000fa';
 const D3 = '00000000-0000-4000-8000-0000000000fb'; // linked to no use case at all
 const U2OWNER = '00000000-0000-4000-8000-0000000000b4';
 const FLOATING = '00000000-0000-4000-8000-0000000000b5'; // holds the Business Owner ROLE but is assigned to no use case
+const U2SEC = '00000000-0000-4000-8000-0000000000b6'; // a Security Owner assigned to the SECOND use case only
 const PW = 'Vis!Test-Password-2031';
 let u1req: { requestId: string; decisionId: string };
 let u2req: { requestId: string; decisionId: string };
@@ -35,13 +36,15 @@ beforeAll(async () => {
   const hash = await hashPassword(PW);
   h.secrets.passwords['u2-owner'] = PW;
   h.secrets.passwords['floating-owner'] = PW;
+  h.secrets.passwords['u2-security'] = PW;
   await mk.resetMonitor();
   await k.govern(`
     insert into accounts (id, username, display_name, password_hash, roles) values
       ('${U2OWNER}', 'u2-owner', 'Second Use Case Owner (synthetic)', '${hash}', '{"Business Owner"}'),
-      ('${FLOATING}', 'floating-owner', 'Unassigned Owner (synthetic)', '${hash}', '{"Business Owner"}') on conflict do nothing;
+      ('${FLOATING}', 'floating-owner', 'Unassigned Owner (synthetic)', '${hash}', '{"Business Owner"}'),
+      ('${U2SEC}', 'u2-security', 'Second Use Case Security Owner (synthetic)', '${hash}', '{"Security Owner"}') on conflict do nothing;
     insert into use_cases (id, name, description, intended_purpose, risk_tier, deployment_environment, status, version) values ('${U2}', 'Second Use Case (synthetic)', 'd', 'p', 'LOW', 'DEV', 'ACTIVE', 1);
-    insert into use_case_owners (use_case_id, role, account_id) values ('${U2}', 'BUSINESS_OWNER', '${U2OWNER}');
+    insert into use_case_owners (use_case_id, role, account_id) values ('${U2}', 'BUSINESS_OWNER', '${U2OWNER}'), ('${U2}', 'SECURITY_OWNER', '${U2SEC}');
     insert into agents (id, name, version, description, environment, approved_purpose, use_case_id, owner_account_id, status) values ('${A2}', 'SecondAgent v1.0', '1.0.0', 'd', 'DEV', 'p', '${U2}', '${U2OWNER}', 'ACTIVE');
     insert into datasets (id, name, version, owner_account_id, classification, description, source_system, approved_purposes, status, fields) values
       ('${D2}', 'second_dataset', '1.0', '${U2OWNER}', 'INTERNAL', 'd', 's', '[]', 'ACTIVE', '[{"name":"a","classification":"INTERNAL"}]'),
@@ -61,7 +64,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await mk.resetMonitor();
   await k.govern(`delete from use_case_assets where use_case_id = '${U2}'; delete from datasets where id in ('${D2}', '${D3}'); delete from agents where id = '${A2}' and not exists (select 1 from action_requests where agent_id = '${A2}');`).catch(() => undefined);
-  await h.owner(`begin; set local session_replication_role = replica; update action_requests set agent_id = '${IDS.agent}', requester_account_id = (select id from accounts where username = 'demo-requester') where agent_id = '${A2}'; delete from agents where id = '${A2}'; delete from use_case_owners where use_case_id = '${U2}'; delete from use_cases where id = '${U2}'; delete from datasets where id in ('${D2}', '${D3}'); delete from accounts where id in ('${U2OWNER}', '${FLOATING}'); delete from mcp_tokens; commit`);
+  await h.owner(`begin; set local session_replication_role = replica; update action_requests set agent_id = '${IDS.agent}', requester_account_id = (select id from accounts where username = 'demo-requester') where agent_id = '${A2}'; delete from agents where id = '${A2}'; delete from customer_messages_demo where request_id in ('${u1req.requestId}', '${u2req.requestId}'); delete from use_case_owners where use_case_id = '${U2}'; delete from use_cases where id = '${U2}'; delete from datasets where id in ('${D2}', '${D3}'); delete from accounts where id in ('${U2OWNER}', '${FLOATING}', '${U2SEC}'); delete from mcp_tokens; commit`);
   await op.destroy();
   await govKit(h, k).resetBaseline();
   await h.close();
@@ -206,6 +209,65 @@ describe('a plain Requester sees only their own requests and summaries', () => {
     expect((await get('demo-requester', `/api/v1/requests/${u1req.requestId}/timeline`)).status).toBe(200);
     expect((await get('demo-requester', `/api/v1/requests/${u2req.requestId}/timeline`)).status).toBe(404);
     expect((await get('demo-requester', '/api/v1/requests')).json.requests.map((r: any) => r.id)).not.toContain(u2req.requestId);
+  });
+});
+describe('S5 repair: the existing /requests and /outbox use the one visibility definition, and an assigned Security Owner sees only their use case', () => {
+  // Added with the S5 repair. These three tests establish exactly what they assert and nothing wider: the request list, the Demonstration Outbox, and one more owner role.
+  const outboxOf = async (who: string) => ((await get(who, '/api/v1/outbox')).json.entries as { requestId: string }[]).map((e) => e.requestId);
+  const requestIdsOf = async (who: string) => ((await get(who, '/api/v1/requests')).json.requests as { id: string }[]).map((r) => r.id);
+  it('an owner who is not assigned to a use case cannot see its requests in /requests: the unassigned owner sees neither use case, and the second use case\'s owner sees only their own', async () => {
+    expect((await get('floating-owner', '/api/v1/requests')).status).toBe(200);
+    const floating = await requestIdsOf('floating-owner');
+    expect(floating).not.toContain(u1req.requestId);
+    expect(floating).not.toContain(u2req.requestId);
+    const second = await requestIdsOf('u2-owner');
+    expect(second).toContain(u2req.requestId);
+    expect(second).not.toContain(u1req.requestId); // another use case's request
+    const first = await requestIdsOf('demo-business-owner');
+    expect(first).toContain(u1req.requestId);
+    expect(first).not.toContain(u2req.requestId);
+    // The list agrees with what the database says each person may see.
+    expect([...second].sort()).toEqual([...(await visibleRequests('u2-owner'))].sort());
+    expect([...floating].sort()).toEqual([...(await visibleRequests('floating-owner'))].sort());
+  });
+  it('an owner who is not assigned to a use case cannot see its Demonstration Outbox entries in /outbox', async () => {
+    await h.owner(`insert into customer_messages_demo (request_id, body) values ($1, 'outbox entry of the first use case (synthetic)'), ($2, 'outbox entry of the second use case (synthetic)')`, [u1req.requestId, u2req.requestId]);
+    const floating = await outboxOf('floating-owner');
+    expect(floating).not.toContain(u1req.requestId);
+    expect(floating).not.toContain(u2req.requestId);
+    const second = await outboxOf('u2-owner');
+    expect(second).toContain(u2req.requestId);
+    expect(second).not.toContain(u1req.requestId);
+    const first = await outboxOf('demo-business-owner');
+    expect(first).toContain(u1req.requestId);
+    expect(first).not.toContain(u2req.requestId);
+    // The all-object roles still see both, and the requester of the first request sees only theirs.
+    expect(await outboxOf('demo-admin')).toEqual(expect.arrayContaining([u1req.requestId, u2req.requestId]));
+    const requester = await outboxOf('demo-requester');
+    expect(requester).toContain(u1req.requestId);
+    expect(requester).not.toContain(u2req.requestId);
+  });
+  it('a Security Owner assigned to a use case sees only that use case: the seeded one the first, a second one the second', async () => {
+    const first = await get('demo-security-owner', '/api/v1/dashboard');
+    expect(first.json.scope).toBe('OWNER');
+    expect(first.json.inventory.agents.items.map((a: any) => a.name)).toEqual(['SupportRefundAgent v1.0']);
+    expect(first.json.inventory.useCases.items.map((u: any) => u.name)).toEqual(['Customer Support Refund Assistant']);
+    expect((await get('demo-security-owner', `/api/v1/agents/${A2}`)).status).toBe(404);
+    expect((await get('demo-security-owner', `/api/v1/requests/${u2req.requestId}/timeline`)).status).toBe(404);
+    expect((await get('demo-security-owner', '/api/v1/alerts')).json.items.map((a: any) => a.id)).not.toContain(alertU2);
+    expect(await requestIdsOf('demo-security-owner')).not.toContain(u2req.requestId);
+    const second = await get('u2-security', '/api/v1/dashboard');
+    expect(second.json.scope).toBe('OWNER');
+    expect(second.json.inventory.agents.items.map((a: any) => a.name)).toEqual(['SecondAgent v1.0']);
+    expect(second.json.inventory.datasets.items.map((x: any) => x.name)).toEqual(['second_dataset']);
+    expect((await get('u2-security', `/api/v1/agents/${IDS.agent}`)).status).toBe(404);
+    expect((await get('u2-security', `/api/v1/requests/${u1req.requestId}/timeline`)).status).toBe(404);
+    expect((await get('u2-security', '/api/v1/alerts')).json.items.map((a: any) => a.id)).toEqual([alertU2]);
+    const mine = await visibleRequests('u2-security');
+    expect(mine).toContain(u2req.requestId);
+    expect(mine).not.toContain(u1req.requestId);
+    expect((await pageAll('u2-security')).total).toBe(await eventsFor(mine, false));
+    expect(await requestIdsOf('u2-security')).toEqual([u2req.requestId]);
   });
 });
 describe('the MCP read API: the intersection of token scopes, current authorization and object-level visibility', () => {

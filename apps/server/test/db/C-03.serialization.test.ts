@@ -2,6 +2,7 @@ import pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { dbUrl } from '../../src/config/db-urls';
 import { assertReadCommitted, withExecutionTx } from '../../src/db/tx';
+import { scanOnce } from '../../src/monitor/worker';
 import { createBarrierDb, type BarrierDb } from './barrier';
 import { IDS, startHarness, type Harness } from './harness';
 import { GOV, refundKit } from './refund-kit';
@@ -85,7 +86,7 @@ describe('C-03: every step boundary of the execute path, and of the suspension p
     expect(points.length).toBeGreaterThan(8);
     for (const p of points) {
       const a = await k.authorized();
-      const armed = bdb.arm({ kind: 'shared', before: p });
+      const armed = bdb.arm({ kind: 'shared', before: p, skip: 1 }); // skip T_start (S5 repair of D3): this test pauses the COMMIT-POINT transaction, as it always did
       const exec = k.execute(a.requestId, a.ref);
       await armed.waitReached();
       const susp = suspend();
@@ -99,6 +100,27 @@ describe('C-03: every step boundary of the execute path, and of the suspension p
       await resumeOpen();
     }
   }, 180_000);
+
+  it('S5 repair: a suspension that lands while T_start is paused settles the request first: the attempt applies nothing, and its start (recorded while the request was AUTHORIZED) is counted once with no terminal row', async () => {
+    const a = await k.authorized();
+    const armed = bdb.arm({ kind: 'shared', before: 'commit', when: /usage_starts/ }); // T_start, paused before its COMMIT (the commit transaction also reads usage_starts, but it comes later)
+    const exec = k.execute(a.requestId, a.ref);
+    await armed.waitReached();
+    const susp = suspend();
+    expect(await waitExclusive()).toBe(true);
+    armed.release();
+    const [e, s] = await Promise.all([exec, susp]);
+    expect(s.status).toBe(200);
+    // The suspension closes every open request of the Agent (it commits as soon as T_start releases the lock), so the commit transaction finds the request already DENIED and only reports it.
+    expect(e.json).toMatchObject({ status: 'DENIED', primary_reason_code: 'AGENT_NOT_ACTIVE' });
+    expect(await k.refundRows(a.requestId)).toBe(0);
+    const starts = await h.owner<{ start_id: string }>('select start_id from usage_starts where request_id = $1', [a.requestId]);
+    expect(starts, 'the attempt began: T_start committed while the request was AUTHORIZED').toHaveLength(1);
+    expect(await h.owner('select attempt_id from execution_attempts where request_id = $1', [a.requestId]), 'it never reached a commit point, so no terminal row').toEqual([]);
+    await scanOnce({ db: h.db });
+    expect((await h.owner('select fact_id from usage_facts where request_id = $1', [a.requestId])).length, 'counted once; a documented limit of the start definition').toBe(1);
+    await resumeOpen();
+  });
 
   it('execute started while a suspension is paused at its first statements, its last statements, or before COMMIT: the execute always sees the suspension: DENIED AGENT_NOT_ACTIVE and no fixture row', async () => {
     expect((await suspend()).status).toBe(200);

@@ -15,6 +15,11 @@ export interface BarrierPlan {
   before: number | 'commit';
   /** Optional: only pause a transaction that has issued a statement matching this (for example, one touching a given table). */
   when?: RegExp;
+  /**
+   * Optional: let this many governed transactions of `kind` start (and finish) before the plan applies, counted from `arm()`. Absent keeps the original meaning: the first
+   * transaction of the kind that reaches the point. An execute now begins with the short T_start transaction (S5 repair of D3), so `skip: 1` aims at its commit point.
+   */
+  skip?: number;
 }
 export interface Armed {
   /** Resolves when the matching transaction is paused at the barrier. */
@@ -33,6 +38,8 @@ class BarrierControl {
   openGate: () => void = () => {};
   /** Statement lists of the most recent transaction of each kind, for discovering how many steps a path has. */
   readonly lastStatements: Record<TxKind, string[]> = { shared: [], exclusive: [] };
+  /** Governed transactions of the armed plan's kind that have started since `arm()` (used by `plan.skip`). */
+  seen = 0;
   /** When set, rewrites the isolation level of every governed transaction at BEGIN (C-03c only). */
   forceIsolation: 'repeatable read' | 'serializable' | null = null;
 }
@@ -44,13 +51,13 @@ function kindOf(stmts: string[]): TxKind | null {
 }
 
 class BarrierDriver extends PostgresDriver {
-  readonly #tx = new WeakMap<object, { stmts: string[] }>();
+  readonly #tx = new WeakMap<object, { stmts: string[]; ordinal: number | undefined }>();
   constructor(config: PostgresDialectConfig, private readonly ctl: BarrierControl) {
     super(config);
   }
   override async acquireConnection(options?: Parameters<PostgresDriver['acquireConnection']>[0]): Promise<DatabaseConnection> {
     const real = await super.acquireConnection(options);
-    const state = { stmts: [] as string[] };
+    const state = { stmts: [] as string[], ordinal: undefined as number | undefined };
     const ctl = this.ctl;
     const proxy: DatabaseConnection = new Proxy(real, {
       get(target, prop) {
@@ -58,6 +65,7 @@ class BarrierDriver extends PostgresDriver {
           return async (q: { sql: string }) => {
             if (/^begin|^start transaction/i.test(q.sql)) {
               state.stmts = [];
+              state.ordinal = undefined;
               if (ctl.forceIsolation && /isolation level/i.test(q.sql)) {
                 return target.executeQuery({ ...(q as object), sql: `start transaction isolation level ${ctl.forceIsolation}` } as never);
               }
@@ -65,7 +73,8 @@ class BarrierDriver extends PostgresDriver {
               const idx = state.stmts.length;
               state.stmts.push(q.sql);
               const plan = ctl.plan;
-              if (plan && !ctl.fired && typeof plan.before === 'number' && idx === plan.before && kindOf(state.stmts) === plan.kind && (!plan.when || plan.when.test(state.stmts.join('\n')))) {
+              if (plan && state.ordinal === undefined && kindOf(state.stmts) === plan.kind) state.ordinal = ctl.seen++;
+              if (plan && !ctl.fired && typeof plan.before === 'number' && idx === plan.before && kindOf(state.stmts) === plan.kind && (plan.skip === undefined || state.ordinal === plan.skip) && (!plan.when || plan.when.test(state.stmts.join('\n')))) {
                 ctl.fired = true;
                 ctl.resolveReached();
                 await ctl.gate;
@@ -89,7 +98,7 @@ class BarrierDriver extends PostgresDriver {
       const kind = kindOf(state.stmts);
       if (kind) ctl.lastStatements[kind] = [...state.stmts];
       const plan = ctl.plan;
-      if (plan && !ctl.fired && plan.before === 'commit' && kind === plan.kind && (!plan.when || plan.when.test(state.stmts.join('\n')))) {
+      if (plan && !ctl.fired && plan.before === 'commit' && kind === plan.kind && (plan.skip === undefined || state.ordinal === plan.skip) && (!plan.when || plan.when.test(state.stmts.join('\n')))) {
         ctl.fired = true;
         ctl.resolveReached();
         await ctl.gate;
@@ -127,6 +136,7 @@ export function createBarrierDb(connectionString: string, opts: { max?: number }
     arm(plan) {
       ctl.plan = plan;
       ctl.fired = false;
+      ctl.seen = 0;
       const reached = new Promise<void>((res) => {
         ctl.resolveReached = res;
       });

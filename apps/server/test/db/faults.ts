@@ -16,7 +16,47 @@ export type FaultPlan =
   /** COMMIT is never forwarded to PostgreSQL: `onBlocked` fires right before it would be, and the call then hangs forever (K-01). */
   | { kind: 'blockBeforeCommit'; when: RegExp; onBlocked: () => void }
   /** A statement fails with the given SQLSTATE before it reaches PostgreSQL (R-02: serialization failure and the like). */
-  | { kind: 'failStatement'; when: RegExp; code: string; /** Fail this many matching statements (default 1). */ times?: number };
+  | { kind: 'failStatement'; when: RegExp; code: string; /** Fail this many matching statements (default 1). */ times?: number }
+  /**
+   * The first matching statement after `hold.arm()` is paused BEFORE it reaches PostgreSQL until `hold.release()`. The transaction it belongs to has already begun, so its
+   * `now()` is fixed while it waits: this places another transaction's whole life between a transaction's BEGIN and its first lock (the price-attribution boundary, M-05).
+   */
+  | { kind: 'holdStatement'; when: RegExp; hold: StatementHold };
+
+export interface StatementHold {
+  armed: boolean;
+  /** Matching statements that pass before the next one is held (0 holds the first). */
+  skip: number;
+  /** Settles when a statement is being held. Replaced by every `arm()`. */
+  engaged: Promise<void>;
+  releasePromise: Promise<void>;
+  arm(skip?: number): void;
+  release(): void;
+  engage(): Promise<void>;
+}
+export function createStatementHold(): StatementHold {
+  let onEngaged: () => void = () => {};
+  let onRelease: () => void = () => {};
+  const hold: StatementHold = {
+    armed: false,
+    skip: 0,
+    engaged: Promise.resolve(),
+    releasePromise: Promise.resolve(),
+    arm(skip = 0) {
+      hold.armed = true;
+      hold.skip = skip;
+      hold.engaged = new Promise<void>((r) => { onEngaged = r; });
+      hold.releasePromise = new Promise<void>((r) => { onRelease = r; });
+    },
+    release() { onRelease(); },
+    async engage() {
+      hold.armed = false;
+      onEngaged();
+      await hold.releasePromise;
+    },
+  };
+  return hold;
+}
 
 interface Tracked {
   stmts: string[];
@@ -46,6 +86,10 @@ class FaultDriver extends PostgresDriver {
           return async (q: { sql: string }) => {
             if (/^begin|^start transaction/i.test(q.sql)) state.stmts = [];
             else state.stmts.push(q.sql);
+            if (plan.kind === 'holdStatement' && plan.hold.armed && plan.when.test(q.sql)) {
+              if (plan.hold.skip > 0) plan.hold.skip -= 1;
+              else await plan.hold.engage();
+            }
             if (plan.kind === 'failStatement' && plan.when.test(q.sql) && (plan.times ? countFailure() : !fired())) {
               markFired();
               throw Object.assign(new Error('injected failure'), { code: plan.code });
@@ -64,7 +108,7 @@ class FaultDriver extends PostgresDriver {
   override async commitTransaction(connection: DatabaseConnection): Promise<void> {
     const state = this.#tracked.get(connection)!;
     const plan = this.plan;
-    const hit = plan.kind !== 'failStatement' && !this.#fired && plan.when.test(state.stmts.join('\n'));
+    const hit = plan.kind !== 'failStatement' && plan.kind !== 'holdStatement' && !this.#fired && plan.when.test(state.stmts.join('\n'));
     if (!hit) return super.commitTransaction(connection as never);
     this.#fired = true;
     if (plan.kind === 'dropResponseAfterCommit') {

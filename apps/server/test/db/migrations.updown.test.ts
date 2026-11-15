@@ -50,7 +50,7 @@ afterAll(async () => {
   await admin((c) => c.query(`DROP DATABASE IF EXISTS ${NAME} WITH (FORCE)`));
 });
 
-const ALL = ['0001_roles', '0002_core_schema', '0003_approvals_execution', '0004_governance', '0005_integration_registration', '0006_hosted_dispatch', '0007_monitoring', '0008_mcp_tokens'];
+const ALL = ['0001_roles', '0002_core_schema', '0003_approvals_execution', '0004_governance', '0005_integration_registration', '0006_hosted_dispatch', '0007_monitoring', '0008_mcp_tokens', '0009_usage_starts'];
 /** Reverts one migration at a time until `name` has been reverted. Returns every migration reverted, newest first. A refusal rejects. */
 async function downThrough(name: string): Promise<string[]> {
   const out: string[] = [];
@@ -86,8 +86,8 @@ describe('migrations.updown', () => {
   });
 
   it('reverts one migration at a time', async () => {
-    expect(await migrateDown(opts(), { all: false })).toEqual(['0008_mcp_tokens']);
-    expect((await migrationStatus(opts())).pending).toEqual(['0008_mcp_tokens']);
+    expect(await migrateDown(opts(), { all: false })).toEqual(['0009_usage_starts']);
+    expect((await migrationStatus(opts())).pending).toEqual(['0009_usage_starts']);
     await migrateUp(opts());
   });
   it('0004 adds the governance tables, an explicit absence reason for old configuration rows, and no unlisted privilege', async () => {
@@ -151,9 +151,9 @@ describe('migrations.updown', () => {
     } finally {
       await c.end();
     }
-    expect(await downThrough('0006_hosted_dispatch')).toEqual(['0008_mcp_tokens', '0007_monitoring', '0006_hosted_dispatch']); // none of these hold rows here, so they go down first
+    expect(await downThrough('0006_hosted_dispatch')).toEqual(['0009_usage_starts', '0008_mcp_tokens', '0007_monitoring', '0006_hosted_dispatch']); // none of these hold rows here, so they go down first
     await expect(migrateDown(opts(), { all: false })).rejects.toThrow(/key_hash/);
-    expect((await migrationStatus(opts())).pending).toEqual(['0006_hosted_dispatch', '0007_monitoring', '0008_mcp_tokens']);
+    expect((await migrationStatus(opts())).pending).toEqual(['0006_hosted_dispatch', '0007_monitoring', '0008_mcp_tokens', '0009_usage_starts']);
     const c2 = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
     await c2.connect();
     try {
@@ -166,7 +166,7 @@ describe('migrations.updown', () => {
       await c2.end();
     }
     expect(await migrateDown(opts(), { all: false })).toEqual(['0005_integration_registration']);
-    expect(await migrateUp(opts())).toEqual(['0005_integration_registration', '0006_hosted_dispatch', '0007_monitoring', '0008_mcp_tokens']);
+    expect(await migrateUp(opts())).toEqual(['0005_integration_registration', '0006_hosted_dispatch', '0007_monitoring', '0008_mcp_tokens', '0009_usage_starts']);
     // The seeded row survived down and up.
     const c3 = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
     await c3.connect();
@@ -226,7 +226,7 @@ describe('migrations.updown', () => {
     } finally {
       await c.end();
     }
-    // 0008 may already be down (the refused attempt reverted it first), so bring everything up to date again.
+    // 0008 and 0009 are already down (the refused attempt reverted them first), so bring everything up to date again.
     await migrateUp(opts());
     expect((await migrationStatus(opts())).pending).toEqual([]);
   });
@@ -256,7 +256,7 @@ describe('migrations.updown', () => {
       await c.query(`update mcp_tokens set revoked_at = now(), revoked_by_operator = 'op', revoke_reason = 'test'`);
       await expect(c.query(`update mcp_tokens set revoked_at = null, revoked_by_operator = null`)).rejects.toThrow(/stays revoked|revocation_complete/);
       // Down refuses while any token record exists.
-      await expect(migrateDown(opts(), { all: false })).rejects.toThrow(/MCP token records exist/);
+      await expect(downThrough('0008_mcp_tokens')).rejects.toThrow(/MCP token records exist/); // 0009 holds nothing here, so it went down first
       expect((await c.query(`select count(*)::int n from mcp_tokens`)).rows[0].n).toBe(1);
       await c.query('BEGIN');
       await c.query('set local session_replication_role = replica');
@@ -266,7 +266,68 @@ describe('migrations.updown', () => {
       await c.end();
     }
     expect(await migrateDown(opts(), { all: false })).toEqual(['0008_mcp_tokens']);
-    expect(await migrateUp(opts())).toEqual(['0008_mcp_tokens']);
+    expect(await migrateUp(opts())).toEqual(['0008_mcp_tokens', '0009_usage_starts']);
+  });
+  it('0009: a durable invocation start is append-only, priced, references a configuration version, is read-only to the monitor, and down refuses while one exists', async () => {
+    const c = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
+    await c.connect();
+    try {
+      await c.query('SET search_path TO pgg');
+      const priv = async (role: string, p: string) => (await c.query(`select has_table_privilege($1, 'pgg.usage_starts', $2) as ok`, [role, p])).rows[0].ok as boolean;
+      expect({ select: await priv('pgg_app', 'SELECT'), insert: await priv('pgg_app', 'INSERT'), update: await priv('pgg_app', 'UPDATE'), delete: await priv('pgg_app', 'DELETE'), truncate: await priv('pgg_app', 'TRUNCATE') })
+        .toEqual({ select: true, insert: true, update: false, delete: false, truncate: false });
+      expect({ select: await priv('pgg_view', 'SELECT'), insert: await priv('pgg_view', 'INSERT'), update: await priv('pgg_view', 'UPDATE'), delete: await priv('pgg_view', 'DELETE') })
+        .toEqual({ select: true, insert: false, update: false, delete: false }); // the monitor only reads starts; it copies them into usage_facts
+      expect(await priv('pgg_operator', 'SELECT')).toBe(false);
+      // A usage fact no longer needs an attempt row (a start whose attempt never wrote a terminal row has none), and an attempt row references its start.
+      const fks = (await c.query(`select conname from pg_constraint where conrelid = 'pgg.usage_facts'::regclass and contype = 'f' order by 1`)).rows.map((r) => r.conname);
+      expect(fks).not.toContain('usage_facts_fact_id_fkey');
+      const col = (await c.query(`select is_nullable from information_schema.columns where table_schema='pgg' and table_name='execution_attempts' and column_name='start_id'`)).rows[0];
+      expect(col.is_nullable).toBe('YES'); // rows written before 0009 and test fixtures have none
+      // Rows are inserted with FK triggers off (the owner, as the other migration tests do): the shape, the CHECKs and the append-only trigger are what is under test.
+      const start = `insert into usage_starts (start_id, request_id, agent_id, kind, units, config_version, started_at) values ('00000000-0000-4000-8000-0000000009a1', gen_random_uuid(), gen_random_uuid(), 'TOOL', 1, 1, now())`;
+      await c.query('BEGIN');
+      await c.query('set local session_replication_role = replica');
+      await expect(c.query(start.replace("'TOOL'", "'OTHER'"))).rejects.toThrow(/usage_starts_kind_check/);
+      await c.query('ROLLBACK');
+      await c.query('BEGIN');
+      await c.query('set local session_replication_role = replica');
+      await expect(c.query(start.replace(', 1, 1, now()', ', -1, 1, now()'))).rejects.toThrow(/usage_starts_units_check/);
+      await c.query('ROLLBACK');
+      await c.query('BEGIN');
+      await c.query('set local session_replication_role = replica');
+      await expect(c.query(`insert into execution_attempts (attempt_id, request_id, kind, outcome, start_id) values (gen_random_uuid(), gen_random_uuid(), 'LOCAL', 'COMMITTED', gen_random_uuid())`)).rejects.toThrow(/execution_attempts_start_is_attempt/);
+      await c.query('ROLLBACK');
+      await c.query('BEGIN');
+      await c.query('set local session_replication_role = replica');
+      await c.query(start);
+      await c.query('COMMIT');
+      // The append-only trigger is not disabled by the owner under normal settings.
+      await expect(c.query(`update usage_starts set units = 0`)).rejects.toThrow();
+      await expect(c.query(`delete from usage_starts`)).rejects.toThrow();
+      // Down refuses while a start exists and deletes nothing.
+      await expect(migrateDown(opts(), { all: false })).rejects.toThrow(/invocation start evidence exists/);
+      expect((await c.query(`select count(*)::int n from usage_starts`)).rows[0].n).toBe(1);
+      await c.query('BEGIN');
+      await c.query('set local session_replication_role = replica');
+      await c.query('delete from usage_starts');
+      await c.query('COMMIT');
+    } finally {
+      await c.end();
+    }
+    // With no evidence, down removes the table and the column and puts the original reference back; up removes that reference again.
+    expect(await migrateDown(opts(), { all: false })).toEqual(['0009_usage_starts']);
+    const c2 = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });
+    await c2.connect();
+    try {
+      await c2.query('SET search_path TO pgg');
+      expect((await c2.query(`select to_regclass('pgg.usage_starts')::text as r`)).rows[0].r).toBeNull();
+      expect((await c2.query(`select count(*)::int n from pg_constraint where conname = 'usage_facts_fact_id_fkey'`)).rows[0].n).toBe(1);
+      expect((await c2.query(`select count(*)::int n from information_schema.columns where table_schema='pgg' and table_name='execution_attempts' and column_name='start_id'`)).rows[0].n).toBe(0);
+    } finally {
+      await c2.end();
+    }
+    expect(await migrateUp(opts())).toEqual(['0009_usage_starts']);
   });
   it('0006: hosted attempt history stays append-only, one dispatch per request, one terminal outcome per dispatch attempt, protected output tables, and least privilege', async () => {
     const c = new pg.Client({ connectionString: dbUrl('pgg_owner', NAME) });

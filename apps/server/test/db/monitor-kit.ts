@@ -16,7 +16,7 @@ export function monitorKit(h: Harness, _k?: ReturnType<typeof refundKit>) {
   const ownerTx = (statements: string) => h.owner(`begin; set local session_replication_role = replica; ${statements}; commit`);
   /** Removes every monitoring row (owner, triggers off). Test cleanup only: the behavior under test never deletes anything. */
   const resetMonitor = () =>
-    ownerTx(`delete from alert_evidence; delete from alerts; delete from monitor_processed; delete from usage_facts; delete from monitor_check_status; delete from monitor_state;
+    ownerTx(`delete from alert_evidence; delete from alerts; delete from monitor_processed; delete from usage_facts; delete from usage_starts; delete from monitor_check_status; delete from monitor_state;
       delete from monitoring_config_versions where version > 1; delete from phrase_lists where version > 1`);
   /** Moves existing facts to a chosen time. */
   const shift = (table: 'decisions' | 'execution_attempts' | 'draft_checks', key: string, ids: string[], when: Date) =>
