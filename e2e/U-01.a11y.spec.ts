@@ -145,9 +145,18 @@ test.describe('keyboard only (R21.2): no mouse, visible focus at every stop, foc
     await expect(page.getByText('needs approval from the Business Owner for exactly this text').last()).toBeVisible();
     const owner = await kbPerson(browser, 'demo-business-owner');
     await kbNavigate(owner, 'Approvals', /Approval queue/);
-    const idx = await owner.getByRole('listitem', { name: /Approval task for publish_message_tool/ }).evaluateAll((els) => els.findIndex((e) => (e.textContent ?? '').includes('DEMO_OUTBOX')));
-    expect(idx).toBeGreaterThanOrEqual(0);
-    for (let i = 0; i <= idx; i += 1) await tabTo(owner, 'Approve');
+    // The Approve button of THE PUBLISH TASK ITSELF, reached with Tab: the key presses go on until the focused element is that button. Counting Approve stops across the whole queue approved whichever task
+    // happened to sit first (a pending refund left by an earlier spec), so the result depended on what ran before.
+    const publishTask = owner.getByRole('listitem', { name: /Approval task for publish_message_tool/ }).filter({ hasText: 'DEMO_OUTBOX' }).first();
+    await expect(publishTask).toBeVisible();
+    const approve = publishTask.getByRole('button', { name: /^Approve/ });
+    let reached = false;
+    for (let presses = 0; presses < 200 && !reached; presses += 1) {
+      await owner.keyboard.press('Tab');
+      reached = await approve.evaluate((el) => el === document.activeElement);
+    }
+    expect(reached, 'Tab reaches the Approve button of the publish task').toBe(true);
+    await expectFocusVisible(owner);
     await activate(owner);
     await expect(owner.getByRole('status').filter({ hasText: 'Decision recorded' })).toBeVisible();
     await owner.context().close();
