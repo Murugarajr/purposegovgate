@@ -29,7 +29,14 @@ test('s5-monitoring: denials raise Alerts, each Alert is explained and owned, co
   const repeated = reviewer.getByRole('article', { name: /MON-REPEATED-DENIAL/ });
   await expect.poll(async () => { await reviewer.reload(); return repeated.count(); }, { timeout: 60_000, intervals: [3000] }).toBeGreaterThan(0);
   await expect(repeated.first()).toContainText('WARNING');
-  await expect(repeated.first()).toContainText(/Observed\s*3/);
+  // The observed value is what the monitor RECORDED, and it is at least the configured threshold (an Alert cannot exist below it). It is not "exactly 3": earlier specs of a full run have already caused
+  // denials for the same agent inside the 10-minute window, so the monitor can correctly see more than the three this spec adds.
+  const alertId = /^alert-([0-9a-f-]{36})$/.exec((await repeated.first().getAttribute('aria-labelledby')) ?? '')?.[1];
+  expect(alertId, 'the card names its Alert').toBeTruthy();
+  const shown = Number(/Observed\s*(\d+(?:\.\d+)?)/.exec((await repeated.first().textContent()) ?? '')?.[1]);
+  const recorded = await e2eCount(`select observed_value as n from alerts where id = '${alertId}'`);
+  expect(shown, 'the card shows the recorded observed value').toBe(recorded);
+  expect(shown, 'at or above the threshold of 3 denials').toBeGreaterThanOrEqual(3);
   await expect(repeated.first()).toContainText('configuration version 1');
   await expect(repeated.first()).toContainText('Security Owner'); // the default owner role, resolved from the use case
   await expect(repeated.first()).toContainText('Demo Security Owner (synthetic)');

@@ -104,20 +104,20 @@ test.describe('keyboard only (R21.2): no mouse, visible focus at every stop, foc
   test('the refund journey (R23): ask, a different person approves from the keyboard, execute once, audit trail, and export the evidence bundle', async ({ page, browser }) => {
     const before = await e2eCount('select count(*) n from refund_requests_demo');
     await kbSignIn(page, 'demo-requester');
-    await kbSay(page, 'New refund £9.75 for TCK-1077');
+    await kbSay(page, 'New refund £9.75 for TCK-1099');
     await expect(page.getByText('needs approval from the Business Owner').last()).toBeVisible();
     // The approver, keyboard only: Approvals, the task, Approve.
     const owner = await kbPerson(browser, 'demo-business-owner');
     await kbNavigate(owner, 'Approvals', /Approval queue/);
-    await expect(owner.getByRole('listitem', { name: /Approval task for refund_request_tool/ }).filter({ hasText: 'TCK-1077' })).toBeVisible();
-    // Reach the Approve button of THAT task: the first Approve button after the task whose text names TCK-1077.
-    const taskIndex = await owner.getByRole('listitem', { name: /Approval task for refund_request_tool/ }).evaluateAll((els) => els.findIndex((e) => (e.textContent ?? '').includes('TCK-1077')));
+    await expect(owner.getByRole('listitem', { name: /Approval task for refund_request_tool/ }).filter({ hasText: 'TCK-1099' })).toBeVisible();
+    // Reach the Approve button of THAT task: the first Approve button after the task whose text names TCK-1099.
+    const taskIndex = await owner.getByRole('listitem', { name: /Approval task for refund_request_tool/ }).evaluateAll((els) => els.findIndex((e) => (e.textContent ?? '').includes('TCK-1099')));
     for (let i = 0; i <= taskIndex; i += 1) await tabTo(owner, 'Approve');
     await activate(owner);
     await expect(owner.getByRole('status').filter({ hasText: 'Decision recorded' })).toBeVisible();
     await owner.context().close();
     expect(await e2eCount('select count(*) n from refund_requests_demo')).toBe(before);
-    await kbSay(page, 'Check my refund for TCK-1077');
+    await kbSay(page, 'Check my refund for TCK-1099');
     await expect(page.getByText('was approved and recorded once').last()).toBeVisible();
     expect(await e2eCount('select count(*) n from refund_requests_demo')).toBe(before + 1);
     // The Auditor, keyboard only: Requests, the Timeline of that request, Export evidence bundle.
