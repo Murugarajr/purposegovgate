@@ -1864,3 +1864,34 @@ All runs were targeted and one vitest command at a time. Logs are `.local/logs/s
 
 The name "HR Records Demo Integration" was inaccurate: the integration serves the support and refund agent and has no HR access. The owner corrected it. **Name:** "Support & Refund Demo Integration". **Description:** "Seeded demonstration integration for the support and refund agent in the PurposeGovGate demo environment." Vendor (PurposeGovGate Demo), version (`1.0.0-demo`), owner (`demo-business-owner`), status (ACTIVE), the id, the key path and `registered_by` (empty) are unchanged. Only the seed, the tests that assert those two strings and the documents that repeat them changed; no other seed data, configuration, governance semantics, monitoring or UI. The seed SHA-256, which `config_versions.document_sha256` records at seed time, is now `596d79056e353ec534a9ec45875f10b2d5511a64bdeade2108547aa84cf14def` (it was `d9ed48b7…f10` after the first EX-1 commit and `f52720fa…ca0` before it). The EX-1 analysis above stands: version, vendor and owner are recorded; R2.8 is met only under the approved demonstration-fixture policy; `pgg_dev` was not touched.
 
+## Final-candidate local release gate (three attempts; the third passed)
+
+**What this is.** The local regression gate of the final candidate: one `npm run ci:local` (`scripts/ci-local.sh`, which stops at the first failing step). In order: `check:secrets`, `check:mcp-deps`, `check:test-code`, `docs:check`, each with its selftest; `perf -- --dry-run`; `lint` and `lint:selftest`; `typecheck`; `npm test` (core, agent, mcp, server unit, web); `test:db` (every DB file against the disposable `pgg_test`); `build` (typecheck and the Vite build); `test:e2e` (every browser spec against the disposable `pgg_e2e`). Each attempt ran in the background and was polled, with nothing else on the cluster, and with a read-only `pgg_dev` baseline check before and after.
+
+| Attempt | Commit | Log (session-only) | Wall time | Outcome |
+|---|---|---|---|---|
+| 1 | `5471cdf` | `.local/logs/final-gate.txt` | about 19 min | **failed** at `test:db` (2 files: `V-02.visibility`, `operator.seed`); `build` and `test:e2e` not reached |
+| 2 | `90d7774` | `.local/logs/final-gate-2.txt` | about 17 min | **failed** at `test:e2e`: 2 of 34; every earlier step, including `test:db` (68 files, 625 tests) and `build`, passed |
+| 3 | `18e2a35` | `.local/logs/final-gate-3.txt` | about 9 min 47 s (08:29:11Z to 08:38:58Z, 2026-11-16) | **passed**, every step, no error in the log |
+
+**Attempt 1: both causes were test defects, not product defects.**
+- `V-02.visibility`: its `pageAll` helper paged the audit search 7 events at a time with a fixed stop at 200 pages, which is 1400 events; the full suite leaves 2586 events in the shared `pgg_test`. Fixed in `90d7774` by deriving the page limit from the first response (`ceil(total / pageSize) + 2`); every assertion is unchanged, so lost or repeated events still fail.
+- `operator.seed` (the new EX-1 test): it counted incomplete integrations over the whole shared table, but other test files add integrations without metadata on purpose (N-01, P-03). The whole-table claims moved to `EX-1.seeded-environment.test.ts`, which runs on a fresh `pgg_reset_check` and has a positive control (an operator-seeded integration without metadata makes the notice appear). The seeded-row assertion for `…0e1` stayed.
+
+**Attempt 2: both causes were order dependencies of browser specs that had only ever run alone.**
+- `s5-monitoring`: it expected exactly "Observed 3". In a full run `s1-flow` had already caused HR denials for the same agent inside the 10-minute window, so the monitor correctly recorded 5. Fixed in `383c249`: the card's observed value must equal `alerts.observed_value` in `pgg_e2e` and be at least the threshold of 3.
+- `U-01` refund journey: it used ticket TCK-1077, which `s2-refund` had left pending for the same requester, so the agent correctly asked which refund was meant. Fixed in `383c249` with its own ticket, TCK-1099.
+- **Found while verifying those two** by running the pairs in order: the U-01 outbox journey pressed Tab to the Nth Approve stop of the whole queue and approved a pending refund when earlier specs had left some. Fixed in `18e2a35`: Tab until the focus is the Approve button of the publish task itself.
+- All corrections are test-only (no agent, product, seed, migration or dependency change). The paired-order runs after each correction passed (`s2-refund` then `U-01`: 11 of 11; `s1-flow` then `s5-monitoring`: 6 of 6, the monitor recording 4 against 4 denials).
+
+**Attempt 3 (the clean final invocation, on a clean tree at `18e2a35`):** secrets (342 files), dependency-boundary, test-code, docs and their selftests, the performance dry run, lint and its selftest, typecheck: passed; unit tests core 138, agent 88, mcp 26, server 216, web 24: passed; `test:db` 68 files and 625 tests (378 s): passed; `build`: passed; `test:e2e` 34 of 34: passed.
+
+**`pgg_dev`:** the read-only baseline (databases `pgg_dev, pgg_e2e, pgg_test, postgres`; `pgg_dev` migrations 0001 to 0004; no `process_heartbeats` table) was identical before and after every attempt. Migrations 0005 to 0010 and the seed remain unapplied to `pgg_dev`, pending separate approval; `pgg_dev` therefore still holds the older seeded integration row without a version or owner.
+
+**Retained versus session-only evidence.**
+- *Retained (committed):* the test and spec corrections (`90d7774`, `383c249`, `18e2a35`), the EX-1 seed change and its tests (`d92bf36`, `5471cdf`), this section, and every document.
+- *Session-only (git-ignored, not retained in Git):* `.local/logs/final-gate.txt`, `final-gate-2.txt`, `final-gate-3.txt`, `ex1-*.txt`, `fix-*.txt`, `fix2-*.txt`, `fix3-*.txt`, and the Playwright `test-results/` directories.
+- *Superseding:* the gate above is the most recent full local run; earlier per-slice results in this file stand as recorded for their own commits.
+
+**Not done, and not claimed:** the real performance run (`docs/EVALUATION.md` still has no measured number); a Docker build or run (V-01 now includes the image); inspection of the remote workflow (V-02, the exception, stays unverified: the repository is private and no credential was provided); a clean-clone run of the README demo; a person's accessibility pass; mutation campaigns; `docs:check --final` (it fails by design while no `LICENSE` exists, decision D-LIC). EX-1 is resolved only under the approved demonstration-fixture policy. A passing local gate says nothing about a remote runner: the remote workflow has not been inspected, and a different machine, operating system and database service can behave differently from this one.
+
