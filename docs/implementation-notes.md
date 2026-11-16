@@ -1894,4 +1894,11 @@ The name "HR Records Demo Integration" was inaccurate: the integration serves th
 - *Superseding:* the gate above is the most recent full local run; earlier per-slice results in this file stand as recorded for their own commits.
 
 **Not done, and not claimed:** the real performance run (`docs/EVALUATION.md` still has no measured number); a Docker build or run (V-01 now includes the image); inspection of the remote workflow (V-02, the exception, stays unverified: the repository is private and no credential was provided); a clean-clone run of the README demo; a person's accessibility pass; mutation campaigns; `docs:check --final` (it fails by design while no `LICENSE` exists, decision D-LIC). EX-1 is resolved only under the approved demonstration-fixture policy. A passing local gate says nothing about a remote runner: the remote workflow has not been inspected, and a different machine, operating system and database service can behave differently from this one.
+## Push of the final candidate (one-time authorization, spent)
+- Six commits were pushed from `d92bf36` through `8ba695e`: the EX-1 seed fixture and schema change, the integration name correction, the three test-only gate corrections (`90d7774`, `383c249`, `18e2a35`), and the gate-results documentation commit `8ba695e`. The gated commit is `18e2a35`; `8ba695e` adds documentation only.
+- The push was a normal fast-forward: `56876f3..8ba695e main -> main`. The new `origin/main` is `8ba695e20457d626034dcedafccb110db87cdcae`, and `git ls-remote origin main` returned it after the push.
+- The pre-push checks passed: remote `main` was `56876f3`, the branch was `main`, the working tree was clean, the secret check passed (342 files), and no `.env`, credential, `.local`, `node_modules`, build, test or log artifact was tracked.
+- The push may have started a remote workflow. No workflow result has been inspected. **V-02 remains unverified** until an actual remote workflow result is reviewed; the push itself is not evidence that the workflow passed.
+- The one-time push authorization is spent. Every later push needs a fresh explicit approval.
+- Still not done: the real performance run, Docker (V-01), remote workflow review (V-02), D-LIC, and applying migrations 0005 to 0010 and the seed to `pgg_dev`.
 
