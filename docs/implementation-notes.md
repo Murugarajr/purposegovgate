@@ -1901,4 +1901,19 @@ The name "HR Records Demo Integration" was inaccurate: the integration serves th
 - The push may have started a remote workflow. No workflow result has been inspected. **V-02 remains unverified** until an actual remote workflow result is reviewed; the push itself is not evidence that the workflow passed.
 - The one-time push authorization is spent. Every later push needs a fresh explicit approval.
 - Still not done: the real performance run, Docker (V-01), remote workflow review (V-02), D-LIC, and applying migrations 0005 to 0010 and the seed to `pgg_dev`.
+## V-02: the remote workflow result (recorded after the second push)
+**Source of the facts.** The run details below were supplied by the repository owner. The agent did not fetch or inspect the run (the repository is private and no credential was given).
+**Remote CI results (GitHub Actions workflow `ci`, triggered by a push to `main`):**
+| Run | Commit | Result |
+|---|---|---|
+| 43838227476 | `8ba695e` | **failed in `e2e`** (the `test` job, including `npm run test:db`, passed). Two problems, traced in the source and from the failure the owner described (the agent did not read the log): `e2e/support.ts` read the port and the owner password only from `.env` (port 55432 and a generated password), while CI sets `PGG_DB_PORT=5432` and a different owner password in the process environment; and the U-01 audit-search to monitoring keyboard test ran out of its 30 Tab presses, with a focus trace that began Request ID, Action, Decision, then the Timeline links (the cause of that one is not established). |
+| 44544021731 | `6de50a1498cef9a0187f033740f69821a9632b51` | **success.** Workflow status completed, conclusion success. Both required jobs, `test` and `e2e`, completed with success. Run: https://github.com/Murugarajr/purposegovgate/actions/runs/44544021731 |
+**What the corrected commit changed** (`6de50a1`, four e2e files only): one shared helper (`e2e/e2e-db.ts`) that takes the port and the owner password from the process environment first and `.env` second, with the host and database fixed to `127.0.0.1` and `pgg_e2e`; and, in the audit-search to monitoring test, the Decision selection by the A key with an asserted value, a wait for the `decision=ALLOW` address and for the heading focus, and an assertion that the skip link holds focus before `kbNavigate` starts tabbing. The 30-press cap and every accessibility assertion are unchanged. The docs commit `a08f476` was in the same push.
+**What this does and does not show.**
+- It verifies the corrected revision `6de50a1` on GitHub's runner. It closes **V-02 only**.
+- It does **not** establish the cause of the earlier keyboard focus failure. The focus race was a hypothesis; the passing run shows the corrected sequence works on the runner, not why the earlier one failed.
+- Before the push the same fixes were checked locally in an isolated checkout against a disposable cluster whose port and owner password differed from `.env`: the six affected e2e specs (15 tests) passed together, and the audit-search to monitoring test passed 10 of 10 with one worker. That local evidence is separate from the remote run.
+- It is a remote CI result. The earlier **local** final-candidate gate (`npm run ci:local`, passed once on commit `18e2a35`, three attempts) is a different result on a different revision and is kept as recorded above. Neither stands in for the other.
+- The failed run 43838227476 is kept as a fact. The workflow had failed once before it passed.
+**Still open, unchanged:** V-01 (Docker build and run), the real performance run, a clean-clone run of the README demo, a person's accessibility pass, D-LIC (no `LICENSE`; `docs:check --final` fails by design), and applying migrations 0005 to 0010 and the seed to `pgg_dev`. EX-1 stays resolved only under the approved demonstration-fixture policy.
 
