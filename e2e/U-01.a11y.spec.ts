@@ -170,9 +170,13 @@ test.describe('keyboard only (R21.2): no mouse, visible focus at every stop, foc
     await kbSignIn(page, 'demo-admin');
     await kbNavigate(page, 'Audit search', /Black ledger/);
     await tabTo(page, 'Decision');
-    await page.keyboard.press('ArrowDown'); // a select is operable with the arrow keys
+    await page.keyboard.press('A'); // a select is operable from the keyboard: the type-ahead key A moves from "Any" to the next option that starts with A, ALLOW (options: Any, ALLOW, DENY, REQUIRE_APPROVAL, UNKNOWN_OR_INCOMPLETE)
+    await expect(page.getByLabel('Decision')).toHaveValue('ALLOW'); // the key really changed the selection (the first option after "Any")
     await tabTo(page, 'Search');
     await activate(page);
+    // The changed search has SETTLED only when the address carries it and the app has moved focus to the heading (R21.2). The matching-events text is also on the OLD results, so it is not evidence.
+    await expect(page).toHaveURL(/#\/audit\?.*decision=ALLOW/);
+    await expectHeadingFocused(page, /Black ledger/);
     await expect(page.getByText(/matching events you may see/)).toBeVisible();
     await kbNavigate(page, 'Monitoring', /Watchtower/);
     await tabTo(page, /Prohibited phrases/); // a textarea

@@ -70,6 +70,7 @@ export async function kbNavigate(page: Page, link: string, heading: RegExp) {
   await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); window.scrollTo(0, 0); });
   // Start from the top of the page: Tab from the document start passes the skip link, then the navigation.
   await page.evaluate(() => (document.querySelector('a.skip-link') as HTMLElement | null)?.focus());
+  expect(await focusedLabel(page), 'the skip link must hold focus before the Tab sequence starts').toBe('Skip to main content');
   await tabTo(page, link, 30);
   await activate(page);
   await expectHeadingFocused(page, heading);
