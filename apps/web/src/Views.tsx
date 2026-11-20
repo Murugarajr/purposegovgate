@@ -82,19 +82,7 @@ function AlertLine({ a }: { a: AlertDto }) {
   );
 }
 // --- Dashboard -------------------------------------------------------------------------------------------------------
-export function Dashboard() {
-  const { data, error, reload } = useLoad(() => api.get<DashboardBody>('/dashboard'));
-  return (
-    <section aria-labelledby="dash-h">
-      <h1 id="dash-h">Dashboard</h1>
-      <p><button type="button" className="secondary" onClick={() => void reload()}>Refresh</button> <a href="#/audit">Audit search</a> · <a href="#/limitations">Limitations</a> · <a href="#/monitoring">Monitoring</a></p>
-      {error && <ErrorNote text={error} />}
-      {!data && !error && <Loading />}
-      {data && <DashboardBodyView d={data} />}
-    </section>
-  );
-}
-function DashboardBodyView({ d }: { d: DashboardBody }) {
+export function DashboardBodyView({ d }: { d: DashboardBody }) {
   const inv = d.inventory;
   const counts: [string, number][] = [['Agents', inv.agents.total], ['Use cases', inv.useCases.total], ['Datasets', inv.datasets.total], ['Tools', inv.tools.total], ['Models', inv.models.total], ['Vendors', inv.vendors.total], ['Integrations', inv.integrations.total]];
   return (
