@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, api, setCsrfToken, setMaintenanceListener, type OutboxEntry, type QueueTask, type ReleaseBody, type RequestSummary, type SessionBody, type Timeline, type Turn } from './api';
 import { Governance } from './Governance';
 import { Monitoring } from './Monitoring';
-import { AgentView, AssetView, AuditView, Dashboard, LimitationsView, Themed } from './Views';
+import { Dashboard } from './Dashboard';
+import { About, Contact } from './Platform';
+import { AppShell } from './Shell';
+import { AgentView, AssetView, AuditView, LimitationsView, Themed } from './Views';
 import { TierBadge, TierLegend } from './Tier';
 import { decisionLabel, decisionTone, errorText, eventText, formatTime } from './text';
 
@@ -17,7 +20,6 @@ function useHash(): string {
 }
 
 const OPEN_STATUSES = ['AWAITING_APPROVAL', 'AUTHORIZED', 'BLOCKED_PENDING_REVIEW'];
-const GOVERNANCE_ROLES = ['Administrator', 'Reviewer', 'Security Owner', 'Business Owner', 'Data Owner', 'Legal Owner'];
 /** Display-only (D6): the server derived it from the stored expiry time and ITS clock. It sits beside the recorded status and never replaces it. */
 function ExpiryNote({ expiry, status }: { expiry?: { kind: string; reached: boolean } | null; status: string }) {
   if (!expiry?.reached || !OPEN_STATUSES.includes(status)) return null;
@@ -335,6 +337,31 @@ function ApprovalQueue() {
 }
 
 // --- Requests list ---------------------------------------------------------------------------------------------------
+/** The most GET /requests returns, newest first. That route has no total, search or filter, so this view offers none: filtering these rows would pretend to filter the whole ledger. */
+const REQUEST_LIST_LIMIT = 50;
+export function RequestsTable({ rows }: { rows: RequestSummary[] }) {
+  return (
+    <div className="table-scroll">
+      <table className="request-rows" aria-label="Action requests">
+        <thead>
+          <tr><th scope="col">Outcome</th><th scope="col">Resource</th><th scope="col">Reason code</th><th scope="col">Requester</th><th scope="col">When</th><th scope="col"><span className="sr-only">Timeline</span></th></tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td className="req-outcome"><Badge decision={r.decision} status={r.status} /><ExpiryNote expiry={r.expiry} status={r.status} />{r.hostedState && <span className="muted"> ({HOSTED_LABEL[r.hostedState] ?? r.hostedState})</span>}</td>
+              <td className="req-resource">{r.resourceName ?? r.actionType}</td>
+              <td className="req-code">{r.primaryReasonCode ? <code>{r.primaryReasonCode}</code> : <span className="muted">none</span>}</td>
+              <td className="req-requester">{r.requester ?? 'unknown'}</td>
+              <td className="req-when">{formatTime(r.createdAt)}</td>
+              <td className="req-go"><a href={`#/requests/${r.id}`}>Timeline<span aria-hidden="true"> →</span></a></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 function Requests() {
   const [rows, setRows] = useState<RequestSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -349,30 +376,22 @@ function Requests() {
   useEffect(() => { void load(); }, [load]);
   return (
     <section aria-labelledby="req-h">
-      <h1 id="req-h">Requests</h1>
-      <button type="button" className="secondary" onClick={() => void load()}>Refresh</button>
+      <div className="page-head">
+        <div>
+          <p className="page-eyebrow">Evidence · <Themed theme="Black ledger" plain="Audit trail" /></p>
+          <h1 id="req-h">Requests</h1>
+          <p className="page-desc">The newest requests you may see, each with the decision recorded for it. Open a Timeline to read its audit events.</p>
+        </div>
+        <div className="page-tools">
+          {rows && <span className="page-count">{rows.length} shown</span>}
+          <button type="button" className="secondary" onClick={() => void load()}>Refresh</button>
+        </div>
+      </div>
       {error && <p role="alert" className="error">{error}</p>}
       {rows === null && !error && <p role="status" className="muted">Loading…</p>}
       {rows?.length === 0 && <p className="muted">No requests yet. Use the demo console to create one.</p>}
-      {rows && rows.length > 0 && (
-        <table aria-label="Action requests">
-          <thead>
-            <tr><th scope="col">When</th><th scope="col">Requester</th><th scope="col">Resource</th><th scope="col">Outcome</th><th scope="col">Reason code</th><th scope="col"><span className="sr-only">Timeline</span></th></tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id}>
-                <td>{formatTime(r.createdAt)}</td>
-                <td>{r.requester ?? 'unknown'}</td>
-                <td>{r.resourceName ?? r.actionType}</td>
-                <td><Badge decision={r.decision} status={r.status} /><ExpiryNote expiry={r.expiry} status={r.status} />{r.hostedState && <span className="muted"> ({HOSTED_LABEL[r.hostedState] ?? r.hostedState})</span>}</td>
-                <td>{r.primaryReasonCode ? <code>{r.primaryReasonCode}</code> : <span className="muted">none</span>}</td>
-                <td><a href={`#/requests/${r.id}`}>Timeline</a></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      {rows && rows.length > 0 && <RequestsTable rows={rows} />}
+      {rows && rows.length >= REQUEST_LIST_LIMIT && <p className="muted">Showing the newest {REQUEST_LIST_LIMIT}, the most this list returns. Older requests are not listed here; Audit search reaches the older audit events.</p>}
     </section>
   );
 }
@@ -526,23 +545,7 @@ export function App() {
     <>
       {maintenance && <MaintenanceBanner />}
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to main content</a>
-      <header>
-        <strong className="brand">PurposeGovGate</strong>
-        <nav aria-label="Main">
-          <a href="#/dashboard" aria-current={route === '/dashboard' ? 'page' : undefined}>Dashboard</a>
-          <a href="#/" aria-current={route === '/' ? 'page' : undefined}>Demo console</a>
-          <a href="#/approvals" aria-current={route === '/approvals' ? 'page' : undefined}>Approvals</a>
-          <a href="#/requests" aria-current={route.startsWith('/requests') ? 'page' : undefined}>Requests</a>
-          <a href="#/audit" aria-current={route === '/audit' ? 'page' : undefined}>Audit search</a>
-          {(session.account.roles.some((r) => GOVERNANCE_ROLES.includes(r)) || session.account.roles.includes('Auditor')) && <a href="#/monitoring" aria-current={route === '/monitoring' ? 'page' : undefined}>Monitoring</a>}
-          <a href="#/outbox" aria-current={route === '/outbox' ? 'page' : undefined}>Outbox</a>
-          {session.account.roles.some((r) => GOVERNANCE_ROLES.includes(r)) && <a href="#/governance" aria-current={route === '/governance' ? 'page' : undefined}>Governance</a>}
-          <a href="#/limitations" aria-current={route === '/limitations' ? 'page' : undefined}>Limitations</a>
-        </nav>
-        <span className="who-am-i">{session.account.displayName}</span>
-        <button type="button" className="secondary" onClick={() => void logout()}>Sign out</button>
-      </header>
-      <main id="main" tabIndex={-1}>
+      <AppShell route={route} session={session} onSignOut={() => void logout()}>
         {timelineId ? (
           <TimelineView id={timelineId} canExport={session.account.roles.some((r) => r === 'Auditor' || r === 'Administrator')} />
         ) : agentId ? (
@@ -550,7 +553,7 @@ export function App() {
         ) : assetMatch ? (
           <AssetView kind={assetMatch[1]!.toLowerCase()} id={assetMatch[2]!} />
         ) : route === '/dashboard' ? (
-          <Dashboard />
+          <Dashboard generation={session.environmentGeneration} maintenance={maintenance} />
         ) : route === '/audit' ? (
           <AuditView query={query} />
         ) : route === '/monitoring' ? (
@@ -565,10 +568,14 @@ export function App() {
           <Governance roles={session.account.roles} />
         ) : route === '/approvals' ? (
           <ApprovalQueue />
+        ) : route === '/about' ? (
+          <About />
+        ) : route === '/contact' ? (
+          <Contact roles={session.account.roles} />
         ) : (
           <Console />
         )}
-      </main>
+      </AppShell>
     </>
   );
 }
