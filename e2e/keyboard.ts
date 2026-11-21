@@ -41,16 +41,21 @@ export async function expectHeadingFocused(page: Page, text: RegExp | string) {
 }
 /** Activate the focused control with the keyboard. */
 export const activate = (page: Page, key: 'Enter' | 'Space' = 'Enter') => page.keyboard.press(key);
-/** Signs in without touching the mouse: Tab to each field, type, Enter. */
+/** Signs in without touching the mouse: from the hero Tab to "Demo sign in" and press Enter, then Tab to each field, type, Enter. The dashboard opens; the Demo console is then opened from the navigation. */
 export async function kbSignIn(page: Page, username: string) {
   await page.goto('/');
+  await expect(page.getByText('Let agents work.')).toBeVisible();
+  await tabTo(page, 'Demo sign in');
+  await activate(page);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await tabTo(page, 'Username');
   await page.keyboard.type(username);
   await page.keyboard.press('Tab');
   expect(await focusedLabel(page)).toBe('Password');
   await page.keyboard.type(secrets().passwords[username]!);
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Demo console' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
+  await kbNavigate(page, 'Demo console', /Demo console/);
 }
 export async function kbPerson(browser: Browser, username: string): Promise<Page> {
   const ctx = await browser.newContext({ baseURL: 'http://localhost:4010' });

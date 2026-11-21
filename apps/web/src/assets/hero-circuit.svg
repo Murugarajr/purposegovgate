@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 800" width="1440" height="800">
+  <!-- PurposeGovGate circuit background: orthogonal traces with vias, subdued by CSS behind the hero.
+       Plain shapes written as code (see docs/ORIGINALITY.md). Static: no script, no style element, no animation. -->
+  <rect width="1440" height="800" fill="#0c1724"/>
+  <g fill="none" stroke="#3d6680" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 96 H210 L250 136 H430"/>
+    <path d="M0 236 H130 L178 284 H300 L336 320 V440"/>
+    <path d="M96 0 V60 L136 100 H260"/>
+    <path d="M0 560 H160 L200 520 H340"/>
+    <path d="M0 680 H260 L300 720 V800"/>
+    <path d="M200 800 V740 L240 700 H420 L460 660"/>
+    <path d="M1440 70 H1240 L1200 110 H1060"/>
+    <path d="M1440 200 H1320 L1280 240 V380"/>
+    <path d="M1180 0 V40 L1140 80 H980"/>
+    <path d="M1440 600 H1300 L1260 640 H1120"/>
+    <path d="M1440 740 H1200 L1160 700 H1000 L960 740 V800"/>
+    <path d="M560 0 V30 L600 70 H760 L800 30 V0"/>
+    <path d="M640 800 V760 L680 720 H860"/>
+    <path d="M0 400 H70 L110 440 H200"/>
+    <path d="M0 330 H60 L100 370 H190"/>
+  </g>
+  <g fill="none" stroke="#48c5b0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.7">
+    <path d="M0 150 H90 L130 190 H360"/>
+    <path d="M1440 470 H1340 L1300 510 H1180"/>
+  </g>
+  <g fill="#0c1724" stroke="#3d6680" stroke-width="2">
+    <circle cx="430" cy="136" r="6"/>
+    <circle cx="336" cy="440" r="6"/>
+    <circle cx="260" cy="100" r="6"/>
+    <circle cx="340" cy="520" r="6"/>
+    <circle cx="460" cy="660" r="6"/>
+    <circle cx="1060" cy="110" r="6"/>
+    <circle cx="1280" cy="380" r="6"/>
+    <circle cx="980" cy="80" r="6"/>
+    <circle cx="1120" cy="640" r="6"/>
+    <circle cx="860" cy="720" r="6"/>
+    <circle cx="200" cy="440" r="6"/>
+    <circle cx="190" cy="370" r="6"/>
+    <circle cx="360" cy="190" r="6" stroke="#48c5b0"/>
+    <circle cx="1180" cy="510" r="6" stroke="#48c5b0"/>
+  </g>
+</svg>

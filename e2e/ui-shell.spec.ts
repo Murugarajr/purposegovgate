@@ -7,8 +7,8 @@ import { navLink, signIn } from './support';
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const GROUPS = ['Registry', 'Govern', 'Evidence', 'Demonstrate', 'Platform'];
 
-test('sign-in lands on the real Demo console; the sidebar, the dashboard and the timeline are all the real views', async ({ page }) => {
-  await signIn(page, 'demo-requester'); // waits for the "Demo console" heading: the landing page did not move
+test('sign-in from the hero, then the real Demo console; the sidebar, the dashboard and the timeline are all the real views', async ({ page }) => {
+  await signIn(page, 'demo-requester'); // signs in from the hero (the dashboard opens), then opens the Demo console and waits for its heading
   const nav = page.getByRole('navigation', { name: 'Main' });
   await expect(nav.getByRole('link', { name: 'Demo console' })).toHaveAttribute('aria-current', 'page');
   // A plain requester has the same links as before: no Governance, no Monitoring.

@@ -1,22 +1,26 @@
 /* Dark theme. No inline styles anywhere: the CSP is default-src 'self'. Status is always text, colour only reinforces it. */
+/* Palette: a deep navy shell, teal accents and restrained blue-slate borders. System fonts only (the CSP allows no font host). */
 :root {
   color-scheme: dark;
-  --bg: #10171e;
-  --panel: #18212a;
-  --sidebar: #0b1117;
-  --sidebar-active: #1b2733;
-  --border: #2f3b47; /* decorative dividers and card edges only */
+  --bg: #0c1724;
+  --panel: #10202f;
+  --panel-raised: #142a3c;
+  --sidebar: #0a1520;
+  --sidebar-active: #15293a;
+  --border: #233c52; /* decorative dividers and card edges only */
+  --line: #2c4a62; /* a slightly stronger decorative edge: framed panels and tags */
   --control-border: #7a8da3; /* the boundary of a control: 3:1 or more against both backgrounds (WCAG 1.4.11) */
-  --text: #eef2f6;
-  --muted: #a9b5c1;
-  --accent: #2fc7b2; /* teal: links, the focus ring and primary buttons (dark text on it) */
+  --text: #e6eff5;
+  --muted: #9fb8c9;
+  --accent: #48c5b0; /* teal: links, the focus ring and primary buttons (dark text on it) */
   --good: #3fb97a;
   --bad: #ff7b72;
   --warn: #e3b341;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
+body { margin: 0; background-color: var(--bg); background-image: radial-gradient(65% 42% at 50% 0%, rgb(0 150 136 / 0.07), transparent 70%); background-attachment: fixed; color: var(--text); line-height: 1.5; }
 a { color: var(--accent); }
 /* Visible keyboard focus on every control, including select, textarea and summary. */
 a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -31,6 +35,12 @@ h1 { font-size: 1.4rem; margin: 0 0 0.5rem; }
 main { max-width: 64rem; margin: 0 auto; padding: 1.5rem; }
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 1.5rem; }
 .narrow { max-width: 24rem; margin: 4rem auto; }
+/* The sign-in form: a framed panel with a teal top edge, on the same navy as the hero. */
+.card.narrow { position: relative; max-width: min(26rem, calc(100% - 2rem)); margin: clamp(2rem, 9vh, 5.5rem) auto 2rem; padding: 2rem 1.75rem; border-color: var(--line); border-radius: 12px; background-image: linear-gradient(180deg, rgb(27 52 72 / 0.55), var(--panel) 45%); box-shadow: inset 0 1px 0 rgb(214 229 239 / 0.08), 0 30px 80px rgb(0 0 0 / 0.35); }
+.card.narrow::before { content: ''; position: absolute; left: 1.4rem; right: 1.4rem; top: -1px; height: 2px; background: linear-gradient(90deg, var(--accent), transparent); pointer-events: none; }
+.card.narrow h1 { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.02em; }
+.card.narrow button[type='submit'] { width: 100%; margin-top: 1.4rem; padding: 0.7rem 1rem; }
+@media (max-width: 30rem) { .card.narrow { margin: 1.5rem auto; padding: 1.5rem 1.25rem; } }
 
 label { display: block; margin: 0.75rem 0 0.25rem; font-weight: 600; }
 input, select, textarea { width: 100%; padding: 0.55rem 0.7rem; background: var(--bg); color: var(--text); border: 1px solid var(--control-border); border-radius: 6px; font: inherit; }
@@ -121,9 +131,17 @@ details > summary { cursor: pointer; padding: 0.25rem 0; }
 .notice { border: 1px solid var(--control-border); border-radius: 8px; padding: 0.75rem 1rem; margin: 0.75rem 0; background: var(--panel); }
 /* Shell: a top bar, a grouped sidebar and the page. Slice 1 of the UI integration. No inline styles, no animation, system fonts only. */
 .shell { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: 'top top' 'side main'; min-height: 100vh; }
-.topbar { grid-area: top; display: flex; align-items: center; gap: 0.9rem; min-width: 0; padding: 0.6rem 1.5rem; background: var(--bg); border-bottom: 1px solid var(--border); }
-.brand { font-size: 1.05rem; font-weight: 800; letter-spacing: -0.02em; }
-.brand-tag { color: var(--muted); font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppercase; }
+.topbar { grid-area: top; display: flex; align-items: center; gap: 1rem; min-width: 0; padding: 0.65rem 1.5rem; background: rgb(10 21 32 / 0.96); border-bottom: 1px solid var(--border); }
+.brand { display: inline-flex; align-items: center; gap: 0.55rem; font-size: 1.08rem; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
+.brand-accent { color: var(--accent); }
+/* The logo mark (LogoMark.tsx): ticks in the muted token, the newest tick and the keyhole in the accent. Static. */
+.logo-mark { flex: none; display: block; }
+.logo-ticks { fill: none; stroke: var(--muted); stroke-width: 3.2; stroke-linecap: round; }
+.logo-newest { fill: none; stroke: var(--accent); stroke-width: 3.6; stroke-linecap: round; }
+.logo-key { fill: var(--accent); stroke: var(--accent); stroke-width: 1; stroke-linejoin: round; }
+.brand-mark { width: 1.5rem; height: 1.5rem; }
+.signin-mark { width: 2.75rem; height: 2.75rem; margin: 0 0 0.75rem; }
+.brand-tag { color: var(--muted); font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 0.8rem; min-width: 0; }
 .who-am-i { min-width: 0; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar-actions button { margin-top: 0; }
@@ -131,21 +149,24 @@ details > summary { cursor: pointer; padding: 0.25rem 0; }
 .btn-small { padding: 0.35rem 0.8rem; font-size: 0.9rem; }
 .btn-primary { background: var(--accent); color: #07121f; }
 .btn-ghost { border: 1px solid var(--control-border); color: var(--text); font-weight: 500; }
-.sidebar { grid-area: side; background: var(--sidebar); border-right: 1px solid var(--border); padding: 1rem 0.75rem 1.5rem; }
-.nav-group + .nav-group { margin-top: 1.1rem; }
-.nav-group-title { margin: 0 0 0.35rem; padding: 0 0.6rem; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
-.sidebar ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
-.sidebar nav a { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.45rem 0.6rem; border-radius: 6px; color: var(--muted); text-decoration: none; font-size: 0.92rem; }
+.sidebar { grid-area: side; background: var(--sidebar); border-right: 1px solid var(--border); padding: 1.25rem 0.85rem 1.5rem; }
+.nav-group + .nav-group { margin-top: 1.4rem; }
+/* Group labels: small mono capitals followed by a fading rule. */
+.nav-group-title { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.45rem; padding: 0 0.6rem; font-family: var(--mono); font-size: 0.68rem; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+.nav-group-title::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, var(--line), transparent); }
+.sidebar ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.2rem; }
+.sidebar nav a { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.5rem 0.65rem; border-radius: 6px; color: var(--muted); text-decoration: none; font-size: 0.92rem; }
 .sidebar nav a:hover { background: var(--sidebar-active); color: var(--text); }
-.sidebar nav a[aria-current='page'] { background: var(--sidebar-active); color: var(--text); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
-.nav-hint { font-size: 0.7rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); font-weight: 400; }
-.env-note { margin: 1.75rem 0 0; padding: 0.6rem 0.7rem; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); font-size: 0.8rem; line-height: 1.45; }
-.env-note-title { display: block; margin-bottom: 0.2rem; font-size: 0.7rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text); }
+.sidebar nav a[aria-current='page'] { background: linear-gradient(90deg, rgb(72 197 176 / 0.14), var(--sidebar-active) 70%); color: var(--text); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+.nav-hint { font-family: var(--mono); font-size: 0.64rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); font-weight: 400; }
+.env-note { margin: 1.75rem 0 0; padding: 0.7rem 0.75rem; border: 1px solid var(--border); border-radius: 8px; background: rgb(16 32 47 / 0.6); color: var(--muted); font-size: 0.8rem; line-height: 1.45; }
+.env-note-title { display: block; margin-bottom: 0.2rem; font-family: var(--mono); font-size: 0.66rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text); }
 .shell main#main { grid-area: main; min-width: 0; max-width: 80rem; width: 100%; margin: 0; padding: 1.5rem; }
 .shell main#main.wide { max-width: none; } /* the dashboard and the requests list fill the space after the sidebar */
 @media (max-width: 64rem) { .brand-tag { display: none; } }
 @media (max-width: 56rem) {
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: 'top' 'side' 'main'; }
+  .nav-group + .nav-group { margin-top: 1.1rem; }
   .topbar { padding: 0.6rem 1rem; }
   .who-am-i { max-width: 9rem; }
   .sidebar { border-right: 0; border-bottom: 1px solid var(--border); padding: 0.5rem 0.75rem; }
@@ -154,20 +175,67 @@ details > summary { cursor: pointer; padding: 0.25rem 0; }
   .sidebar ul { display: flex; flex-wrap: wrap; gap: 0.25rem; }
   .shell main#main { padding: 1rem; }
 }
+/* Phones, signed in: the logo and the full wordmark keep the first row; the actions take a deliberate second row with
+   one-line labels. The account name, which no longer fits, is visually hidden here but still read by screen readers. */
+@media (max-width: 40rem) {
+  .shell .topbar { flex-wrap: wrap; row-gap: 0.55rem; }
+  .shell .topbar-actions { flex: 1 0 100%; margin-left: 0; justify-content: flex-end; }
+  .shell .topbar-actions .btn, .shell .topbar-actions button { white-space: nowrap; }
+  .shell .who-am-i { position: absolute; width: 1px; height: 1px; max-width: none; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 /* Dashboard: the hero, the two-column body and the audit events panel. */
-.hero { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; padding: 1.75rem 1.5rem; margin: 0 0 1.25rem; background-color: var(--panel); background-image: radial-gradient(60% 90% at 85% 0%, rgb(47 199 178 / 0.16), transparent 62%), radial-gradient(circle at 1px 1px, rgb(238 242 246 / 0.06) 1px, transparent 0); background-size: auto, 22px 22px; }
-.hero-eyebrow { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; color: var(--muted); font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppercase; }
-.mode { color: var(--accent); font-weight: 700; }
-.mode-maintenance { color: var(--warn); }
-.hero h1 { margin: 0.9rem 0 0; font-size: 0.8rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
-.hero-title { margin: 0.4rem 0 0; max-width: 19ch; font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1.02; letter-spacing: -0.035em; font-weight: 800; }
-.hero-accent { display: block; color: var(--accent); }
-.hero-copy { max-width: 58ch; margin: 1rem 0 0; color: var(--muted); }
-.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 1.25rem; }
-.hero-actions button { margin-top: 0; }
-.meta-tags { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 1.1rem 0 0; padding: 0; list-style: none; }
-.meta-tag { border: 1px solid var(--border); border-radius: 5px; padding: 0.25rem 0.55rem; font-size: 0.8rem; }
-.meta-tag span { margin-right: 0.45rem; color: var(--muted); font-size: 0.7rem; letter-spacing: 0.1em; text-transform: uppercase; }
+/* Circuit background: hero-circuit.svg, line art drawn as code (see docs/ORIGINALITY.md), behind the hero and the top of the dashboard, subdued: 45% opacity under a navy
+   gradient, so text stays readable. Two pseudo-element layers inside their own stacking context (isolation), so content always paints above them. The image is bundled by Vite as a
+   file (never a data: URL) and served from this origin: no CSP change. */
+.circuit-bg { position: relative; isolation: isolate; }
+.circuit-bg::before, .circuit-bg::after { content: ''; position: absolute; top: 0; left: 0; right: 0; height: min(68.75rem, 100%); z-index: -1; pointer-events: none; }
+.circuit-bg::before { background: url('./assets/hero-circuit.svg') center top / cover no-repeat; opacity: 0.45; }
+.circuit-bg::after { background: linear-gradient(180deg, rgb(12 23 36 / 0.35), var(--bg) 96%); }
+/* The dashboard's background reaches the edges of the page area (main's padding is taken back by the section), with the content where it was. */
+.shell main#main > .dash-page { margin: -1.5rem; padding: 1.5rem; }
+@media (max-width: 56rem) { .shell main#main > .dash-page { margin: -1rem; padding: 1rem; } } /* main's own padding is 1rem here */
+/* The hero is shared by the dashboard and the signed-out homepage: no card, a spacious two-column composition, a large tight headline and a substantial framed illustration.
+   It is a size container, so the columns and the headline size follow the hero's own width, with or without the sidebar. */
+.hero { position: relative; container-type: inline-size; margin: 0 0 1.75rem; }
+.hero-inner { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem; align-items: center; padding: clamp(0.5rem, 2vw, 1.5rem) 0; }
+.hero-main { min-width: 0; }
+.hero-eyebrow { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; color: var(--muted); font-family: var(--mono); font-size: 0.75rem; letter-spacing: 0.16em; text-transform: uppercase; }
+.hero-kicker { color: var(--accent); }
+.hero-mark { width: 1.375rem; height: 1.375rem; }
+.mode { border: 1px solid var(--line); border-radius: 4px; padding: 0.12rem 0.5rem; font-size: 0.66rem; color: var(--accent); font-weight: 700; }
+.mode-maintenance { color: var(--warn); border-color: var(--warn); }
+.hero h1 { margin: 0.9rem 0 0; font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+/* The headline: about 12 characters per line, so it wraps as the reference does ("Let agents / work.", "Make humans / accountable", "for what / matters."). */
+.hero-title { margin: 0.5rem 0 0; max-width: 12ch; font-size: clamp(2.75rem, 11cqi, 3.75rem); line-height: 1; letter-spacing: -0.035em; font-weight: 800; color: #d6e5ef; }
+.hero-line, .hero-accent { display: block; text-wrap: balance; }
+.hero-accent { color: var(--accent); text-shadow: 0 0 28px rgb(72 197 176 / 0.45); }
+.hero-copy { max-width: 54ch; margin: 1.4rem 0 0; color: #a9c0d0; font-size: 1rem; line-height: 1.6; }
+.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 1.4rem; }
+.hero-actions .btn { padding: 0.7rem 1.25rem; }
+.hero-actions .btn-primary:hover { box-shadow: 0 0 24px rgb(72 197 176 / 0.45); }
+.hero-actions .btn-ghost { background: rgb(27 52 72 / 0.5); }
+.hero-actions button { margin-top: 0; padding: 0.67rem 1rem; }
+.meta-tags { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1.4rem 0 0; padding: 0; list-style: none; }
+.meta-tag { border: 1px solid var(--line); border-radius: 4px; padding: 0.2rem 0.55rem; font-family: var(--mono); font-size: 0.74rem; }
+.meta-tag span { margin-right: 0.45rem; color: var(--muted); font-size: 0.64rem; letter-spacing: 0.12em; text-transform: uppercase; }
+/* The framed illustration: hero-seal.svg at 4:3, decorative (aria-hidden frame, alt=""), with a static dashed trace over its lower edge. */
+/* The figure takes over the frame's place in the grid; its caption is the visible AI-generated disclosure. */
+.hero-figure { justify-self: center; width: 100%; max-width: 40rem; margin: 0; }
+.hero-figure-note { margin: 0.6rem 0 0; color: var(--muted); font-size: 0.8rem; line-height: 1.4; }
+.hero-art { position: relative; justify-self: center; width: 100%; max-width: 40rem; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 30px 80px rgb(0 0 0 / 0.5), 0 0 60px rgb(72 197 176 / 0.12); }
+.hero-art-img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; }
+.hero-art-trace { position: absolute; left: 14px; right: 14px; bottom: 30px; width: calc(100% - 28px); height: 40px; pointer-events: none; }
+.hero-art-trace path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 14 10; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 5px rgb(72 197 176 / 0.9)); }
+@container (min-width: 50rem) {
+  .hero-inner { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 35rem; }
+  .hero-title { font-size: clamp(3.75rem, 6.6cqi, 4.75rem); }
+  .hero-art { max-width: none; }
+  .hero-figure { max-width: none; }
+}
+/* The signed-out homepage: no sidebar, so the hero gets a wider page; the circuit background spans the whole width behind it. */
+main.public-main { max-width: 84rem; padding: clamp(1.25rem, 4vw, 3rem) clamp(1rem, 3vw, 2.5rem) 2.5rem; }
+/* Dashboard panels: the same navy surface with a faint lift at the top. */
+.panel, .dash-main .view-section { border-radius: 10px; background-image: linear-gradient(180deg, rgb(27 52 72 / 0.35), transparent 7rem); }
 .dash-grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(22rem, 30%, 30rem); gap: 1.25rem; align-items: start; }
 .dash-main, .dash-side { min-width: 0; }
 .dash-main .view-section { margin: 0 0 1rem; padding: 1rem 1.25rem; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; }

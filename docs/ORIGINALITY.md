@@ -54,7 +54,20 @@ The full list of every package, runtime and development, with its license, is in
 | @axe-core/playwright and axe-core | MPL-2.0 | automated accessibility checks (development only) |
 | eslint, typescript-eslint, @eslint/js, prettier | MIT | linting and formatting (development) |
 
-The project's own license has not been chosen. No third-party datasets, fonts or image assets are used (the web interface uses the system font stack and contains no images). All demonstration data is synthetic and is described in [DEMO_DATA.md](DEMO_DATA.md).
+The project's own license has not been chosen. No third-party datasets or fonts are used (the web interface uses the system font stack). All demonstration data is synthetic and is described in [DEMO_DATA.md](DEMO_DATA.md).
+
+**Hero images.** The web interface contains two decorative images, bundled with the build and served from the application's own origin:
+
+| File | Used for |
+|---|---|
+| `apps/web/src/assets/hero-seal.svg` (1200×900 SVG) | the framed illustration in the hero: requests streaming into the logo's keyhole seal, a four-colour decision ring, and paths that continue, wait for a person or stop |
+| `apps/web/src/assets/hero-circuit.svg` (1440×800 SVG) | the subdued circuit background behind the hero |
+
+Both are AI-generated: an AI coding assistant proposed three illustration options and the project owner chose one. The assistant wrote them as plain SVG shapes in code. No external image, image-generation service or third-party artwork was used, and the seal reuses the project's own logo drawing. No license, copyright or legal clearance is claimed for them. The interface discloses this in a visible caption under the hero illustration: "Hero illustration and circuit background are AI-generated." They are decorative and carry no information that the page text does not.
+
+These drawings replace two AI-generated raster images that the project owner had supplied from a separate Base44 prototype. Those images are no longer in the current tree. The original JPEGs are retained only in a separate local development history and are not included in this publication branch's reachable history. The terms for using or redistributing them were never confirmed.
+
+**Logo.** The logo is an AI-generated concept: an AI coding assistant proposed three options and the project owner chose one. The mark is a ring of sixteen ticks for the append-only audit trail around a keyhole for purpose-bound permission. With the coding assistant's help, it was implemented as plain SVG shapes written as code. No license, copyright or legal clearance is claimed for it. It uses no fonts of its own. The same drawing appears in `apps/web/src/LogoMark.tsx`, the favicon `apps/web/public/favicon.svg` and the files in `docs/brand/`, whose lockups set the name and the tagline ("Agent action → governance gate") in the system font stack.
 
 ## Distinction from existing governance platforms
 

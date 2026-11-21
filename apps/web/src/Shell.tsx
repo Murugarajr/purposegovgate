@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { SessionBody } from './api';
+import { LogoMark } from './LogoMark';
 // The application shell: a top bar and a grouped sidebar around the existing views. The routes, their names and the role gating are unchanged from the earlier header; only the arrangement
 // and the styling are new. Nothing here fetches data. Hints beside a link are the themed names of the page it opens: they are aria-hidden, so the accessible name of a link stays its plain term.
 export const GOVERNANCE_ROLES = ['Administrator', 'Reviewer', 'Security Owner', 'Business Owner', 'Data Owner', 'Legal Owner'];
@@ -88,7 +89,7 @@ export function AppShell({ route, session, onSignOut, children }: { route: strin
   return (
     <div className="shell">
       <header className="topbar">
-        <strong className="brand">PurposeGovGate</strong>
+        <strong className="brand"><LogoMark className="brand-mark" /><span>Purpose<span className="brand-accent">Gov</span>Gate</span></strong>
         <span className="brand-tag">Agent action → governance gate</span>
         <div className="topbar-actions">
           <a className="btn btn-primary btn-small" href="#/">Open demo</a>

@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { activate, expectFocusVisible, expectHeadingFocused, focusedLabel, kbNavigate, kbPerson, kbSay, kbSignIn, tabTo } from './keyboard';
-import { e2eCount, navLink, signIn } from './support';
+import { e2eCount, navLink, openSignIn, signIn } from './support';
 // U-01 (task 25, R20.5, R21.1 to R21.7, design 9.4): automated accessibility checks with axe-core, and keyboard-ONLY runs of the four core workflows of R21.2 (viewing an Agent, reviewing and
 // deciding an Approval Task, viewing an audit trail, exporting an Evidence Bundle) plus the primary refund journey (R23) and the secondary outbox journey (R28) on the fake provider.
 // IMPORTANT: a clean axe scan does NOT show that the interface is accessible. It cannot judge reading order, whether the focus moves sensibly, whether the wording makes sense, or the 3:1
@@ -15,8 +15,7 @@ async function scan(page: Page, where: string) {
   expect(summary, `axe violations on ${where}`).toEqual([]);
 }
 test('axe positive control: the scan really flags an inaccessible control (so a clean result means something)', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await openSignIn(page);
   await page.evaluate(() => {
     const b = document.createElement('button');
     b.setAttribute('data-test', 'bad');
@@ -31,6 +30,9 @@ test('axe positive control: the scan really flags an inaccessible control (so a 
 test.describe('axe-core: no automatically detectable WCAG 2.2 A or AA violation on any view', () => {
   test('sign in, demo console and the requester dashboard', async ({ page }) => {
     await page.goto('/');
+    await expect(page.getByText('Let agents work.')).toBeVisible();
+    await scan(page, 'signed-out hero');
+    await page.getByRole('link', { name: 'Demo sign in' }).click();
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     await scan(page, 'sign in');
     await signIn(page, 'demo-requester');
@@ -79,11 +81,21 @@ test.describe('keyboard only (R21.2): no mouse, visible focus at every stop, foc
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('main');
   });
   test('after a SETTLED fresh load the page has not moved focus, and the first Tab stop is the skip link (checkpoint 26 manual finding)', async ({ page }) => {
-    // The sign-in page is a single form with no header or navigation to bypass, so it has no skip link by design (it has a main landmark); its first stop is the Username field.
+    // The signed-out hero has a header with one control and no navigation to bypass, and the sign-in page is a single form, so neither has a skip link by design (each has a main landmark).
+    // On the hero the first stop is the "Demo sign in" link; on the sign-in form it is the Username field.
     await page.goto('/');
+    await expect(page.getByText('Let agents work.')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => document.activeElement === document.body), 'focus must still be at the document start on the hero').toBe(true);
+    await page.keyboard.press('Tab');
+    expect(await focusedLabel(page)).toBe('Demo sign in');
+    await expectFocusVisible(page);
+    await activate(page);
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(500);
+    expect(await page.evaluate(() => document.activeElement === document.body), 'the sign-in form must not move focus on its own').toBe(true);
     await page.keyboard.press('Tab');
     expect(await focusedLabel(page)).toBe('Username');
     await kbSignIn(page, 'demo-admin');

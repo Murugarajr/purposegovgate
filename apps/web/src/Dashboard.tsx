@@ -1,4 +1,6 @@
 import { api } from './api';
+import heroSeal from './assets/hero-seal.svg';
+import { LogoMark } from './LogoMark';
 import { eventText, formatTime } from './text';
 import { DashboardBodyView, ErrorNote, Loading, useLoad } from './Views';
 import type { AuditSearchBody, DashboardBody } from './views-types';
@@ -8,33 +10,60 @@ import type { AuditSearchBody, DashboardBody } from './views-types';
 const SCOPE_LABEL: Record<DashboardBody['scope'], string> = { ALL: 'every registered object', OWNER: 'your use cases', REQUESTER: 'your own requests' };
 // The last eight characters of the environment generation identify it on screen. The full value is in the audit trail.
 const shortGeneration = (g: string) => g.slice(-8);
-function Hero({ d, generation, maintenance, onRefresh }: { d: DashboardBody | null; generation: string | null; maintenance: boolean; onRefresh: () => void }) {
+// The hero's framed illustration: the "ledger seal" SVG drawn as code (see docs/ORIGINALITY.md), bundled by Vite as a file (never inlined as a data: URL, see vite.config.ts) and
+// served from this origin, so the CSP (default-src 'self') is unchanged. It is decorative (alt="" inside an aria-hidden frame): it carries no information the text does not. The dashed trace over its lower edge is static. The caption sits
+// outside the hidden frame so that everyone, including screen-reader users, is told the hero illustration and the circuit background are AI-generated.
+function HeroArt() {
+  return (
+    <figure className="hero-figure">
+      <div className="hero-art" aria-hidden="true">
+        <img className="hero-art-img" src={heroSeal} alt="" width={1200} height={900} decoding="async" />
+        <svg className="hero-art-trace" viewBox="0 0 600 40" preserveAspectRatio="none" focusable="false">
+          <path d="M0 30 L120 30 L150 10 L260 10 L290 30 L420 30 L450 8 L600 8" />
+        </svg>
+      </div>
+      <figcaption className="hero-figure-note">Hero illustration and circuit background are AI-generated.</figcaption>
+    </figure>
+  );
+}
+// `publicView` is the signed-out homepage: the same hero, with the parts that need a session left out (the live mode label, the Approval queue count, Refresh and the session tags).
+export function Hero({ d, generation, maintenance, onRefresh, publicView = false }: { d: DashboardBody | null; generation: string | null; maintenance: boolean; onRefresh: () => void; publicView?: boolean }) {
   return (
     <div className="hero">
-      <div className="hero-eyebrow">
-        <span>Agent action → governance gate</span>
-        <span className={maintenance ? 'mode mode-maintenance' : 'mode'}>{maintenance ? 'Maintenance' : 'Normal'}</span>
+      <div className="hero-inner">
+        <div className="hero-main">
+          <div className="hero-eyebrow">
+            <LogoMark className="hero-mark" />
+            <span className="hero-kicker">Agent action → governance gate</span>
+            {!publicView && <span className={maintenance ? 'mode mode-maintenance' : 'mode'}>{maintenance ? 'Maintenance' : 'Normal'}</span>}
+          </div>
+          <h1 id="dash-h">{publicView ? 'PurposeGovGate' : 'Dashboard'}</h1>
+          <p className="hero-title">
+            <span className="hero-line">Let agents work.</span>{' '}
+            <span className="hero-accent">Make humans accountable</span>{' '}
+            <span className="hero-line">for what matters.</span>
+          </p>
+          <p className="hero-copy">
+            Every request is checked against the registered agent, its approved purpose, its permissions and the configured policy before anything runs. The same input gives the same decision, and
+            high-impact actions wait for a named accountable person.
+          </p>
+          {!publicView && (
+            <div className="hero-actions">
+              <a className="btn btn-primary" href="#/">Try the demo</a>
+              <a className="btn btn-ghost" href="#/approvals">Approval queue{d ? `: ${d.pendingApprovals.total} waiting` : ''}</a>
+              <button type="button" className="secondary" onClick={onRefresh}>Refresh</button>
+            </div>
+          )}
+          {!publicView && (
+            <ul className="meta-tags" aria-label="About this view">
+              {generation && <li className="meta-tag"><span>Generation</span>{shortGeneration(generation)}</li>}
+              {d && <li className="meta-tag"><span>Showing</span>{SCOPE_LABEL[d.scope]}</li>}
+              {d && <li className="meta-tag"><span>As of</span>{formatTime(d.serverTime)}</li>}
+            </ul>
+          )}
+        </div>
+        <HeroArt />
       </div>
-      <h1 id="dash-h">Dashboard</h1>
-      <p className="hero-title">
-        Let agents work.
-        <span className="hero-accent">Make humans accountable</span>
-        for what matters.
-      </p>
-      <p className="hero-copy">
-        Every request is checked against the registered agent, its approved purpose, its permissions and the configured policy before anything runs. The same input gives the same decision, and
-        high-impact actions wait for a named accountable person.
-      </p>
-      <div className="hero-actions">
-        <a className="btn btn-primary" href="#/">Try the demo</a>
-        <a className="btn btn-ghost" href="#/approvals">Approval queue{d ? `: ${d.pendingApprovals.total} waiting` : ''}</a>
-        <button type="button" className="secondary" onClick={onRefresh}>Refresh</button>
-      </div>
-      <ul className="meta-tags" aria-label="About this view">
-        {generation && <li className="meta-tag"><span>Generation</span>{shortGeneration(generation)}</li>}
-        {d && <li className="meta-tag"><span>Showing</span>{SCOPE_LABEL[d.scope]}</li>}
-        {d && <li className="meta-tag"><span>As of</span>{formatTime(d.serverTime)}</li>}
-      </ul>
     </div>
   );
 }
@@ -73,7 +102,7 @@ function ActivityPanel() {
 export function Dashboard({ generation, maintenance }: { generation: string | null; maintenance: boolean }) {
   const { data, error, reload } = useLoad(() => api.get<DashboardBody>('/dashboard'));
   return (
-    <section aria-labelledby="dash-h">
+    <section aria-labelledby="dash-h" className="dash-page circuit-bg">
       <Hero d={data} generation={generation} maintenance={maintenance} onRefresh={() => void reload()} />
       <div className="dash-grid">
         <div className="dash-main">

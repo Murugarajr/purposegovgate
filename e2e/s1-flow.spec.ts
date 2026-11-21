@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { PROTECTED, signIn } from './support';
+import { PROTECTED, openSignIn, signIn, submitSignIn } from './support';
 
 test.describe('S1 flow: allowed read, denied read, audit timeline', () => {
   test('rejects a wrong password and does not reveal which part was wrong', async ({ page }) => {
-    await page.goto('/');
+    await openSignIn(page);
     await page.getByLabel('Username').fill('demo-requester');
     await page.getByLabel('Password').fill('definitely-not-the-password');
     await page.getByRole('button', { name: 'Sign in' }).click();
@@ -78,10 +78,15 @@ test.describe('S1 flow: allowed read, denied read, audit timeline', () => {
     const anonPage = await anon.newPage();
     await anonPage.goto(url);
     await expect(anonPage.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    await expect(anonPage.getByText('Audit events')).toHaveCount(0); // a protected link shows the form and none of the page behind it
+    await submitSignIn(anonPage, 'demo-requester'); // signing in from the protected link returns to that link, not to the dashboard
+    await expect(anonPage.getByRole('heading', { name: 'Audit timeline' })).toBeVisible();
+    expect(anonPage.url()).toBe(url);
     await anon.close();
 
     await page.getByRole('button', { name: 'Sign out' }).click();
-    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    await expect(page.getByText('Let agents work.')).toBeVisible(); // signing out returns to the hero
+    await expect(page.getByLabel('Username')).toHaveCount(0);
     await page.goto(url);
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   });
