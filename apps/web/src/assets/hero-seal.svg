@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900">
+  <!-- PurposeGovGate hero illustration, "ledger seal": requests stream in from the left to the keyhole seal; a ring in four
+       colours stands for the four decisions; on the right one path continues, one waits for a person and one is stopped.
+       Plain shapes written as code (see docs/ORIGINALITY.md). Static: no script, no style element, no animation. -->
+  <defs>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#48c5b0" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#48c5b0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="key" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7fdccc"/>
+      <stop offset="1" stop-color="#2f9d8b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="900" fill="#0e1d2b"/>
+  <circle cx="600" cy="450" r="420" fill="url(#glow)"/>
+  <circle cx="600" cy="450" r="340" fill="none" stroke="#1d3448" stroke-width="2" stroke-dasharray="2 12"/>
+  <circle cx="600" cy="450" r="300" fill="#0f1f2e" stroke="#233c52" stroke-width="2"/>
+  <g fill="none" stroke="#48c5b0" stroke-linecap="round">
+    <path d="M0 230 C170 230 190 450 300 450" stroke-opacity="0.25" stroke-width="2"/>
+    <path d="M0 340 C150 340 190 450 300 450" stroke-opacity="0.45" stroke-width="2"/>
+    <path d="M0 450 H300" stroke-opacity="0.85" stroke-width="3"/>
+    <path d="M0 560 C150 560 190 450 300 450" stroke-opacity="0.45" stroke-width="2"/>
+    <path d="M0 670 C170 670 190 450 300 450" stroke-opacity="0.25" stroke-width="2"/>
+  </g>
+  <g fill="#48c5b0">
+    <circle cx="172" cy="340" r="5" fill-opacity="0.5"/>
+    <circle cx="165" cy="395" r="5" fill-opacity="0.7"/>
+    <circle cx="90" cy="450" r="6"/>
+    <circle cx="190" cy="450" r="6"/>
+    <circle cx="165" cy="505" r="5" fill-opacity="0.7"/>
+    <circle cx="172" cy="560" r="5" fill-opacity="0.5"/>
+  </g>
+  <circle cx="600" cy="450" r="120" fill="none" stroke="#233c52" stroke-width="2"/>
+  <g fill="none" stroke-width="10" stroke-linecap="round" stroke-opacity="0.9">
+    <path d="M613.1 300.6 A150 150 0 0 1 749.4 436.9" stroke="#48c5b0"/>
+    <path d="M749.4 463.1 A150 150 0 0 1 613.1 599.4" stroke="#e3b341"/>
+    <path d="M586.9 599.4 A150 150 0 0 1 450.6 463.1" stroke="#ff7b72"/>
+    <path d="M450.6 436.9 A150 150 0 0 1 586.9 300.6" stroke="#9fb8c9"/>
+  </g>
+  <g transform="translate(600 450) scale(9) translate(-32 -32)">
+    <path d="M40.04 12.6 L42.33 7.05 M46.85 17.15 L51.09 12.91 M51.4 23.96 L56.95 21.67 M53 32 L59 32 M51.4 40.04 L56.95 42.33 M46.85 46.85 L51.09 51.09 M40.04 51.4 L42.33 56.95 M32 53 L32 59 M23.96 51.4 L21.67 56.95 M17.15 46.85 L12.91 51.09 M12.6 40.04 L7.05 42.33 M11 32 L5 32 M12.6 23.96 L7.05 21.67 M17.15 17.15 L12.91 12.91 M23.96 12.6 L21.67 7.05" fill="none" stroke="#9fb8c9" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M32 11 L32 5" stroke="#48c5b0" stroke-width="1.6" stroke-linecap="round"/>
+    <circle cx="32" cy="28" r="6.5" fill="url(#key)"/>
+    <path d="M29 31.5 L26.5 42 H37.5 L35 31.5 Z" fill="url(#key)"/>
+  </g>
+  <circle cx="300" cy="450" r="9" fill="#48c5b0"/>
+  <circle cx="900" cy="450" r="9" fill="#48c5b0"/>
+  <g fill="none" stroke-linecap="round">
+    <path d="M900 450 C1000 450 1010 260 1200 260" stroke="#48c5b0" stroke-width="3"/>
+    <path d="M900 450 H1008" stroke="#e3b341" stroke-width="3"/>
+    <path d="M1076 450 H1200" stroke="#48c5b0" stroke-width="3" stroke-dasharray="10 10"/>
+    <path d="M900 450 C990 450 1000 640 1060 640" stroke="#ff7b72" stroke-width="3"/>
+    <path d="M1062 616 V664" stroke="#ff7b72" stroke-width="6"/>
+  </g>
+  <circle cx="1042" cy="450" r="32" fill="#10202f" stroke="#e3b341" stroke-width="3"/>
+  <circle cx="1042" cy="438" r="10" fill="#e3b341"/>
+  <path d="M1024 467 Q1024 451 1042 451 Q1060 451 1060 467 Z" fill="#e3b341"/>
+</svg>

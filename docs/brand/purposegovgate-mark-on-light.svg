@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="PurposeGovGate">
+  <path d="M40.04 12.6 L42.33 7.05 M46.85 17.15 L51.09 12.91 M51.4 23.96 L56.95 21.67 M53 32 L59 32 M51.4 40.04 L56.95 42.33 M46.85 46.85 L51.09 51.09 M40.04 51.4 L42.33 56.95 M32 53 L32 59 M23.96 51.4 L21.67 56.95 M17.15 46.85 L12.91 51.09 M12.6 40.04 L7.05 42.33 M11 32 L5 32 M12.6 23.96 L7.05 21.67 M17.15 17.15 L12.91 12.91 M23.96 12.6 L21.67 7.05" fill="none" stroke="#46596a" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M32 11 L32 5" fill="none" stroke="#17806f" stroke-width="3.6" stroke-linecap="round"/>
+  <circle cx="32" cy="28" r="6.5" fill="#17806f"/>
+  <path d="M29 31.5 L26.5 42 H37.5 L35 31.5 Z" fill="#17806f" stroke="#17806f" stroke-width="1" stroke-linejoin="round"/>
+</svg>

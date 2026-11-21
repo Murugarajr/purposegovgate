@@ -1,3 +1,10 @@
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/purposegovgate-lockup-on-dark.svg">
+    <img src="docs/brand/purposegovgate-lockup-on-light.svg" alt="PurposeGovGate: Agent action → governance gate" width="480">
+  </picture>
+</p>
+
 # PurposeGovGate
 
 **Agent Action → Governance Gate.** Let agents work. Make humans accountable for what matters.

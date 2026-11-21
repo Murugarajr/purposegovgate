@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, api, setCsrfToken, setMaintenanceListener, type OutboxEntry, type QueueTask, type ReleaseBody, type RequestSummary, type SessionBody, type Timeline, type Turn } from './api';
 import { Governance } from './Governance';
 import { Monitoring } from './Monitoring';
-import { Dashboard } from './Dashboard';
+import { Dashboard, Hero } from './Dashboard';
+import { LogoMark } from './LogoMark';
 import { About, Contact } from './Platform';
 import { AppShell } from './Shell';
 import { AgentView, AssetView, AuditView, LimitationsView, Themed } from './Views';
@@ -55,6 +56,7 @@ function Login({ onSession }: { onSession: (s: SessionBody) => void }) {
   };
   return (
     <main className="card narrow">
+      <LogoMark className="signin-mark" />
       <h1>Sign in</h1>
       <p className="muted">Demo accounts are synthetic. Their passwords are in your local <code>.env</code> file.</p>
       <form onSubmit={submit}>
@@ -69,6 +71,26 @@ function Login({ onSession }: { onSession: (s: SessionBody) => void }) {
   );
 }
 
+// --- Signed-out home -------------------------------------------------------------------------------------------------
+// The root URL for a visitor with no session: the dashboard's own hero (no data, no session) and one header link to the existing sign-in form. The live demo still needs an account.
+function PublicHome() {
+  return (
+    <>
+      <header className="topbar">
+        <strong className="brand"><LogoMark className="brand-mark" /><span>Purpose<span className="brand-accent">Gov</span>Gate</span></strong>
+        <span className="brand-tag">Agent action → governance gate</span>
+        <div className="topbar-actions">
+          <a className="btn btn-primary btn-small" href="#/signin">Demo sign in</a>
+        </div>
+      </header>
+      <div className="public-page circuit-bg">
+        <main id="main" className="public-main">
+          <Hero d={null} generation={null} maintenance={false} onRefresh={() => undefined} publicView />
+        </main>
+      </div>
+    </>
+  );
+}
 // --- Demo console ----------------------------------------------------------------------------------------------------
 interface ChatLine {
   id: number;
@@ -528,7 +550,11 @@ export function App() {
     return () => cancelAnimationFrame(raf);
   }, [route, queryText, session]);
   if (session === undefined) return <p role="status" className="muted center">Loading…</p>;
-  if (session === null) return <Login onSession={accept} />;
+  if (session === null) {
+    // Signed out: the root URL shows the hero. Every other route, a protected link included, shows the sign-in form exactly as before. Signing in from the hero lands on the dashboard.
+    if (route === '' || route === '/') return <PublicHome />;
+    return <Login onSession={route === '/signin' ? (s) => { window.location.hash = '#/dashboard'; accept(s); } : accept} />;
+  }
   const timelineId = /^\/requests\/([0-9a-f-]{36})$/i.exec(route)?.[1];
   const agentId = /^\/agents\/([0-9a-f-]{36})$/i.exec(route)?.[1];
   const assetMatch = /^\/assets\/(usecases|datasets|tools)\/([0-9a-f-]{36})$/i.exec(route);
