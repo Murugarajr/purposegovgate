@@ -2,7 +2,7 @@
 
 A walk through the whole demonstration with the people (accounts) involved. Everything is synthetic (`docs/DEMO_DATA.md`) and nothing leaves the machine: the "hosted model" is a deterministic fake, the refund writes one row to a fixture table, and "publishing" writes one undelivered row to an outbox.
 
-**Setup.** Follow the README quick start, then open http://localhost:4000. Each demo account's password is the value of its `SEED_PASSWORD_*` variable in your `.env`. Use a separate browser profile (or a private window) for each person, so two people can be signed in at once. About 15 minutes for everything; the first three sections take about 6.
+**Setup.** Follow the README quick start, then open http://localhost:4000. Each demo account's password is the value of its `SEED_PASSWORD_*` variable in your `.env`. Use a separate browser profile (or a private window) for each person, so two people can be signed in at once. The landing page, About us, Contact and Limitations are public and show static text only. To sign in, use **Try the demo** or **Open demo** (or **Demo console** in the navigation): a sign-in dialog opens over the page, and signing in opens the Demo console, where every step that types a message starts. The **Sign in** link opens the standalone sign-in page instead, with the same result. Each view that shows data still needs a session, and the server checks it (and the role) on every call. About 15 minutes for everything; the first three sections take about 6.
 
 ## 1. Primary flow: an agent action that needs a person (refund)
 

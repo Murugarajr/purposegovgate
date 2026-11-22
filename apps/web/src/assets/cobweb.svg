@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+  <!-- A faint corner cobweb for the spooky theme: a background in the sidebar's bottom-left corner (a non-content area). Muted purple, low opacity.
+       Static: no script, no style element, no animation. -->
+  <g fill="none" stroke="#9d92d6" stroke-opacity="0.32" stroke-width="1.1" stroke-linecap="round">
+    <path d="M0 120 L120 0 M0 120 L60 0 M0 120 L120 60 M0 120 L20 0 M0 120 L120 100"/>
+    <path d="M0 96 Q 6 108 14 106 Q 18 110 24 120"/>
+    <path d="M0 72 Q 14 86 28 92 Q 38 104 48 120"/>
+    <path d="M0 48 Q 22 62 40 76 Q 56 92 72 120"/>
+    <path d="M0 24 Q 30 40 54 60 Q 74 82 96 120"/>
+  </g>
+</svg>

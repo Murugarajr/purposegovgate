@@ -41,16 +41,17 @@ describe('navigation: the same links, names and gating as before', () => {
     for (const r of ['Reviewer', 'Security Owner', 'Business Owner', 'Data Owner', 'Legal Owner']) expect(labels([r]), r).toEqual(expect.arrayContaining(['Governance', 'Monitoring']));
   });
   it('every link is a same-origin hash route the application already handles, and none repeats', () => {
-    const known = ['#/dashboard', '#/', '#/approvals', '#/governance', '#/requests', '#/audit', '#/monitoring', '#/limitations', '#/outbox', '#/about', '#/contact'];
+    const known = ['#/dashboard', '#/demo', '#/approvals', '#/governance', '#/requests', '#/audit', '#/monitoring', '#/limitations', '#/outbox', '#/about', '#/contact'];
     const hrefs = navGroups(['Administrator']).flatMap((g) => g.items.map((i) => i.href));
     expect(new Set(hrefs).size).toBe(hrefs.length);
     for (const h of hrefs) expect(known, h).toContain(h);
   });
-  it('the current page is marked by route, and the Demo console only for the landing route', () => {
+  it('the current page is marked by route, and the Demo console for #/demo and its signed-in alias #/', () => {
     const items = navGroups(['Administrator']).flatMap((g) => g.items);
     const current = (route: string) => items.filter((i) => i.active(route)).map((i) => i.label);
     expect(current('/dashboard')).toEqual(['Dashboard']);
     expect(current('/')).toEqual(['Demo console']);
+    expect(current('/demo')).toEqual(['Demo console']);
     expect(current('/requests/0190a5c0-0000-7000-8000-000000000001')).toEqual(['Requests']);
     expect(current('/approvals')).toEqual(['Approvals']);
   });
@@ -78,10 +79,10 @@ describe('the shell markup', () => {
     const linkNames = [...html.matchAll(/<a [^>]*>(.*?)<\/a>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, ''));
     for (const word of ['Requests', 'Approvals', 'Governance', 'Demo console']) expect(linkNames.filter((n) => n.toLowerCase().includes(word.toLowerCase())), word).toHaveLength(1);
   });
-  it('shows the signed-in name and a Sign out button, and the Open demo link goes to the real console', () => {
+  it('shows the signed-in name and a Sign out button, and the Open demo link goes to the real console at #/demo', () => {
     expect(html).toContain('Demo Person (synthetic)');
     expect(html).toContain('>Sign out</button>');
-    expect(html).toMatch(/<a class="btn btn-primary btn-small" href="#\/">Open demo<\/a>/);
+    expect(html).toMatch(/<a class="btn btn-primary btn-small" href="#\/demo">Open demo<\/a>/);
   });
 });
 
@@ -158,13 +159,13 @@ describe('Platform: About us and Contact in the shared navigation', () => {
     for (const [route, name] of [['/about', 'About us'], ['/contact', 'Contact']] as const) {
       const html = render([], route);
       expect(html.match(/aria-current="page"/g), route).toHaveLength(1);
-      expect(html).toMatch(new RegExp(`<a href="#/${route.slice(1)}" aria-current="page">${name}</a>`));
+      expect(html).toMatch(new RegExp(`<a href="#/${route.slice(1)}" aria-current="page"><svg class="icon nav-icon"[^>]*aria-hidden="true"[^>]*>.*?</svg><span class="nav-label">${name}</span></a>`));
     }
     expect(render([]).indexOf('>Platform<')).toBeGreaterThan(render([]).indexOf('>Demonstrate<'));
   });
-  it('the existing links, their order and the landing route are unchanged', () => {
+  it('the existing links and their order are unchanged, and the Demo console is at #/demo (signed in, #/ stays its alias)', () => {
     expect(labels([]).slice(0, 7)).toEqual(['Dashboard', 'Approvals', 'Requests', 'Audit search', 'Limitations', 'Demo console', 'Outbox']);
-    expect(navGroups([]).flatMap((g) => g.items).find((i) => i.label === 'Demo console')!.href).toBe('#/');
+    expect(navGroups([]).flatMap((g) => g.items).find((i) => i.label === 'Demo console')!.href).toBe('#/demo');
   });
 });
 

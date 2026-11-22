@@ -11,29 +11,39 @@
   --line: #2c4a62; /* a slightly stronger decorative edge: framed panels and tags */
   --control-border: #7a8da3; /* the boundary of a control: 3:1 or more against both backgrounds (WCAG 1.4.11) */
   --text: #e6eff5;
+  --text-body: #c4d3de; /* long-form reading text, a step below --text so headings lead (10:1 or more on --panel and --bg) */
   --muted: #9fb8c9;
   --accent: #48c5b0; /* teal: links, the focus ring and primary buttons (dark text on it) */
   --good: #3fb97a;
   --bad: #ff7b72;
   --warn: #e3b341;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Shared layout tokens: one corner radius per kind of element, one card padding, one gap between page sections. */
+  --radius-tag: 4px;
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --pad-card: 1rem 1.25rem;
+  --gap-section: 1.25rem;
+  --spook: #9d92d6; /* muted purple: decorative accents of the optional spooky theme only, never text */
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 * { box-sizing: border-box; }
+html { scroll-padding-block: 0.5rem; } /* the page (html) is the scrolling element: focus scrolling stops 8px short of the top and bottom edges, so the 3px focus ring and its 2px offset stay on screen */
 body { margin: 0; background-color: var(--bg); background-image: radial-gradient(65% 42% at 50% 0%, rgb(0 150 136 / 0.07), transparent 70%); background-attachment: fixed; color: var(--text); line-height: 1.5; }
 a { color: var(--accent); }
 /* Visible keyboard focus on every control, including select, textarea and summary. */
 a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 [tabindex='-1']:focus { outline: none; } /* a heading focused programmatically after a route change needs no ring; its text is announced */
 code { background: #0b0f14; border: 1px solid var(--border); border-radius: 4px; padding: 0 0.3rem; font-size: 0.9em; }
-h1 { font-size: 1.4rem; margin: 0 0 0.5rem; }
+/* One page-title style everywhere (the page-header titles already used it); the hero and the sign-in card keep their own. */
+h1 { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; margin: 0 0 0.6rem; }
 .muted { color: var(--muted); }
 .center { text-align: center; margin-top: 3rem; }
 .error { color: var(--bad); font-weight: 600; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 main { max-width: 64rem; margin: 0 auto; padding: 1.5rem; }
-.card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 1.5rem; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 1.5rem; }
 .narrow { max-width: 24rem; margin: 4rem auto; }
 /* The sign-in form: a framed panel with a teal top edge, on the same navy as the hero. */
 .card.narrow { position: relative; max-width: min(26rem, calc(100% - 2rem)); margin: clamp(2rem, 9vh, 5.5rem) auto 2rem; padding: 2rem 1.75rem; border-color: var(--line); border-radius: 12px; background-image: linear-gradient(180deg, rgb(27 52 72 / 0.55), var(--panel) 45%); box-shadow: inset 0 1px 0 rgb(214 229 239 / 0.08), 0 30px 80px rgb(0 0 0 / 0.35); }
@@ -43,14 +53,14 @@ main { max-width: 64rem; margin: 0 auto; padding: 1.5rem; }
 @media (max-width: 30rem) { .card.narrow { margin: 1.5rem auto; padding: 1.5rem 1.25rem; } }
 
 label { display: block; margin: 0.75rem 0 0.25rem; font-weight: 600; }
-input, select, textarea { width: 100%; padding: 0.55rem 0.7rem; background: var(--bg); color: var(--text); border: 1px solid var(--control-border); border-radius: 6px; font: inherit; }
-button { margin-top: 1rem; padding: 0.55rem 1rem; background: var(--accent); color: #07121f; border: 0; border-radius: 6px; font: inherit; font-weight: 700; cursor: pointer; }
+input, select, textarea { width: 100%; padding: 0.55rem 0.7rem; background: var(--bg); color: var(--text); border: 1px solid var(--control-border); border-radius: var(--radius-control); font: inherit; }
+button { margin-top: 1rem; padding: 0.55rem 1rem; background: var(--accent); color: #07121f; border: 0; border-radius: var(--radius-control); font: inherit; font-weight: 700; cursor: pointer; }
 button.secondary { margin-top: 0; background: transparent; color: var(--text); border: 1px solid var(--control-border); font-weight: 500; }
 button:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .examples { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 1rem 0; }
 .chat { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 0.75rem; }
-.line { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.9rem; }
+.line { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 0.6rem 0.9rem; }
 .line p { margin: 0.25rem 0; }
 .line-you { border-left: 4px solid var(--accent); }
 .line-agent { border-left: 4px solid var(--border); }
@@ -66,9 +76,12 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .badge-neutral { color: var(--muted); }
 .meta { color: var(--muted); font-size: 0.9rem; margin: 0.25rem 0; }
 
-table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
-th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
-th { color: var(--muted); font-weight: 600; font-size: 0.85rem; }
+/* Tables: one header style and one cell density everywhere. Every table sits in a .table-scroll container, so a wide table scrolls inside it, never across the page;
+   the container's small padding leaves room for the focus ring of a link or button in an edge cell. */
+table { width: 100%; border-collapse: collapse; margin: 0; }
+th, td { text-align: left; padding: 0.55rem 0.75rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 0.78rem; letter-spacing: 0.05em; text-transform: uppercase; background: rgb(20 42 60 / 0.45); }
+tbody tr:hover td { background: rgb(20 42 60 / 0.35); }
 .records { font-size: 0.9rem; }
 
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
@@ -83,16 +96,22 @@ th { color: var(--muted); font-weight: 600; font-size: 0.85rem; }
 h2 { font-size: 1.1rem; margin: 1.5rem 0 0.5rem; }
 h3 { font-size: 1rem; margin: 0 0 0.5rem; }
 .tasks { list-style: none; padding: 0; display: grid; gap: 1rem; }
-.task { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; }
+.task { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-card); padding: var(--pad-card); }
 .decision .actions { display: flex; gap: 0.75rem; margin-top: 0.75rem; }
 .decision .actions button { margin-top: 0; }
-.receipt { margin-top: 0.5rem; padding: 0.5rem 0.75rem; border: 1px dashed var(--border); border-radius: 6px; }
+.receipt { margin-top: 0.5rem; padding: 0.5rem 0.75rem; border: 1px dashed var(--border); border-radius: var(--radius-control); }
 .receipt-row { display: contents; }
 .note { display: block; color: var(--muted); font-size: 0.85rem; }
 .recorded { display: block; color: var(--muted); font-size: 0.8rem; }
-.gov-section { margin: 1.5rem 0; }
-.gov-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; margin: 0.5rem 0; }
-.gov-form label { display: flex; flex-direction: column; font-size: 0.85rem; color: var(--muted); }
+.gov-section { margin: var(--gap-section) 0; }
+.gov-form { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; margin: 0.75rem 0; }
+.gov-form label { display: flex; flex-direction: column; gap: 0.25rem; margin: 0; font-size: 0.85rem; color: var(--muted); }
+.gov-form button { margin-top: 0; }
+/* A form with many short fields (the Monitoring configuration): equal columns that fill the width, every input aligned to the bottom of its row; a tall or
+   free-text field takes a whole row (.field-wide); the submit button starts its own row. Same labels, order and controls; the columns collapse to one on phones. */
+.gov-form.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: 0.85rem 1rem; align-items: end; }
+.gov-form.form-grid > .field-wide { grid-column: 1 / -1; }
+.gov-form.form-grid > button { grid-column: 1 / -1; justify-self: start; }
 textarea.json { width: 100%; min-height: 18rem; font-family: ui-monospace, monospace; font-size: 0.8rem; }
 .problems li { margin: 0.25rem 0; }
 .note-inline { color: var(--muted); font-size: 0.8rem; }
@@ -110,27 +129,27 @@ textarea.json { width: 100%; min-height: 18rem; font-family: ui-monospace, monos
 .maintenance-banner { background: var(--panel); color: var(--text); border-bottom: 3px solid var(--warn); padding: 0.6rem 1rem; }
 h1 .plain, h2 .plain { font-weight: 400; color: var(--muted); font-size: 0.85em; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; margin: 1rem 0; }
-.tile { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; }
+.tile { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-card); padding: var(--pad-card); }
 .tile h3 { margin: 0 0 0.4rem; font-size: 1rem; }
 .stat { font-size: 1.6rem; font-weight: 700; }
-.view-section { margin: 1.5rem 0; }
+.view-section { margin: var(--gap-section) 0; }
 .view-section > h2 { font-size: 1.15rem; margin: 0 0 0.5rem; }
 dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0.5rem 0; }
 dl.facts dt { color: var(--muted); }
-dl.facts dd { margin: 0; }
+dl.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; } /* a long unbroken value (an Alert's threshold JSON) wraps inside its column instead of widening the page; nothing is cut */
 .not-recorded { font-style: italic; }
 .severity { font-weight: 700; }
 .severity-CRITICAL, .severity-HIGH { color: var(--bad); }
 .severity-WARNING { color: var(--warn); }
 .severity-INFO { color: var(--muted); }
-.alert-card { background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--control-border); border-radius: 8px; padding: 1rem; margin: 0.75rem 0; }
+.alert-card { background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--control-border); border-radius: var(--radius-card); padding: var(--pad-card); margin: 0.75rem 0; }
 .inline-form { display: flex; gap: 0.75rem; align-items: end; flex-wrap: wrap; margin: 0.5rem 0; }
 .inline-form label { margin: 0; }
 .inline-form button { margin-top: 0; }
 details > summary { cursor: pointer; padding: 0.25rem 0; }
-.notice { border: 1px solid var(--control-border); border-radius: 8px; padding: 0.75rem 1rem; margin: 0.75rem 0; background: var(--panel); }
+.notice { border: 1px solid var(--control-border); border-radius: var(--radius-card); padding: 0.75rem 1.25rem; margin: 0.75rem 0; background: var(--panel); }
 /* Shell: a top bar, a grouped sidebar and the page. Slice 1 of the UI integration. No inline styles, no animation, system fonts only. */
-.shell { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: 'top top' 'side main'; min-height: 100vh; }
+.shell { display: grid; grid-template-columns: 16.25rem minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: 'top top' 'side main'; min-height: 100vh; }
 .topbar { grid-area: top; display: flex; align-items: center; gap: 1rem; min-width: 0; padding: 0.65rem 1.5rem; background: rgb(10 21 32 / 0.96); border-bottom: 1px solid var(--border); }
 .brand { display: inline-flex; align-items: center; gap: 0.55rem; font-size: 1.08rem; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
 .brand-accent { color: var(--accent); }
@@ -145,7 +164,7 @@ details > summary { cursor: pointer; padding: 0.25rem 0; }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 0.8rem; min-width: 0; }
 .who-am-i { min-width: 0; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar-actions button { margin-top: 0; }
-.btn { display: inline-block; padding: 0.55rem 1rem; border-radius: 6px; font-weight: 700; text-decoration: none; }
+.btn { display: inline-block; padding: 0.55rem 1rem; border-radius: var(--radius-control); font-weight: 700; text-decoration: none; }
 .btn-small { padding: 0.35rem 0.8rem; font-size: 0.9rem; }
 .btn-primary { background: var(--accent); color: #07121f; }
 .btn-ghost { border: 1px solid var(--control-border); color: var(--text); font-weight: 500; }
@@ -155,22 +174,26 @@ details > summary { cursor: pointer; padding: 0.25rem 0; }
 .nav-group-title { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.45rem; padding: 0 0.6rem; font-family: var(--mono); font-size: 0.68rem; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
 .nav-group-title::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, var(--line), transparent); }
 .sidebar ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.2rem; }
-.sidebar nav a { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.5rem 0.65rem; border-radius: 6px; color: var(--muted); text-decoration: none; font-size: 0.92rem; }
+.sidebar nav a { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.65rem; border-radius: var(--radius-control); color: var(--muted); text-decoration: none; font-size: 0.92rem; }
 .sidebar nav a:hover { background: var(--sidebar-active); color: var(--text); }
 .sidebar nav a[aria-current='page'] { background: linear-gradient(90deg, rgb(72 197 176 / 0.14), var(--sidebar-active) 70%); color: var(--text); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
-.nav-hint { font-family: var(--mono); font-size: 0.64rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); font-weight: 400; }
-.env-note { margin: 1.75rem 0 0; padding: 0.7rem 0.75rem; border: 1px solid var(--border); border-radius: 8px; background: rgb(16 32 47 / 0.6); color: var(--muted); font-size: 0.8rem; line-height: 1.45; }
+/* Navigation icons: one outline style and size before every label; they follow the link colour, so active, hover and focus states stay as they were. */
+.icon { flex: none; display: block; width: 1.1rem; height: 1.1rem; }
+.nav-icon { width: 1.05rem; height: 1.05rem; }
+.nav-label { flex: 1; min-width: 0; }
+.nav-hint { font-family: var(--mono); font-size: 0.64rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); font-weight: 400; }
+.env-note { margin: 1.75rem 0 0; padding: 0.7rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--panel); color: var(--muted); font-size: 0.8rem; line-height: 1.45; } /* opaque: the decorative cobweb never shows through */
 .env-note-title { display: block; margin-bottom: 0.2rem; font-family: var(--mono); font-size: 0.66rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text); }
 .shell main#main { grid-area: main; min-width: 0; max-width: 80rem; width: 100%; margin: 0; padding: 1.5rem; }
 .shell main#main.wide { max-width: none; } /* the dashboard and the requests list fill the space after the sidebar */
 @media (max-width: 64rem) { .brand-tag { display: none; } }
 @media (max-width: 56rem) {
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: 'top' 'side' 'main'; }
-  .nav-group + .nav-group { margin-top: 1.1rem; }
+  .nav-group + .nav-group { margin-top: 0; } /* the groups share wrapped rows here: no vertical offset between them */
   .topbar { padding: 0.6rem 1rem; }
   .who-am-i { max-width: 9rem; }
   .sidebar { border-right: 0; border-bottom: 1px solid var(--border); padding: 0.5rem 0.75rem; }
-  .sidebar nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
+  .sidebar nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
   .nav-group-title, .nav-hint, .env-note { display: none; }
   .sidebar ul { display: flex; flex-wrap: wrap; gap: 0.25rem; }
   .shell main#main { padding: 1rem; }
@@ -182,6 +205,18 @@ details > summary { cursor: pointer; padding: 0.25rem 0; }
   .shell .topbar-actions { flex: 1 0 100%; margin-left: 0; justify-content: flex-end; }
   .shell .topbar-actions .btn, .shell .topbar-actions button { white-space: nowrap; }
   .shell .who-am-i { position: absolute; width: 1px; height: 1px; max-width: none; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* Desktop application shell: the top bar and the sidebar stay in place while the document scrolls. They are sticky, so the page itself remains the scroller (native
+   keyboard scrolling, history scroll restoration and the html focus clearance keep working). Only where the sidebar is a column (above 56rem) and the window is at
+   least 32rem tall; narrower or shorter windows, and 200% zoom on a 1440px window, keep the flowing layout above.
+   --topbar-h is the top bar's height contract: a MINIMUM height in rem that its one-row desktop content always fits (the tallest control, the bordered Sign out
+   button, inside the 0.65rem padding and the 1px rule), so the bar never grows past it at any root font size and the sidebar offset and the focus clearance can
+   use the same value. A long account name truncates (.who-am-i), so it never adds a row. The maintenance banner stays outside the bar and scrolls away as before. */
+@media (min-width: 56.0625rem) and (min-height: 32rem) {
+  :root { --topbar-h: 4.25rem; }
+  html { scroll-padding-top: calc(var(--topbar-h) + 0.5rem); } /* the pinned bar covers the top: focus scrolling keeps the 0.5rem ring clearance below it; the base rule's bottom clearance is unchanged */
+  .topbar { position: sticky; top: 0; z-index: 5; min-height: var(--topbar-h); } /* below the skip link (z-index 10) */
+  .sidebar { position: sticky; top: var(--topbar-h); align-self: start; height: calc(100vh - var(--topbar-h)); height: calc(100dvh - var(--topbar-h)); overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 0.5rem; } /* scrolls by itself only when its links and the theme toggle are taller than the window; its own focus clearance */
 }
 /* Dashboard: the hero, the two-column body and the audit events panel. */
 /* Circuit background: hero-circuit.svg, line art drawn as code (see docs/ORIGINALITY.md), behind the hero and the top of the dashboard, subdued: 45% opacity under a navy
@@ -232,17 +267,31 @@ details > summary { cursor: pointer; padding: 0.25rem 0; }
   .hero-art { max-width: none; }
   .hero-figure { max-width: none; }
 }
-/* The signed-out homepage: no sidebar, so the hero gets a wider page; the circuit background spans the whole width behind it. */
-main.public-main { max-width: 84rem; padding: clamp(1.25rem, 4vw, 3rem) clamp(1rem, 3vw, 2.5rem) 2.5rem; }
+/* The public landing page: the same frame and hero as the dashboard, then a static overview of the demo views (descriptions only, no data). */
+.demo-overview { position: relative; margin-top: 1.5rem; }
+.demo-overview h2 { margin-top: 0.35rem; }
+.overview-list { list-style: none; margin: 0.9rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.75rem; }
+.overview-list li { border: 1px solid var(--border); border-radius: var(--radius-card); padding: var(--pad-card); background: var(--panel); }
+.overview-list h3 { margin: 0 0 0.3rem; font-size: 1rem; }
+.overview-list p { margin: 0; color: var(--muted); font-size: 0.9rem; line-height: 1.5; }
+/* The sign-in dialog: the browser's own modal dialog (top layer, inert page behind it), styled like the sign-in card. No animation. */
+.signin-dialog { width: min(26rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); overflow: auto; padding: 1.5rem 1.5rem 1.75rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); background-image: linear-gradient(180deg, rgb(27 52 72 / 0.55), var(--panel) 45%); color: var(--text); box-shadow: 0 30px 80px rgb(0 0 0 / 0.55); }
+.signin-dialog::backdrop { background: rgb(5 10 16 / 0.72); }
+.dialog-head { display: flex; align-items: center; gap: 0.75rem; }
+.dialog-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 1.3rem; font-weight: 800; letter-spacing: -0.02em; }
+.dialog-mark { flex: none; width: 2rem; height: 2rem; }
+.signin-dialog .dialog-close { flex: none; margin-top: 0; padding: 0.35rem 0.75rem; }
+.signin-dialog button[type='submit'] { width: 100%; margin-top: 1.4rem; padding: 0.7rem 1rem; }
+@media (max-width: 30rem) { .signin-dialog { padding: 1.25rem 1.1rem 1.4rem; } .dialog-head h2 { font-size: 1.15rem; } }
 /* Dashboard panels: the same navy surface with a faint lift at the top. */
-.panel, .dash-main .view-section { border-radius: 10px; background-image: linear-gradient(180deg, rgb(27 52 72 / 0.35), transparent 7rem); }
+.panel, .dash-main .view-section { background-image: linear-gradient(180deg, rgb(27 52 72 / 0.35), transparent 7rem); }
 .dash-grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(22rem, 30%, 30rem); gap: 1.25rem; align-items: start; }
 .dash-main, .dash-side { min-width: 0; }
-.dash-main .view-section { margin: 0 0 1rem; padding: 1rem 1.25rem; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; }
+.dash-main .view-section { margin: 0 0 1rem; padding: var(--pad-card); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-card); overflow-x: auto; }
 .dash-main .view-section > h2 { margin-top: 0; }
 .dash-main .grid { margin-top: 0; }
 .dash-main > .notice:first-child { margin-top: 0; }
-.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-card); padding: var(--pad-card); }
 .panel h2 { margin: 0 0 0.3rem; font-size: 0.95rem; letter-spacing: 0.04em; text-transform: uppercase; }
 .panel-note { margin: 0.4rem 0; font-size: 0.82rem; }
 .activity { list-style: none; margin: 0.5rem 0; padding: 0; }
@@ -261,16 +310,82 @@ main.public-main { max-width: 84rem; padding: clamp(1.25rem, 4vw, 3rem) clamp(1r
 .page-tools { display: flex; align-items: center; gap: 0.75rem; }
 .page-tools button { margin-top: 0; }
 .page-count { color: var(--muted); font-size: 0.85rem; }
-.table-scroll { overflow-x: auto; }
+.table-scroll { overflow-x: auto; margin: 0.75rem -0.3rem; padding: 0.3rem; }
 table.request-rows { border-collapse: separate; border-spacing: 0 0.4rem; margin: 0; }
 .request-rows thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .request-rows td { padding: 0.65rem 0.85rem; background: var(--panel); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); vertical-align: middle; }
-.request-rows td:first-child { border-left: 1px solid var(--border); border-radius: 6px 0 0 6px; }
-.request-rows td:last-child { border-right: 1px solid var(--border); border-radius: 0 6px 6px 0; text-align: right; white-space: nowrap; }
+.request-rows td:first-child { border-left: 1px solid var(--border); border-radius: var(--radius-control) 0 0 var(--radius-control); }
+.request-rows td:last-child { border-right: 1px solid var(--border); border-radius: 0 var(--radius-control) var(--radius-control) 0; text-align: right; white-space: nowrap; }
 .request-rows tbody tr:hover td { background: var(--sidebar-active); }
 .req-resource { font-weight: 600; overflow-wrap: anywhere; }
 .req-code, .req-requester, .req-when { color: var(--muted); font-size: 0.88rem; }
 .req-go a { font-weight: 600; }
+/* Audit search: the filters in a bounded panel (the shared form grid: equal columns, inputs aligned at the bottom, the button on its own row), then the results table.
+   Values are never cut: event names, reason codes and actor IDs wrap at their natural break points, and a table wider than the page scrolls inside its .table-scroll container. */
+.search-panel { margin: 0 0 var(--gap-section); }
+.search-panel-title, .lim-group-title { display: flex; align-items: center; gap: 0.55rem; }
+.search-panel .gov-form { margin: 0.75rem 0 0; }
+.search-panel .gov-form :is(input, select) { height: 2.75rem; } /* the select and the text fields share one height, so their labels line up */
+.search-scope { margin: 0.75rem 0 0; font-size: 0.9rem; }
+.audit-results > h2 { margin: 0 0 0.35rem; }
+.results-count { margin: 0; font-weight: 600; }
+.results-note { margin: 0.2rem 0 0; max-width: 75ch; color: var(--muted); font-size: 0.9rem; }
+.audit-results > [role='status'], .audit-results > [role='alert'] { margin: 0.75rem 0; }
+.empty-state { margin: 0.75rem 0; padding: var(--pad-card); border: 1px dashed var(--line); border-radius: var(--radius-card); color: var(--muted); }
+.audit-table { font-size: 0.9rem; }
+.audit-seq { color: var(--muted); font-variant-numeric: tabular-nums; }
+.audit-time { min-width: 7.5rem; font-variant-numeric: tabular-nums; }
+.audit-action { font-weight: 600; overflow-wrap: break-word; }
+.audit-actor { min-width: 10rem; }
+.actor-type { display: block; }
+.actor-id { display: block; margin-top: 0.1rem; color: var(--muted); font-family: var(--mono); font-size: 0.76rem; overflow-wrap: break-word; }
+.audit-reason code { overflow-wrap: break-word; }
+.audit-table .badge { font-size: 0.78rem; white-space: nowrap; }
+.audit-results > button { margin-top: 0.5rem; }
+/* Limitations: a lead paragraph (no box), an optional live-notice panel, then the statements in topic cards. Two columns where there is room (CSS columns, so each card keeps
+   its own height and the reading order runs down the first column, then the second), one on narrow screens. Every statement is shown in full; nothing is collapsed.
+   Grouping is by spacing, not rules: tight inside a statement (heading, text, source), generous between statements, wider again between cards. The statement heading
+   leads in full text colour; the statement itself is set a step softer; the group title is a quiet label with its icon in a tinted tile. Body measure stays near 65-75ch. */
+.lim-intro { max-width: 68ch; margin: 0 0 2rem; }
+.lim-intro p { margin: 0; color: var(--text-body); font-size: 1.0625rem; line-height: 1.65; }
+.lim-intro .lim-note { display: flex; align-items: flex-start; gap: 0.625rem; margin-top: 1rem; color: var(--muted); font-size: 0.9rem; line-height: 1.55; }
+.lim-note-icon { margin-top: 0.15rem; color: var(--accent); }
+.lim-live { margin: 0 0 2rem; padding: 1.5rem 1.75rem; border-color: rgb(227 179 65 / 0.45); background: linear-gradient(rgb(227 179 65 / 0.06), rgb(227 179 65 / 0.06)), var(--panel); }
+.lim-live .notice { margin: 0.75rem 0 0; }
+/* The live-notice panel's title and warning-icon tile (unchanged values; only the live panel uses these classes). */
+.lim-live .lim-group-title { gap: 0.75rem; margin: 0 0 1.5rem; color: var(--text); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; }
+.lim-group-icon { box-sizing: content-box; width: 1.125rem; height: 1.125rem; padding: 0.375rem; border-radius: var(--radius-control); background: rgb(72 197 176 / 0.12); color: var(--accent); }
+.lim-live-icon { background: rgb(227 179 65 / 0.14); color: var(--warn); }
+/* The static limitations as a register: one reading flow inside a capped page width, no cards. A hairline rule and generous space separate the sections; the
+   section heading is the largest text after the page title; each statement is heading (1.0625rem, 650) > text (1rem, 1.65, at most 65ch) > source (0.875rem, muted),
+   tight inside a statement and loose between statements. The container query measures the Limitations content area itself (after the sidebar, at any zoom): from
+   50rem the statement heading hangs in a 15rem column beside its text and source, so the headings run down the left edge as a scannable index; below that each
+   heading sits above its text. DOM order stays heading, text, source. */
+.lim-page { max-width: 62rem; }
+.lim-groups { container-type: inline-size; }
+.lim-group { padding-top: 2.25rem; border-top: 1px solid var(--border); }
+.lim-group + .lim-group { margin-top: 3.5rem; }
+.lim-section-title { display: flex; align-items: center; gap: 0.625rem; margin: 0 0 1.75rem; color: var(--text); font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; text-wrap: balance; }
+.lim-section-icon { width: 1.25rem; height: 1.25rem; color: var(--accent); }
+.lim-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 2.25rem; }
+.lim-item h3 { margin: 0 0 0.5rem; color: var(--text); font-size: 1.0625rem; font-weight: 650; line-height: 1.4; text-wrap: balance; }
+.lim-text { margin: 0; max-width: 65ch; color: var(--text-body); font-size: 1rem; line-height: 1.65; text-wrap: pretty; overflow-wrap: break-word; }
+.lim-source { margin: 0.625rem 0 0; color: var(--muted); font-size: 0.875rem; line-height: 1.5; overflow-wrap: anywhere; }
+.lim-source-label { margin-right: 0.5rem; font-family: var(--mono); font-size: 0.75rem; letter-spacing: 0.1em; text-transform: uppercase; }
+@container (min-width: 50rem) {
+  .lim-item { display: grid; grid-template-columns: 15rem minmax(0, 65ch); column-gap: 2.5rem; align-items: baseline; }
+  .lim-item h3 { grid-row: 1 / span 2; margin: 0; }
+  .lim-text, .lim-source { grid-column: 2; }
+}
+@media (max-width: 40rem) {
+  .lim-intro p { font-size: 1rem; }
+  .lim-live { padding: 1.25rem 1.125rem 1.375rem; }
+  .lim-live .lim-group-title { margin-bottom: 1.25rem; }
+  .lim-group { padding-top: 1.75rem; }
+  .lim-group + .lim-group { margin-top: 2.5rem; }
+  .lim-section-title { margin-bottom: 1.25rem; font-size: 1.125rem; }
+  .lim-items { gap: 1.75rem; }
+}
 
 /* Platform pages (About us, Contact): cards and grids on the existing tokens; they stack on narrow screens. */
 .platform-page .panel + .panel, .platform-page .panel + .cards-2, .platform-page .cards-2 + .panel { margin-top: 1rem; }
@@ -281,14 +396,37 @@ table.request-rows { border-collapse: separate; border-spacing: 0 0.4rem; margin
 .trio h3, .steps h3, .checklist h3 { margin: 0; font-size: 0.78rem; letter-spacing: 0.1em; text-transform: uppercase; }
 .trio p, .steps p, .checklist p { color: var(--muted); font-size: 0.9rem; }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
-.steps li { display: flex; gap: 0.7rem; padding: 0.8rem; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+.steps li { display: flex; gap: 0.7rem; padding: 0.8rem; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-control); }
 .step-n { flex: none; color: var(--accent); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
 .steps p, .checklist p { margin: 0.35rem 0 0; }
 .cards-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1rem 0; }
-.cards-2 .panel { margin: 0; }
+.cards-2 .panel, .platform-page .cards-2 > .panel + .panel { margin: 0; } /* the cards share a row: no stacked-panel offset inside the grid */
+/* Contact: equal columns and equal height on desktop (the taller card sets the row); the address sits on the same line in both cards and wraps instead of overflowing. */
+.contact-card { display: flex; flex-direction: column; }
+.card-head { display: flex; align-items: center; gap: 0.6rem; }
+.card-icon { width: 1.35rem; height: 1.35rem; color: var(--accent); }
+.cards-2 .contact-card p.contact-address { margin-top: auto; padding-top: 0.9rem; font-weight: 600; overflow-wrap: anywhere; }
 .card-note { font-size: 0.85rem; }
 .checklist { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 1.5rem; }
 .platform-foot { margin: 1rem 0 0; font-size: 0.85rem; }
 @media (max-width: 75rem) { .steps, .checklist { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 56rem) { .trio, .steps, .cards-2, .checklist { grid-template-columns: minmax(0, 1fr); } }
+/* The theme toggle (Theme.tsx): a plain button in the sidebar, visible at every width. aria-pressed carries its state. */
+button.theme-toggle { display: flex; align-items: center; gap: 0.5rem; width: 100%; margin: 0.75rem 0 0; padding: 0.45rem 0.65rem; font-size: 0.85rem; text-align: left; background: var(--sidebar); } /* opaque, like the note */
+.theme-state { margin-left: auto; font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.08em; color: var(--muted); }
+.theme-toggle[aria-pressed='true'] .theme-icon { color: var(--spook); }
+@media (max-width: 56rem) { button.theme-toggle { width: auto; margin: 0.5rem 0 0; } }
+/* The optional spooky theme (<html data-spooky="on">). The ghost cursor is for desktop mouse users only (a fine pointer that can hover), so touch devices keep the native
+   behaviour. It is a static, locally served SVG with a native fallback ("auto"); functional cursors stay explicit: a pointer on links and buttons, the text cursor in fields,
+   not-allowed when disabled. With the theme off, none of this applies and the native cursor returns. */
+@media (hover: hover) and (pointer: fine) {
+  :root[data-spooky='on'] body { cursor: url('./assets/ghost-cursor.svg') 7 5, auto; }
+  :root[data-spooky='on'] :is(a[href], button, summary, select, label[for], input[type='checkbox'], input[type='radio'], input[type='submit'], input[type='button']) { cursor: pointer; }
+  :root[data-spooky='on'] :is(input:not([type='checkbox'], [type='radio'], [type='submit'], [type='button']), textarea, [contenteditable='true']) { cursor: text; }
+  :root[data-spooky='on'] :is(button:disabled, input:disabled, select:disabled, textarea:disabled) { cursor: not-allowed; }
+}
+/* Spooky decorations: a faint cobweb background in the sidebar's bottom corner (desktop only, never over content, never clickable) and muted purple group dividers. */
+:root[data-spooky='on'] .sidebar { background-image: url('./assets/cobweb.svg'); background-repeat: no-repeat; background-position: left bottom; background-size: 7.5rem; }
+:root[data-spooky='on'] .nav-group-title::after { background: linear-gradient(90deg, rgb(157 146 214 / 0.55), transparent); }
+@media (max-width: 56rem) { :root[data-spooky='on'] .sidebar { background-image: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

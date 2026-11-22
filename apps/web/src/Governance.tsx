@@ -105,7 +105,7 @@ function Suspensions({ state, reload, admin }: { state: GovernanceState; reload:
   void admin;
   return (
     <Section id="gov-susp" title="Suspend and resume">
-      <table aria-label="Agents">
+      <div className="table-scroll"><table aria-label="Agents">
         <thead><tr><th scope="col">Agent</th><th scope="col">Use case</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
         <tbody>
           {state.agents.map((ag) => {
@@ -128,7 +128,7 @@ function Suspensions({ state, reload, admin }: { state: GovernanceState; reload:
             );
           })}
         </tbody>
-      </table>
+      </table></div>
       <h3>Action categories</h3>
       {state.suspensions.filter((s) => s.open && s.targetType === 'ACTION_CATEGORY').map((s) => (
         <form key={s.id} className="gov-form" onSubmit={(e) => { const f = form(e); void a.run(() => api.govPost(`suspensions/${s.id}/resume`, { reason: val(f, 'reason') }), 'Category resumed.'); }}>
@@ -158,7 +158,7 @@ function SuspensionRequests({ state, reload, canDecide }: { state: GovernanceSta
         <label>Reason<input name="reason" required maxLength={500} /></label>
         <button type="submit" disabled={a.busy}>Submit request</button>
       </form>
-      <table aria-label="Suspension requests">
+      <div className="table-scroll"><table aria-label="Suspension requests">
         <thead><tr><th scope="col">Target</th><th scope="col">Reason</th><th scope="col">By</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
         <tbody>
           {state.suspensionRequests.length === 0 && <tr><td colSpan={5} className="muted">None.</td></tr>}
@@ -179,7 +179,7 @@ function SuspensionRequests({ state, reload, canDecide }: { state: GovernanceSta
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <Note msg={a.msg} />
     </Section>
   );
@@ -190,14 +190,14 @@ function Owners({ state, reload }: { state: GovernanceState; reload: () => Promi
   return (
     <Section id="gov-owners" title="Accountable owners">
       <TierLegend />
-      <table aria-label="Use cases and owners">
+      <div className="table-scroll"><table aria-label="Use cases and owners">
         <thead><tr><th scope="col">Use case</th><th scope="col">Status</th><th scope="col">Risk tier</th><th scope="col">Version</th>{Object.values(ROLE_LABEL).map((l) => <th key={l} scope="col">{l}</th>)}</tr></thead>
         <tbody>
           {state.useCases.map((u) => (
             <tr key={u.id}><td>{u.name}</td><td>{u.status}</td><td><TierBadge tier={u.riskTier} /></td><td>{u.version}</td>{Object.keys(ROLE_LABEL).map((r) => <td key={r}>{u.owners[r]?.name ?? <span className="muted">unassigned</span>}</td>)}</tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <form className="gov-form" aria-label="Reassign an owner" onSubmit={(e) => { const f = form(e); void a.run(() => api.govPost('owners', { use_case_id: val(f, 'uc'), assignments: [{ role: val(f, 'role'), account_id: val(f, 'acct') || null }], reason: val(f, 'reason') }), 'Owner reassigned. Tasks and approvals that needed that role were invalidated.'); }}>
         <label>Use case<select name="uc">{state.useCases.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
         <label>Role<select name="role">{Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
@@ -254,7 +254,7 @@ function Integrations({ state, reload }: { state: GovernanceState; reload: () =>
   return (
     <Section id="gov-integrations" title="Integrations">
       <p className="muted">An integration is the registered runtime that submits requests for an agent. Registering one records its details only. It cannot submit anything until the operator issues it a credential on the server. No key is ever shown in this application.</p>
-      <table aria-label="Integrations">
+      <div className="table-scroll"><table aria-label="Integrations">
         <thead><tr><th scope="col">Name</th><th scope="col">Vendor</th><th scope="col">Version</th><th scope="col">Owner</th><th scope="col">Agent</th><th scope="col">Status</th><th scope="col">Credential</th><th scope="col">Action</th></tr></thead>
         <tbody>
           {state.integrations.map((i) => (
@@ -277,7 +277,7 @@ function Integrations({ state, reload }: { state: GovernanceState; reload: () =>
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <h3>Register an integration</h3>
       <form
         className="gov-form"
@@ -319,7 +319,7 @@ function Permissions({ state, reload }: { state: GovernanceState; reload: () => 
   const a = useAction(reload);
   return (
     <Section id="gov-perm" title="Permissions">
-      <table aria-label="Permissions">
+      <div className="table-scroll"><table aria-label="Permissions">
         <thead><tr><th scope="col">Agent</th><th scope="col">Resource</th><th scope="col">Operation</th><th scope="col">Valid until</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
         <tbody>
           {state.permissions.map((p) => (
@@ -336,7 +336,7 @@ function Permissions({ state, reload }: { state: GovernanceState; reload: () => 
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <Note msg={a.msg} />
     </Section>
   );
@@ -387,13 +387,13 @@ function Config({ reload, state }: { reload: () => Promise<void>; state: Governa
             </div>
           ))}
           {plan.problems.length > 0 && <ul className="problems error" role="alert">{plan.problems.map((p, i) => <li key={i}><code>{p.code}</code> {p.message}</li>)}</ul>}
-          <table aria-label="Changes">
+          <div className="table-scroll"><table aria-label="Changes">
             <thead><tr><th scope="col">Section</th><th scope="col">Entry</th><th scope="col">Change</th><th scope="col">Fields</th></tr></thead>
             <tbody>
               {plan.changes.length === 0 && <tr><td colSpan={4} className="muted">No changes.</td></tr>}
               {plan.changes.map((c, i) => <tr key={i}><td>{c.section}</td><td><code>{c.key}</code></td><td>{c.op}</td><td>{c.fields.join(', ') || '-'}</td></tr>)}
             </tbody>
-          </table>
+          </table></div>
         </div>
       )}
       <Note msg={a.msg} />
@@ -407,7 +407,7 @@ function Proposals({ state, reload, canDecide }: { state: GovernanceState; reloa
     <Section id="gov-prop" title="Risk-tier downgrade proposals">
       <TierLegend />
       <p className="muted">A downgrade from CRITICAL needs a Reviewer other than the proposer. You approve exactly the digest shown here.</p>
-      <table aria-label="Risk-tier proposals">
+      <div className="table-scroll"><table aria-label="Risk-tier proposals">
         <thead><tr><th scope="col">Use case</th><th scope="col">Change</th><th scope="col">Reason</th><th scope="col">Proposed by</th><th scope="col">Digest</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
         <tbody>
           {state.proposals.length === 0 && <tr><td colSpan={7} className="muted">None.</td></tr>}
@@ -425,7 +425,7 @@ function Proposals({ state, reload, canDecide }: { state: GovernanceState; reloa
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <Note msg={a.msg} />
     </Section>
   );
@@ -436,7 +436,7 @@ function Blocked({ state, reload }: { state: GovernanceState; reload: () => Prom
   return (
     <Section id="gov-blocked" title="Blocked requests">
       <p className="muted">These requests are not executed because the effect of a change on them cannot be determined. You can re-evaluate them or invalidate them. There is no way to release one by hand.</p>
-      <table aria-label="Blocked requests">
+      <div className="table-scroll"><table aria-label="Blocked requests">
         <thead><tr><th scope="col">Request</th><th scope="col">Agent</th><th scope="col">Was</th><th scope="col">Unresolved causes</th><th scope="col">Expires</th><th scope="col">Action</th></tr></thead>
         <tbody>
           {state.blocked.length === 0 && <tr><td colSpan={6} className="muted">None.</td></tr>}
@@ -455,7 +455,7 @@ function Blocked({ state, reload }: { state: GovernanceState; reload: () => Prom
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <Note msg={a.msg} />
     </Section>
   );

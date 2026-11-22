@@ -118,6 +118,14 @@ export const setMaintenanceListener = (fn: (() => void) | null) => {
 export const setCsrfToken = (t: string | null) => {
   csrfToken = t;
 };
+let onUnauthenticated: (() => void) | null = null;
+/**
+ * The shell is told when a call made with a session is answered "unauthenticated" (the session ended or expired), so it removes the protected view and asks for sign-in again at the same
+ * address. The session probe and the login call are excluded: for them a 401 is the expected answer, not an expiry. The server enforces the session on every call either way.
+ */
+export const setUnauthenticatedListener = (fn: (() => void) | null) => {
+  onUnauthenticated = fn;
+};
 
 async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
@@ -139,6 +147,7 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown):
   if (!res.ok) {
     const body = json as { error?: string; primary_reason_code?: string } | null;
     if (body?.error === 'ENVIRONMENT_RESET_IN_PROGRESS' || body?.primary_reason_code === 'ENVIRONMENT_RESET_IN_PROGRESS') onMaintenance?.();
+    if (res.status === 401 && body?.error === 'unauthenticated' && path !== '/session' && path !== '/login') onUnauthenticated?.();
     throw new ApiError(res.status, body?.error ?? 'request_failed', json as Record<string, unknown> | null);
   }
   return json as T;

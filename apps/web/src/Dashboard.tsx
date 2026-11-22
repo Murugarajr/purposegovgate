@@ -1,5 +1,6 @@
 import { api } from './api';
 import heroSeal from './assets/hero-seal.svg';
+import { DemoLink } from './DemoEntry';
 import { LogoMark } from './LogoMark';
 import { eventText, formatTime } from './text';
 import { DashboardBodyView, ErrorNote, Loading, useLoad } from './Views';
@@ -26,7 +27,8 @@ function HeroArt() {
     </figure>
   );
 }
-// `publicView` is the signed-out homepage: the same hero, with the parts that need a session left out (the live mode label, the Approval queue count, Refresh and the session tags).
+// `publicView` is the signed-out landing page: the same hero with "Try the demo" (a demo entry point: signed out, it opens the sign-in dialog), and the parts that need a session left out (the
+// live mode label, the Approval queue count, Refresh and the session tags).
 export function Hero({ d, generation, maintenance, onRefresh, publicView = false }: { d: DashboardBody | null; generation: string | null; maintenance: boolean; onRefresh: () => void; publicView?: boolean }) {
   return (
     <div className="hero">
@@ -47,13 +49,15 @@ export function Hero({ d, generation, maintenance, onRefresh, publicView = false
             Every request is checked against the registered agent, its approved purpose, its permissions and the configured policy before anything runs. The same input gives the same decision, and
             high-impact actions wait for a named accountable person.
           </p>
-          {!publicView && (
-            <div className="hero-actions">
-              <a className="btn btn-primary" href="#/">Try the demo</a>
-              <a className="btn btn-ghost" href="#/approvals">Approval queue{d ? `: ${d.pendingApprovals.total} waiting` : ''}</a>
-              <button type="button" className="secondary" onClick={onRefresh}>Refresh</button>
-            </div>
-          )}
+          <div className="hero-actions">
+            <DemoLink className="btn btn-primary">Try the demo</DemoLink>
+            {!publicView && (
+              <>
+                <a className="btn btn-ghost" href="#/approvals">Approval queue{d ? `: ${d.pendingApprovals.total} waiting` : ''}</a>
+                <button type="button" className="secondary" onClick={onRefresh}>Refresh</button>
+              </>
+            )}
+          </div>
           {!publicView && (
             <ul className="meta-tags" aria-label="About this view">
               {generation && <li className="meta-tag"><span>Generation</span>{shortGeneration(generation)}</li>}

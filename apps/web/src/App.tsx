@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiError, api, setCsrfToken, setMaintenanceListener, type OutboxEntry, type QueueTask, type ReleaseBody, type RequestSummary, type SessionBody, type Timeline, type Turn } from './api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ApiError, api, setCsrfToken, setMaintenanceListener, setUnauthenticatedListener, type OutboxEntry, type QueueTask, type ReleaseBody, type RequestSummary, type SessionBody, type Timeline, type Turn } from './api';
 import { Governance } from './Governance';
 import { Monitoring } from './Monitoring';
-import { Dashboard, Hero } from './Dashboard';
-import { LogoMark } from './LogoMark';
+import { Dashboard } from './Dashboard';
+import { DEMO_HREF, DemoEntryContext } from './DemoEntry';
 import { About, Contact } from './Platform';
-import { AppShell } from './Shell';
-import { AgentView, AssetView, AuditView, LimitationsView, Themed } from './Views';
+import { PublicLanding } from './Public';
+import { AppShell, PublicShell } from './Shell';
+import { SignInDialog, SignInPage } from './SignIn';
+import { AgentView, AssetView, AuditView, LimitationsView, PublicLimitationsView, Themed } from './Views';
 import { TierBadge, TierLegend } from './Tier';
 import { decisionLabel, decisionTone, errorText, eventText, formatTime } from './text';
 
@@ -37,58 +39,26 @@ function Badge({ decision, status }: { decision: string | null; status: string }
   return <span className={`badge badge-${decisionTone(decision, status)}`}>{decisionLabel(decision, status)}</span>;
 }
 
-// --- Login -----------------------------------------------------------------------------------------------------------
-function Login({ onSession }: { onSession: (s: SessionBody) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const submit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    setBusy(true);
-    setError(null);
-    try {
-      onSession(await api.login(String(f.get('username') ?? ''), String(f.get('password') ?? '')));
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
+// --- Signed-out pages ------------------------------------------------------------------------------------------------
+// The addresses a signed-out visitor may browse: the landing page and the static information pages. Nothing on them calls a data API. Every other address needs a session: without one it shows
+// the standalone sign-in form AT THAT ADDRESS, so signing in returns to it, and the server still checks the session (and the role) on every call that page makes.
+const PUBLIC_ROUTES = new Set(['', '/', '/about', '/contact', '/limitations']);
+/** The public frame with the sign-in dialog. The demo entry points open the dialog (they never navigate while signed out); a successful sign-in there goes to the Demo console. */
+function PublicApp({ route, onSignedIn }: { route: string; onSignedIn: (s: SessionBody) => void }) {
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const opener = useRef<HTMLElement | null>(null);
+  const openDialog = useCallback((el: HTMLElement) => {
+    opener.current = el;
+    setDialogOpen(true);
+  }, []);
   return (
-    <main className="card narrow">
-      <LogoMark className="signin-mark" />
-      <h1>Sign in</h1>
-      <p className="muted">Demo accounts are synthetic. Their passwords are in your local <code>.env</code> file.</p>
-      <form onSubmit={submit}>
-        <label htmlFor="username">Username</label>
-        <input id="username" name="username" autoComplete="username" defaultValue="demo-requester" required />
-        <label htmlFor="password">Password</label>
-        <input id="password" name="password" type="password" autoComplete="current-password" required />
-        <button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-      </form>
-      {error && <p role="alert" className="error">{error}</p>}
-    </main>
-  );
-}
-
-// --- Signed-out home -------------------------------------------------------------------------------------------------
-// The root URL for a visitor with no session: the dashboard's own hero (no data, no session) and one header link to the existing sign-in form. The live demo still needs an account.
-function PublicHome() {
-  return (
-    <>
-      <header className="topbar">
-        <strong className="brand"><LogoMark className="brand-mark" /><span>Purpose<span className="brand-accent">Gov</span>Gate</span></strong>
-        <span className="brand-tag">Agent action → governance gate</span>
-        <div className="topbar-actions">
-          <a className="btn btn-primary btn-small" href="#/signin">Demo sign in</a>
-        </div>
-      </header>
-      <div className="public-page circuit-bg">
-        <main id="main" className="public-main">
-          <Hero d={null} generation={null} maintenance={false} onRefresh={() => undefined} publicView />
-        </main>
-      </div>
-    </>
+    <DemoEntryContext.Provider value={openDialog}>
+      <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to main content</a>
+      <PublicShell route={route}>
+        {route === '/about' ? <About /> : route === '/contact' ? <Contact roles={[]} /> : route === '/limitations' ? <PublicLimitationsView /> : <PublicLanding />}
+      </PublicShell>
+      <SignInDialog open={dialogOpen} opener={opener} onDismiss={() => setDialogOpen(false)} onSession={onSignedIn} />
+    </DemoEntryContext.Provider>
   );
 }
 // --- Demo console ----------------------------------------------------------------------------------------------------
@@ -180,14 +150,14 @@ function Records({ records }: { records: Record<string, unknown>[] }) {
   if (records.length === 0) return <p className="muted">No records.</p>;
   const cols = Object.keys(records[0]!);
   return (
-    <table className="records" aria-label="Records returned">
+    <div className="table-scroll"><table className="records" aria-label="Records returned">
       <thead><tr>{cols.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
       <tbody>
         {records.map((r, i) => (
           <tr key={i}>{cols.map((c) => <td key={c}>{String(r[c] ?? '')}</td>)}</tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
   );
 }
 
@@ -291,14 +261,14 @@ function TaskCard({ task, onDone }: { task: QueueTask; onDone: () => void }) {
         <dt>Policy version</dt><dd>{task.policyVersion ?? 'none'}</dd>
         <dt>Request digest</dt><dd><code>{task.requestDigest.slice(0, 16)}…</code></dd>
       </dl>
-      <table className="records" aria-label="Request parameters">
+      <div className="table-scroll"><table className="records" aria-label="Request parameters">
         <thead><tr><th scope="col">Parameter</th><th scope="col">Value</th><th scope="col">Classification</th></tr></thead>
         <tbody>
           {task.parameters.map((p) => (
             <tr key={p.field}><td>{p.field}</td><td>{p.value ?? 'not displayed'}</td><td>{p.classification}</td></tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       {task.canDecide ? (
         <div className="decision">
           <label htmlFor={`c-${task.taskId}`}>Comment (optional, not stored in evidence)</label>
@@ -522,20 +492,30 @@ export function App() {
   useEffect(() => {
     api.session().then(accept, () => accept(null));
   }, [accept]);
+  // A session that ends or expires while a protected view is open: the view goes away and the same address asks for sign-in again (the server refuses the data either way).
+  useEffect(() => {
+    setUnauthenticatedListener(() => accept(null));
+    return () => setUnauthenticatedListener(null);
+  }, [accept]);
 
 
   const [route, queryText = ''] = hash.replace(/^#/, '').split('?');
   const query = new URLSearchParams(queryText);
   // Keyboard and screen-reader users: after a route change focus moves to the new page heading, and the document title names the page (WCAG 2.4.2, 2.4.3).
-  // Focus moves ONLY when the route plus query differs from the one already shown. The first route after a load (or a sign-in) and any repeated run of this effect (the shell can run it
-  // more than once while the session settles) leave focus alone, so the first Tab on a fresh page reaches the skip link.
+  // Focus moves ONLY when the route plus query differs from the one already shown, within the same signed-in or signed-out frame. The first route after a load, a sign-in or a sign-out, and
+  // any repeated run of this effect (the shell can run it more than once while the session settles) leave focus alone, so the first Tab on a fresh page reaches the skip link. The standalone
+  // sign-in form is not a frame page: it never moves focus on its own.
   const shownRoute = useRef<string | null>(null);
   useEffect(() => {
-    if (session === undefined || session === null) return;
-    const key = `${route}?${queryText}`;
+    if (session === undefined) return;
+    if (session === null && !PUBLIC_ROUTES.has(route)) {
+      shownRoute.current = null;
+      return;
+    }
+    const key = `${session ? 'in' : 'out'}|${route}?${queryText}`;
     const previous = shownRoute.current;
     shownRoute.current = key;
-    if (previous === null || previous === key) return;
+    if (previous === null || previous === key || previous.split('|')[0] !== key.split('|')[0]) return;
     let tries = 0;
     let raf = 0;
     const focusHeading = () => {
@@ -551,9 +531,14 @@ export function App() {
   }, [route, queryText, session]);
   if (session === undefined) return <p role="status" className="muted center">Loading…</p>;
   if (session === null) {
-    // Signed out: the root URL shows the hero. Every other route, a protected link included, shows the sign-in form exactly as before. Signing in from the hero lands on the dashboard.
-    if (route === '' || route === '/') return <PublicHome />;
-    return <Login onSession={route === '/signin' ? (s) => { window.location.hash = '#/dashboard'; accept(s); } : accept} />;
+    // Signed out. The public addresses show the public frame; signing in from its dialog opens the Demo console. #/signin is the standalone fallback, which also opens the Demo console.
+    // Any other address (a protected view, or #/demo itself) shows the standalone form at that address, and signing in returns to it: the intended destination is kept.
+    const toDemo = (s: SessionBody) => {
+      window.location.hash = DEMO_HREF;
+      accept(s);
+    };
+    if (PUBLIC_ROUTES.has(route)) return <PublicApp route={route} onSignedIn={toDemo} />;
+    return <SignInPage onSession={route === '/signin' ? toDemo : accept} />;
   }
   const timelineId = /^\/requests\/([0-9a-f-]{36})$/i.exec(route)?.[1];
   const agentId = /^\/agents\/([0-9a-f-]{36})$/i.exec(route)?.[1];

@@ -41,15 +41,18 @@ describe('Contact', () => {
     expect(html).toMatch(/<a class="btn btn-ghost btn-small" href="#\/about"><span aria-hidden="true">← <\/span>About the gate<\/a>/);
   });
   it('has the Support and the Security and incidents cards side by side, and the six checklist items', () => {
-    expect(html).toContain('<div class="cards-2">');
+    expect(html).toContain('<div class="cards-2 contact-cards">');
     expect([...html.matchAll(/<h2 id="(?:support|security)-h">([^<]+)<\/h2>/g)].map((m) => m[1])).toEqual(['Support', 'Security and incidents']);
     const items = [...html.matchAll(/<li><h3>([^<]+)<\/h3>/g)].map((m) => m[1]);
     expect(items).toEqual(['Request or correlation ID', 'Agent key and version', 'Timestamp and timezone', 'Resource and operation', 'Expected vs observed behavior', 'Approval reference, if applicable']);
   });
-  it('says no inbox is configured, once, and publishes no address, mail link, form, hours or service level', () => {
-    expect(text(html).match(/No live support or incident inbox is configured for this demo\./g)).toHaveLength(1);
-    expect(html).not.toMatch(/mailto:|<form|<input|<textarea|<button|@[a-z0-9-]+\.[a-z]/i);
-    expect(text(html)).not.toMatch(/support hours|business day|within \d+|SLA|response time|24\/7/i);
+  it('lists exactly the two approved addresses as mailto links, with no form, and promises no response time, hours, service level or operation', () => {
+    const links = [...html.matchAll(/<a href="(mailto:[^"]+)">([^<]+)<\/a>/g)].map((m) => [m[1], m[2]]);
+    expect(links).toEqual([['mailto:support@purposegovgate.com', 'support@purposegovgate.com'], ['mailto:security@purposegovgate.com', 'security@purposegovgate.com']]);
+    expect(html).not.toMatch(/<form|<input|<textarea|<button/i);
+    const NOTE = 'No response time, support hours or service level is stated for these addresses.';
+    expect(text(html).split(NOTE)).toHaveLength(2); // the note, once
+    expect(text(html).replace(NOTE, '')).not.toMatch(/support hours|business day|within \d+|SLA|response time|24\/7|monitored|staffed|we (will )?respond|operational/i);
   });
   it('warns against sharing passwords, tokens or customer data, and never asks for them', () => {
     expect(text(html)).toContain('Do not include passwords, access tokens or real customer data');
