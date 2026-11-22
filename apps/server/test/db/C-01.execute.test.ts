@@ -338,8 +338,10 @@ describe('C-06 and C-07 real PostgreSQL contention', () => {
       const p1 = c1.query('SELECT 1 FROM action_requests WHERE id = $1 FOR UPDATE', [b.requestId]).then(() => 'ok', (e: { code?: string }) => e.code);
       await new Promise((r) => setTimeout(r, 150));
       const p2 = c2.query('SELECT 1 FROM action_requests WHERE id = $1 FOR UPDATE', [a.requestId]).then(() => 'ok', (e: { code?: string }) => e.code);
-      const first = await Promise.race([p1, p2]);
-      expect(first).toBe('40P01');
+      // PostgreSQL aborts exactly one of the two with 40P01 and the other then gets its lock. Which reply the client processes first is not
+      // ordered across two connections, so both outcomes are collected and compared as a set, not by arrival.
+      const outcomes = await Promise.all([p1, p2]);
+      expect([...outcomes].sort()).toEqual(['40P01', 'ok']);
     } finally {
       await c1.query('ROLLBACK').catch(() => {});
       await c2.query('ROLLBACK').catch(() => {});
