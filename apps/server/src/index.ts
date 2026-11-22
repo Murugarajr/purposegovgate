@@ -8,6 +8,7 @@ import { sweepDispatchOnce } from './execute/dispatch-sweeper';
 import { startPeriodic, startSweeper } from './governance/sweeper';
 import { startMonitor } from './monitor/worker';
 import { AnotherServerRunning, claimServerSlot, startHeartbeat } from './heartbeat';
+import { jobErrorFields } from './job-error';
 import { uuidv7 } from '@pgg/core';
 
 let config: ReturnType<typeof loadConfig>;
@@ -30,20 +31,20 @@ try {
   process.exit(1); // the connection pool ends with the process; nothing else has started
 }
 const app = await buildServer({ config, db });
-const heartbeat = startHeartbeat(db, instanceId, { onError: (err) => app.log.error({ err: (err as Error).name }, 'heartbeat write failed; it will run again') });
+const heartbeat = startHeartbeat(db, instanceId, { onError: (err) => app.log.error(jobErrorFields(err), 'heartbeat write failed; it will run again') });
 const host = process.env.SERVER_HOST ?? '127.0.0.1';
 await app.listen({ port: config.port, host });
 // The expiry sweeper (task 14.4): every 15 s, shared L1, a bounded batch with SKIP LOCKED. Production bootstrap only: tests call sweepOnce.
-const sweeper = startSweeper({ db }, { intervalMs: 15_000, onError: (err) => app.log.error({ err: (err as Error).name }, 'expiry sweep failed; it will run again') });
+const sweeper = startSweeper({ db }, { intervalMs: 15_000, onError: (err) => app.log.error(jobErrorFields(err), 'expiry sweep failed; it will run again') });
 // The dispatch sweeper (task 18.1): every 10 s it marks a request that stayed DISPATCHED past model_timeout + 15 s as OUTCOME_UNKNOWN. It never
 // calls a provider and never redispatches. Started here, in the production bootstrap, with no callback needed for it to do its work.
 const dispatchSweeper = startPeriodic(() => sweepDispatchOnce({ db, modelTimeoutMs: config.modelTimeoutMs }), {
   intervalMs: 10_000,
-  onError: (err) => app.log.error({ err: (err as Error).name }, 'dispatch sweep failed; it will run again'),
+  onError: (err) => app.log.error(jobErrorFields(err), 'dispatch sweep failed; it will run again'),
 });
 // The monitor (task 22.1): every 5 s it ingests recorded facts and evaluates the eight Monitoring Checks. It only reads recorded facts and writes Alerts (design 7.4); it
 // changes no governance state. Started here, in the production bootstrap, with no callback needed for it to do its work.
-const monitor = startMonitor({ db }, { intervalMs: 5000, onError: (err) => app.log.error({ err: (err as Error).name }, 'monitor scan failed; it will run again') });
+const monitor = startMonitor({ db }, { intervalMs: 5000, onError: (err) => app.log.error(jobErrorFields(err), 'monitor scan failed; it will run again') });
 app.log.info(`PurposeGovGate server listening on http://${host}:${config.port} (${config.nodeEnv})`);
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
