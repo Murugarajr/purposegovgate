@@ -16,29 +16,34 @@ export interface E2eSecrets {
 /** Written by scripts/e2e-servers.ts for this run only. Never printed. */
 export const secrets = (): E2eSecrets => JSON.parse(readFileSync(path.join(process.cwd(), '.local', 'e2e-env.json'), 'utf8'));
 
-/** A visitor with no session: the root URL shows the hero (not the form), and "Demo sign in" opens the existing sign-in form. */
+/** A visitor with no session opens the standalone sign-in page (the fallback route #/signin) from the "Sign in" link in the public top bar. */
 export async function openSignIn(page: Page) {
   await page.goto('/');
   await expect(page.getByText('Let agents work.')).toBeVisible();
   await expect(page.getByLabel('Username')).toHaveCount(0);
-  await page.getByRole('link', { name: 'Demo sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await page.getByRole('banner').getByRole('link', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in', level: 1 })).toBeVisible();
 }
 
-/** Fills and submits the existing sign-in form that is already on the screen. */
+/** Fills and submits the sign-in form that is on the screen (the standalone page or the dialog: only one is ever present). */
 export async function submitSignIn(page: Page, username = 'demo-requester') {
   await page.getByLabel('Username').fill(username);
   await page.getByLabel('Password').fill(secrets().passwords[username]!);
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
-/** Signs in from the hero. That opens the dashboard; the helper then opens the Demo console, where most journeys start. */
+/** The sign-in dialog that a demo entry point opens for a signed-out visitor. */
+export const signInDialog = (page: Page) => page.getByRole('dialog', { name: 'Sign in to try the demo' });
+
+/** Signs in the way a visitor does: from the public landing page, "Open demo" opens the sign-in dialog, and signing in there opens the Demo console, where most journeys start. */
 export async function signIn(page: Page, username = 'demo-requester') {
-  await openSignIn(page);
+  await page.goto('/');
+  await expect(page.getByText('Let agents work.')).toBeVisible();
+  await page.getByRole('banner').getByRole('link', { name: 'Open demo' }).click();
+  await expect(signInDialog(page)).toBeVisible();
   await submitSignIn(page, username);
-  await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
-  await navLink(page, 'Demo console').click();
-  await expect(page.getByRole('heading', { name: 'Demo console' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Demo console', level: 1 })).toBeVisible();
+  await expect(signInDialog(page)).toHaveCount(0);
 }
 
 /** Strings that exist only as protected fixture values. */

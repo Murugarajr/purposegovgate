@@ -8,14 +8,14 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const GROUPS = ['Registry', 'Govern', 'Evidence', 'Demonstrate', 'Platform'];
 
 test('sign-in from the hero, then the real Demo console; the sidebar, the dashboard and the timeline are all the real views', async ({ page }) => {
-  await signIn(page, 'demo-requester'); // signs in from the hero (the dashboard opens), then opens the Demo console and waits for its heading
+  await signIn(page, 'demo-requester'); // signs in from the public landing page through the sign-in dialog; the Demo console opens
   const nav = page.getByRole('navigation', { name: 'Main' });
   await expect(nav.getByRole('link', { name: 'Demo console' })).toHaveAttribute('aria-current', 'page');
   // A plain requester has the same links as before: no Governance, no Monitoring.
   await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'ApprovalsThreshold', 'Requests', 'Audit searchBlack ledger', 'Limitations', 'Demo console', 'Outbox', 'About us', 'Contact']);
   await expect(nav.getByRole('link', { name: 'Governance' })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: 'Monitoring' })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Open demo' })).toHaveAttribute('href', '#/');
+  await expect(page.getByRole('link', { name: 'Open demo' })).toHaveAttribute('href', '#/demo');
 
   // One real governed read, so the dashboard and the timeline have real data to show.
   await page.getByRole('button', { name: 'Answer ticket TCK-1042' }).click();
@@ -151,8 +151,12 @@ test('Platform: About us and Contact open from the sidebar, link to each other, 
   await page.getByRole('link', { name: 'Contact the team' }).click();
   await expect(page.getByRole('heading', { name: 'Contact and support', level: 1 })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Contact', exact: true })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByText('No live support or incident inbox is configured for this demo.')).toBeVisible();
-  await expect(page.locator('main a[href^="mailto:"], main form, main input, main textarea')).toHaveCount(0);
+  await expect(page.getByText('No response time, support hours or service level is stated for these addresses.')).toBeVisible();
+  // Exactly the two approved addresses, as mailto links; still no form or field.
+  await expect(page.getByRole('main').getByRole('link', { name: 'support@purposegovgate.com' })).toHaveAttribute('href', 'mailto:support@purposegovgate.com');
+  await expect(page.getByRole('main').getByRole('link', { name: 'security@purposegovgate.com' })).toHaveAttribute('href', 'mailto:security@purposegovgate.com');
+  await expect(page.locator('main a[href^="mailto:"]')).toHaveCount(2);
+  await expect(page.locator('main form, main input, main textarea')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Governance actions' })).toHaveCount(0); // a plain requester has no Governance navigation item
   await scan('Contact');
   await page.getByRole('link', { name: 'About the gate' }).click();

@@ -138,14 +138,14 @@ function ConfigForm({ d, reload }: { d: MonitoringBody; reload: () => Promise<vo
     <section className="view-section card" aria-labelledby="cfg-h">
       <h2 id="cfg-h">Monitoring configuration</h2>
       <p className="muted">Configuration version {d.configVersion}; prohibited-phrase list {d.phrases.versionId}. A change makes a new numbered version and an audit record. It changes no decision, approval or permission, and no earlier alert, draft check or cost.</p>
-      <form className="gov-form" onSubmit={(e) => void submit(e)} aria-label="Monitoring configuration">
+      <form className="gov-form form-grid" onSubmit={(e) => void submit(e)} aria-label="Monitoring configuration">
         {FIELDS.map((fld) => (
           <label key={fld.path.join('.')}>{fld.label}<input type="number" name={fld.path.join('.')} step={fld.step ?? '1'} min="0" defaultValue={String((cfg.checks[fld.path[0]] as Record<string, unknown>)[fld.path[1]])} required /></label>
         ))}
         <label>Price of one model invocation (simulation units, not money)<input type="number" name="costs.model_invocation" step="0.01" min="0" defaultValue={String(cfg.costs.model_invocation)} required /></label>
         <label>Price of one tool invocation (simulation units, not money)<input type="number" name="costs.tool_invocation" step="0.01" min="0" defaultValue={String(cfg.costs.tool_invocation)} required /></label>
-        <label>Prohibited phrases, one per line (case-insensitive literal match)<textarea name="phrases" rows={5} defaultValue={d.phrases.entries.join('\n')} /></label>
-        <label>Reason<input name="reason" required maxLength={500} /></label>
+        <label className="field-wide">Prohibited phrases, one per line (case-insensitive literal match)<textarea name="phrases" rows={5} defaultValue={d.phrases.entries.join('\n')} /></label>
+        <label className="field-wide">Reason<input name="reason" required maxLength={500} /></label>
         <button type="submit" disabled={busy}>Save configuration</button>
       </form>
       <Note msg={msg} />
@@ -167,7 +167,7 @@ export function Monitoring({ roles }: { roles: string[] }) {
           <p className="muted">{data.labels.cost}. Every threshold marked as a demonstration default is a default, not a recommendation.</p>
           <section className="view-section" aria-labelledby="checks-h">
             <h2 id="checks-h">Monitoring checks</h2>
-            <table aria-label="Monitoring checks">
+            <div className="table-scroll"><table aria-label="Monitoring checks">
               <thead><tr><th scope="col">Check</th><th scope="col">Inputs</th><th scope="col">Threshold</th><th scope="col">Window</th><th scope="col">Severity</th><th scope="col">Evaluated?</th></tr></thead>
               <tbody>
                 {data.checks.map((c) => (
@@ -183,7 +183,7 @@ export function Monitoring({ roles }: { roles: string[] }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
             <p className="muted">{data.labels.phraseCheck}</p>
           </section>
           <section className="view-section" aria-labelledby="mon-alerts-h">

@@ -22,11 +22,14 @@ describe('the hero on the signed-out homepage', () => {
     expect(text(publicHero)).toContain('Every request is checked against the registered agent');
     expect(text(publicHero)).toContain('Agent action → governance gate');
   });
-  it('shows nothing that comes from a session: no mode label, no actions, no Approval queue count, no Refresh and no session tags', () => {
+  it('shows nothing that comes from a session: no mode label, no Approval queue count, no Refresh and no session tags', () => {
     const t = text(publicHero);
-    for (const word of ['Normal', 'Maintenance', 'Approval queue', 'Refresh', 'Try the demo', 'Generation', 'Showing', 'As of']) expect(t).not.toContain(word);
-    expect(publicHero).not.toContain('hero-actions');
+    for (const word of ['Normal', 'Maintenance', 'Approval queue', 'Refresh', 'Generation', 'Showing', 'As of']) expect(t).not.toContain(word);
     expect(publicHero).not.toContain('meta-tags');
+  });
+  it('offers "Try the demo" as its one action, a demo entry point to #/demo', () => {
+    const actions = /<div class="hero-actions">(.*?)<\/div>/.exec(publicHero)?.[1];
+    expect(actions).toBe('<a class="btn btn-primary" href="#/demo">Try the demo</a>');
   });
 });
 describe('the framed illustration', () => {
@@ -84,6 +87,7 @@ describe('the hero on the signed-in dashboard is unchanged', () => {
     const t = text(signedInHero);
     expect(t).toContain('Normal');
     expect(t).toContain('Try the demo');
+    expect(signedInHero).toContain('<a class="btn btn-primary" href="#/demo">Try the demo</a>');
     expect(t).toContain('Approval queue');
     expect(t).toContain('Refresh');
     expect(t).toContain('Let agents work. Make humans accountable for what matters.');

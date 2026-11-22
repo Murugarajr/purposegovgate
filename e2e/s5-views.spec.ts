@@ -32,7 +32,7 @@ test('s5-views: the dashboard and the Recorded Inventory, shows the version and 
   // The Limitations view carries every R25.4 statement, and both intentional behaviors. The data-derived exception notice is absent because no integration lacks its owner or version.
   await navLink(auditor, 'Limitations').click();
   await expect(auditor.getByRole('heading', { name: 'Limitations', level: 1 })).toBeVisible();
-  const lim = auditor.getByRole('list', { name: 'Limitations' });
+  const lim = auditor.getByRole('region', { name: 'Limitations', exact: true });
   for (const text of [
     'Risk Tiers are internal governance classifications', 'Recorded Inventory of explicitly registered Assets. It is not automatic discovery', 'Monitoring consists only of the Monitoring Checks in Requirement 18',
     'append-only under normal application controls. It is not tamper-proof', 'Retention settings are informational and are not enforced', 'The Gateway governs only the Supported Integration',
@@ -97,15 +97,15 @@ test('s5-views: role filtering, audit search and plain-language decisions', asyn
   await expect(page.getByRole('region', { name: 'Recent decisions' }).getByRole('listitem').first()).toContainText('DATASET_ACCESS_NOT_APPROVED');
   // Alerts are listed separately from denials, and the empty wording never claims that nothing is wrong.
   await expect(page.getByRole('heading', { name: 'Active alerts' })).toBeVisible();
-  // The audit search shows only the requester's own events, as a list with a total and the ordering note.
+  // The audit search shows only the requester's own events, as a table with a total and the ordering note.
   await navLink(page, 'Audit search').click();
   await expect(page.getByRole('heading', { name: 'Black ledger', level: 1 })).toContainText('(Audit search)');
   await expect(page.getByText(/matching events you may see/)).toBeVisible();
   await expect(page.getByText(/not commit order/)).toBeVisible();
   await page.getByLabel('Action').fill('POLICY_EVALUATED');
   await page.getByRole('button', { name: 'Search' }).click();
-  const list = page.getByRole('list', { name: 'Audit events' });
-  await expect(list.getByRole('listitem').first()).toContainText('POLICY_EVALUATED');
+  const table = page.getByRole('table', { name: 'Audit events' });
+  await expect(table.getByRole('row').nth(1)).toContainText('POLICY_EVALUATED');
   // No Monitoring link for a requester, and the address says why instead of showing nothing.
   await expect(navLink(page, 'Monitoring')).toHaveCount(0);
   // An Administrator sees the same data with the Findings the requester does not get.
@@ -113,6 +113,6 @@ test('s5-views: role filtering, audit search and plain-language decisions', asyn
   await navLink(admin, 'Audit search').click();
   await admin.getByLabel('Reason code').fill('DATASET_ACCESS_NOT_APPROVED');
   await admin.getByRole('button', { name: 'Search' }).click();
-  await expect(admin.getByRole('list', { name: 'Audit events' }).getByRole('listitem').first()).toContainText('DATASET_ACCESS_NOT_APPROVED');
+  await expect(admin.getByRole('table', { name: 'Audit events' }).getByRole('row').nth(1)).toContainText('DATASET_ACCESS_NOT_APPROVED');
   await admin.context().close();
 });

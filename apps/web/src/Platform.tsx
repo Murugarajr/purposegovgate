@@ -1,5 +1,8 @@
+import type { ReactNode } from 'react';
+import { Icon, type IconName } from './Icons';
 import { navGroups } from './Shell';
-// The Platform pages: About us and Contact. Static text only: no data, no API call, no form, no address. The wording is held to the README, the design and the Limitations page: an ALLOW is "allowed
+// The Platform pages: About us and Contact. Static text only: no data, no API call, no form. Contact lists two email addresses as plain mailto links and promises nothing about them
+// (no response time, hours or service level, and no claim about how the inboxes are run). The wording is held to the README, the design and the Limitations page: an ALLOW is "allowed
 // under configured policy", human approval applies where policy requires it, audit storage is append-only under normal application controls, and the gate governs the Supported Integration only.
 const STEPS: { title: string; body: string }[] = [
   { title: 'Registered only', body: 'Agents, datasets, tools, models and permissions are recorded in the inventory before they can reach the gate. Nothing is discovered or inferred.' },
@@ -67,6 +70,21 @@ const CHECKLIST: { label: string; body: string }[] = [
   { label: 'Expected vs observed behavior', body: 'One sentence each. The message shown on screen helps more than a summary.' },
   { label: 'Approval reference, if applicable', body: 'If an approval was involved, the approval task or the role of the approver.' },
 ];
+/** One contact card: icon and title, what it is for, and the address as a mailto link (selectable text that wraps on narrow screens). The cards share a row and its height. */
+function ContactCard({ id, icon, title, address, children }: { id: string; icon: IconName; title: string; address: string; children: ReactNode }) {
+  return (
+    <section className="panel contact-card" aria-labelledby={id}>
+      <div className="card-head">
+        <Icon name={icon} className="icon card-icon" />
+        <h2 id={id}>{title}</h2>
+      </div>
+      <p>{children}</p>
+      <p className="contact-address">
+        <a href={`mailto:${address}`}>{address}</a>
+      </p>
+    </section>
+  );
+}
 export function Contact({ roles }: { roles: readonly string[] }) {
   const governanceLink = navGroups(roles).some((g) => g.items.some((i) => i.href === '#/governance')); // the same gating as the sidebar item
   return (
@@ -81,21 +99,15 @@ export function Contact({ roles }: { roles: readonly string[] }) {
           <a className="btn btn-ghost btn-small" href="#/about"><span aria-hidden="true">← </span>About the gate</a>
         </div>
       </div>
-      <p className="notice" role="note">No live support or incident inbox is configured for this demo.</p>
-      <div className="cards-2">
-        <section className="panel" aria-labelledby="support-h">
-          <h2 id="support-h">Support</h2>
-          <p>Questions about using the demo, reading a decision or finding a request in the audit trail.</p>
-          <p className="muted card-note">Contact: none configured.</p>
-        </section>
-        <section className="panel" aria-labelledby="security-h">
-          <h2 id="security-h">Security and incidents</h2>
-          <p>
-            A suspected unauthorised agent action, a governance bypass or a disputed approval. Suspending an agent is a governance action, not a message: an Administrator or Security Owner applies it
-            {governanceLink && <> from <a href="#/governance">Governance actions</a></>}.
-          </p>
-          <p className="muted card-note">Contact: none configured.</p>
-        </section>
+      <p className="notice" role="note">No response time, support hours or service level is stated for these addresses.</p>
+      <div className="cards-2 contact-cards">
+        <ContactCard id="support-h" icon="envelope" title="Support" address="support@purposegovgate.com">
+          Questions about using the demo, reading a decision or finding a request in the audit trail.
+        </ContactCard>
+        <ContactCard id="security-h" icon="shield" title="Security and incidents" address="security@purposegovgate.com">
+          A suspected unauthorised agent action, a governance bypass or a disputed approval. Suspending an agent is a governance action, not a message: an Administrator or Security Owner applies it
+          {governanceLink && <> from <a href="#/governance">Governance actions</a></>}.
+        </ContactCard>
       </div>
       <section className="panel" aria-labelledby="include-h">
         <h2 id="include-h">What to include</h2>

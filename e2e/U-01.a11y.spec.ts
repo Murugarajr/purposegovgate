@@ -31,9 +31,17 @@ test.describe('axe-core: no automatically detectable WCAG 2.2 A or AA violation 
   test('sign in, demo console and the requester dashboard', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByText('Let agents work.')).toBeVisible();
-    await scan(page, 'signed-out hero');
-    await page.getByRole('link', { name: 'Demo sign in' }).click();
-    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    await scan(page, 'public landing page');
+    await navLink(page, 'Limitations').click();
+    await expect(page.getByRole('heading', { name: 'Limitations', level: 1 })).toBeVisible();
+    await scan(page, 'public limitations');
+    await page.getByRole('banner').getByRole('link', { name: 'Open demo' }).click();
+    await expect(page.getByRole('dialog', { name: 'Sign in to try the demo' })).toBeVisible();
+    await scan(page, 'sign-in dialog');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Sign in to try the demo' })).toHaveCount(0);
+    await page.getByRole('banner').getByRole('link', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Sign in', level: 1 })).toBeVisible();
     await scan(page, 'sign in');
     await signIn(page, 'demo-requester');
     await scan(page, 'demo console');
@@ -81,25 +89,26 @@ test.describe('keyboard only (R21.2): no mouse, visible focus at every stop, foc
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('main');
   });
   test('after a SETTLED fresh load the page has not moved focus, and the first Tab stop is the skip link (checkpoint 26 manual finding)', async ({ page }) => {
-    // The signed-out hero has a header with one control and no navigation to bypass, and the sign-in page is a single form, so neither has a skip link by design (each has a main landmark).
-    // On the hero the first stop is the "Demo sign in" link; on the sign-in form it is the Username field.
+    // The public landing page has the same frame as the signed-in views (top bar and navigation), so its first stop is the skip link too. The standalone sign-in page is a single form
+    // without navigation, so it has no skip link by design (it has a main landmark): its first stop is the Username field.
     await page.goto('/');
     await expect(page.getByText('Let agents work.')).toBeVisible();
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(500);
-    expect(await page.evaluate(() => document.activeElement === document.body), 'focus must still be at the document start on the hero').toBe(true);
+    expect(await page.evaluate(() => document.activeElement === document.body), 'focus must still be at the document start on the public landing page').toBe(true);
     await page.keyboard.press('Tab');
-    expect(await focusedLabel(page)).toBe('Demo sign in');
+    expect(await focusedLabel(page)).toBe('Skip to main content');
     await expectFocusVisible(page);
-    await activate(page);
-    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    await page.goto('/#/signin');
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Sign in', level: 1 })).toBeVisible();
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(500);
     expect(await page.evaluate(() => document.activeElement === document.body), 'the sign-in form must not move focus on its own').toBe(true);
     await page.keyboard.press('Tab');
     expect(await focusedLabel(page)).toBe('Username');
     await kbSignIn(page, 'demo-admin');
-    for (const route of ['#/', '#/dashboard', '#/approvals', '#/requests', '#/audit', '#/monitoring', '#/outbox', '#/governance', '#/limitations']) {
+    for (const route of ['#/', '#/demo', '#/dashboard', '#/approvals', '#/requests', '#/audit', '#/monitoring', '#/outbox', '#/governance', '#/limitations']) {
       await page.goto(`/${route}`);
       await page.reload(); // a hard load of this route
       await expect(page.locator('main h1').first()).toBeVisible();

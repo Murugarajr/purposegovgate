@@ -18,7 +18,7 @@ All data is synthetic. By default and in every automated test, the "hosted model
 ## What it does
 
 **S1**
-- Sign in as a demo account, then talk to a scripted, local agent (`SupportRefundAgent v1.0`).
+- Browse the public pages without an account (landing page, About us, Contact, Limitations), then sign in as a demo account and talk to a scripted, local agent (`SupportRefundAgent v1.0`).
 - "Answer ticket TCK-1042" is allowed: the gateway reads the synthetic ticket and returns only the permitted fields.
 - "Look up the HR record for EMP-001" is denied (`DATASET_ACCESS_NOT_APPROVED`). Nothing from that dataset is returned or stored in the audit trail.
 - Every request has an audit timeline. Retrying with the same idempotency key resolves to the original; the same key with different parameters is rejected.
@@ -94,7 +94,7 @@ npm run seed                        # loads the synthetic demo data
 npm run dev                         # builds the web app, starts the agent and the server
 ```
 
-Open **http://localhost:4000** (use `localhost`, not `127.0.0.1`: the Origin check allows exactly the origins listed in `PUBLIC_ORIGINS`). Sign in as `demo-requester`. The password is the value of `SEED_PASSWORD_DEMO_REQUESTER` in your `.env`. Stop everything with Ctrl+C, and stop the database with `node scripts/db-local.mjs stop`.
+Open **http://localhost:4000** (use `localhost`, not `127.0.0.1`: the Origin check allows exactly the origins listed in `PUBLIC_ORIGINS`). Without signing in you can browse the public landing page, About us, Contact and Limitations; they show static text only and request no data. **Try the demo**, **Open demo** or **Demo console** opens a sign-in dialog over the current page: sign in there as `demo-requester` and the Demo console (`#/demo`) opens. The **Sign in** link opens the standalone sign-in page (`#/signin`), which also leads to the Demo console. Any other address that needs a session (for example `#/requests`) shows the sign-in form at that address and then that page. The password is the value of `SEED_PASSWORD_DEMO_REQUESTER` in your `.env`; it is never shown in the browser. Stop everything with Ctrl+C, and stop the database with `node scripts/db-local.mjs stop`.
 
 **Docker instead of the local cluster:** `docker compose up -d db` replaces the `db-local.mjs init` and `start` steps. Run one or the other, not both, because both use port 55432. The database service was verified once, on commit `48d5022` (V-01), but only through a temporary override kept outside the repository: `docker-compose.yml` hardcodes the database name `pgg_dev`, and the verification used a different throwaway name. The command as written here was not run, and the compose file was not changed. See `docs/implementation-notes.md`, "V-01: Docker verification".
 
@@ -157,7 +157,7 @@ Databases are kept apart: `pgg_dev` is yours, `pgg_test` is recreated by `test:d
 | `packages/core` | Policy engine, schemas, reason codes, digest, redaction (pure, no I/O) |
 | `apps/server` | Gateway (`/gw/v1`), human API (`/api/v1`), audit, intake, migrations CLI |
 | `apps/agent` | Deterministic demo agent. No database access |
-| `apps/web` | React single-page app (login, demo console, requests, audit timeline) |
+| `apps/web` | React single-page app (public pages, sign-in page and dialog, demo console, requests, audit timeline) |
 | `apps/mcp` | Read-only MCP server (stdio, six tools, HTTP client of the read API) |
 | `db/migrations` | SQL migrations (up and down) |
 | `config/governance.seed.json` | Synthetic governance configuration and fixtures |
@@ -169,7 +169,7 @@ Databases are kept apart: `pgg_dev` is yours, `pgg_test` is recreated by `test:d
 ## Hosted drafting, unknown outcomes and release (S4)
 The agent asks for a draft reply to a ticket. The agent never calls a model: the governance **server** makes the call, as a governed Hosted Model Operation.
 
-**Try it** (after `npm run seed`, with the agent and server running): sign in as `demo-requester`, then
+**Try it** (after `npm run seed`, with the agent and server running): sign in as `demo-requester` (the Demo console opens), then
 1. "Draft a reply for TCK-1042". The agent reads the ticket through the governed read, then the server reserves, makes **one** call to the (fake) provider, stores the result and releases it. The preview shows **"AI-generated draft. Requires human review before sending."**. "Show again" returns the same stored text and never calls the model again.
 2. "Publish the draft". Publishing needs the Business Owner's approval of exactly this text (Approvals). After approval, "check my publication" writes one **synthetic, undelivered** row to the outbox (Outbox). Nothing is sent anywhere.
 3. Open Requests: the hosted state is shown (`in flight`, `completed, pending release`, `released`, `failed`, `outcome unknown`, `withheld`).
@@ -324,5 +324,5 @@ The project was specified and built in Kiro's spec-driven workflow, with an AI a
   - `reset teardown` works only on an allow-listed disposable database. `pgg_dev` can never be torn down this way; use `npm run db:reset:dev`. Teardown re-seeds the same seed file, so the new environment has the seeded demonstration integration with its recorded version, vendor and owner; the reset itself is not what resolved EX-1, the seed content is.
   - **After teardown an old requester reference is unknown** (the table that stored it is gone): a lookup with it is refused as an invalid requester session and an intake with it is recorded as incomplete. **A generation mismatch (`ENVIRONMENT_GENERATION_MISMATCH`) applies to a generation supplied in a request body.**
   - **Known cosmetic limitations.** The seed file's own `label` still reads "slice S2 subset"; it is stored configuration data and editing it would change the configuration digest, so it was left. There is no `.kiroignore` file; no requirement asks for one, and the export patterns are in `.gitignore` and `.dockerignore`.
-  - **Not verified:** the container image beyond the single V-01 run (no image scan, no hosting, no HTTPS proxy), a reset of any database but the disposable `pgg_reset_check`, and the performance targets (the remote workflow was verified: see V-02 above). No alert is delivered anywhere: Alerts appear in the application only. The dashboard is not the landing page (the demo console still is).
+  - **Not verified:** the container image beyond the single V-01 run (no image scan, no hosting, no HTTPS proxy), a reset of any database but the disposable `pgg_reset_check`, and the performance targets (the remote workflow was verified: see V-02 above). No alert is delivered anywhere: Alerts appear in the application only. The dashboard is not the landing page: a signed-out visitor lands on the public landing page, and signing in opens the Demo console (`#/demo`; signed in, `#/` still opens it).
   - **Outstanding:** the choice of the project's own license (no `LICENSE` file), and, in the third-party notices, the NOTICE files of the Apache-2.0 development tools that ship one (pointed to, not reproduced) and the copyright and text of 56 optional platform builds that were not installed where the data was collected (pointed to upstream).

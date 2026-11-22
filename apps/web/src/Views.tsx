@@ -1,7 +1,10 @@
+import { LIMITATIONS } from '@pgg/core/read-model';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, api } from './api';
+import { Icon } from './Icons';
+import { LimitationGroups, LimitationsIntro, LiveExceptionNotices } from './Limitations';
 import { TierBadge, TierLegend } from './Tier';
-import { errorText, formatTime } from './text';
+import { errorText, formatTime, type Tone } from './text';
 import type { AgentDetail, AlertDto, AssetDetail, AssetItem, AuditSearchBody, DashboardBody, InvList, LimitationsBody } from './views-types';
 // S5 views: the Dashboard with the Recorded Inventory, Agent detail and scope, asset detail, audit search and the Limitations view (tasks 24, R20, R25). Every list here arrives already filtered by
 // the server for the signed-in person; this code only displays it, with a distinct loading, empty and error state (R20.5). Themed labels are heading text only and always carry the plain term.
@@ -46,7 +49,7 @@ function AssetTable({ caption, list, empty }: { caption: string; list: InvList<A
   if (list.total === 0) return <p className="muted">{empty}</p>;
   return (
     <>
-      <table aria-label={caption}>
+      <div className="table-scroll"><table aria-label={caption}>
         <thead>
           <tr><th scope="col">Name</th><th scope="col">Status</th><th scope="col">Version</th><th scope="col">Owner</th><th scope="col">Linked to a use case</th></tr>
         </thead>
@@ -68,7 +71,7 @@ function AssetTable({ caption, list, empty }: { caption: string; list: InvList<A
             );
           })}
         </tbody>
-      </table>
+      </table></div>
       <p className="muted">{list.truncated ? `Showing ${list.items.length} of ${list.total} you may see.` : `${list.total} shown.`}</p>
     </>
   );
@@ -101,19 +104,19 @@ export function DashboardBodyView({ d }: { d: DashboardBody }) {
           <>
             <h3>Agents</h3>
             {inv.agents.total === 0 ? <p className="muted">No agents are registered for the use cases you can see.</p> : (
-              <table aria-label="Agents">
+              <div className="table-scroll"><table aria-label="Agents">
                 <thead><tr><th scope="col">Agent</th><th scope="col">Status</th><th scope="col">Version</th><th scope="col">Environment</th><th scope="col">Use case</th><th scope="col">Owner</th></tr></thead>
                 <tbody>
                   {inv.agents.items.map((a) => (
                     <tr key={a.id}><td><a href={`#/agents/${a.id}`}>{a.name}</a></td><td>{a.status}</td><td>{a.version}</td><td>{a.environment}</td><td><a href={`#/assets/usecases/${a.useCase.id}`}>{a.useCase.name}</a></td><td>{a.owner ? a.owner.name : <NotRecorded text="Owner not recorded" />}</td></tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
             <h3>Use cases</h3>
             <TierLegend />
             {inv.useCases.total === 0 ? <p className="muted">No use cases to show.</p> : (
-              <table aria-label="Use cases">
+              <div className="table-scroll"><table aria-label="Use cases">
                 <thead><tr><th scope="col">Use case</th><th scope="col">Status</th><th scope="col">Risk tier</th><th scope="col">Accountable owners</th></tr></thead>
                 <tbody>
                   {inv.useCases.items.map((u) => (
@@ -123,7 +126,7 @@ export function DashboardBodyView({ d }: { d: DashboardBody }) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
             <h3>Datasets</h3><AssetTable caption="Datasets" list={inv.datasets} empty="No datasets to show." />
             <h3>Tools</h3><AssetTable caption="Tools" list={inv.tools} empty="No tools to show." />
@@ -204,14 +207,14 @@ function AgentBody({ d }: { d: AgentDetail }) {
       <Section id="scope-h" title={<Themed theme="Circle of reach" plain="Scope" />}>
         <p className="muted">What this agent may reach, read under policy version {d.scope.policyVersion ?? 'unknown'}. Field names only; no data values.</p>
         {d.scope.permissions.length === 0 ? <p className="muted">No permissions are recorded for this agent.</p> : (
-          <table aria-label="Permissions">
+          <div className="table-scroll"><table aria-label="Permissions">
             <thead><tr><th scope="col">Resource</th><th scope="col">Operation</th><th scope="col">Fields</th><th scope="col">Purpose</th><th scope="col">Environment</th><th scope="col">Expires</th><th scope="col">Status</th></tr></thead>
             <tbody>
               {d.scope.permissions.map((p) => (
                 <tr key={p.id}><td>{p.resource} <span className="muted">({p.resourceType.toLowerCase()})</span></td><td>{p.operation}</td><td>{p.fields ? p.fields.join(', ') : 'not applicable'}</td><td>{p.purpose}</td><td>{p.environment}</td><td>{formatTime(p.validUntil)}</td><td>{p.status}</td></tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </Section>
       <Section id="hia-h" title="High-impact actions">
@@ -257,10 +260,10 @@ export function AssetView({ kind, id }: { kind: string; id: string }) {
           ))}
           <Section id="holders-h" title={kind === 'usecases' ? 'Permissions held by this use case’s agents' : 'Agents that hold permissions'}>
             {data.holders.length === 0 ? <p className="muted">No agent you can see holds a permission here.</p> : (
-              <table aria-label="Permission holders">
+              <div className="table-scroll"><table aria-label="Permission holders">
                 <thead><tr><th scope="col">Agent</th><th scope="col">Purpose</th><th scope="col">Operation</th><th scope="col">Fields</th><th scope="col">Expires</th><th scope="col">Status</th></tr></thead>
                 <tbody>{data.holders.map((h, i) => <tr key={i}><td><a href={`#/agents/${h.agent.id}`}>{h.agent.name}</a></td><td>{h.purpose}</td><td>{h.operation}</td><td>{h.fields ? h.fields.join(', ') : 'not applicable'}</td><td>{formatTime(h.validUntil)}</td><td>{h.status}</td></tr>)}</tbody>
-              </table>
+              </table></div>
             )}
           </Section>
         </>
@@ -315,55 +318,98 @@ export function AuditView({ query }: { query: URLSearchParams }) {
     window.location.hash = `#/audit${p.toString() ? `?${p}` : ''}`;
   };
   return (
-    <section aria-labelledby="audit-h">
+    <section aria-labelledby="audit-h" className="audit-page">
       <h1 id="audit-h"><Themed theme="Black ledger" plain="Audit search" /></h1>
-      <form className="inline-form" onSubmit={submit} aria-label="Audit search">
-        <label>Request ID<input name="request_id" defaultValue={query.get('request_id') ?? ''} autoComplete="off" /></label>
-        <label>Action<input name="action" placeholder="for example DISPATCH_RESERVED" defaultValue={query.get('action') ?? ''} autoComplete="off" /></label>
-        <label>Decision<select name="decision" defaultValue={query.get('decision') ?? ''}><option value="">Any</option><option>ALLOW</option><option>DENY</option><option>REQUIRE_APPROVAL</option><option>UNKNOWN_OR_INCOMPLETE</option></select></label>
-        <label>Reason code<input name="reason_code" defaultValue={query.get('reason_code') ?? ''} autoComplete="off" /></label>
-        <button type="submit">Search</button>
-      </form>
-      {query.get('agent_id') && <p className="muted">Filtered to one agent. <a href="#/audit">Clear</a></p>}
+      <section className="panel search-panel" aria-labelledby="audit-search-h">
+        <h2 id="audit-search-h" className="search-panel-title"><Icon name="search" className="icon card-icon" />Search audit events</h2>
+        <form className="gov-form form-grid" onSubmit={submit} aria-label="Audit search">
+          <label>Request ID<input name="request_id" defaultValue={query.get('request_id') ?? ''} autoComplete="off" /></label>
+          <label>Action<input name="action" placeholder="for example DISPATCH_RESERVED" defaultValue={query.get('action') ?? ''} autoComplete="off" /></label>
+          <label>Decision<select name="decision" defaultValue={query.get('decision') ?? ''}><option value="">Any</option><option>ALLOW</option><option>DENY</option><option>REQUIRE_APPROVAL</option><option>UNKNOWN_OR_INCOMPLETE</option></select></label>
+          <label>Reason code<input name="reason_code" defaultValue={query.get('reason_code') ?? ''} autoComplete="off" /></label>
+          <button type="submit">Search</button>
+        </form>
+        {query.get('agent_id') && <p className="muted search-scope">Filtered to one agent. <a href="#/audit">Clear</a></p>}
+      </section>
+      <section className="audit-results" aria-labelledby="audit-results-h">
+        <h2 id="audit-results-h">Results</h2>
+        {error && <ErrorNote text={error} />}
+        {!page && !error && <Loading />}
+        {page && (
+          <>
+            <p className="results-count">Showing {page.events.length} of {page.total} matching events you may see.</p>
+            <p className="results-note">{page.note}</p>
+            {page.events.length === 0 ? <p className="empty-state">No events match.</p> : <AuditEventsTable events={page.events} />}
+            {page.next && <button type="button" className="secondary" disabled={busy} onClick={() => void older()}>Load older events</button>}
+          </>
+        )}
+      </section>
+    </section>
+  );
+}
+/** A technical name shown in full, with a line-break opportunity after each underscore (<wbr> adds no character: the text reads and copies unchanged). */
+export const Breakable = ({ text }: { text: string }) => <>{text.split('_').map((part, i, all) => (i < all.length - 1 ? <span key={i}>{part}_<wbr /></span> : <span key={i}>{part}</span>))}</>;
+const DECISION_TONE: Readonly<Record<string, Tone>> = { ALLOW: 'good', DENY: 'bad', REQUIRE_APPROVAL: 'warn' };
+/** A recorded decision as a text badge (the text carries the meaning; colour only reinforces it). No decision: neutral text, never a badge. */
+export const DecisionBadge = ({ decision }: { decision: string | null }) =>
+  decision ? <span className={`badge badge-${DECISION_TONE[decision] ?? 'neutral'}`}>{decision}</span> : <span className="muted">None</span>;
+/**
+ * The audit events as a table, in the order the server returned them (sequence-number allocation order): the real sequence number, never a second list ordinal. Every value is shown
+ * in full (event names, reason codes and actor IDs wrap instead of being cut), and each row keeps its "Timeline" link. Wide tables scroll inside their own container.
+ */
+export function AuditEventsTable({ events }: { events: AuditSearchBody['events'] }) {
+  return (
+    <div className="table-scroll">
+      <table className="audit-table" aria-label="Audit events">
+        <thead>
+          <tr><th scope="col">Sequence</th><th scope="col">Time</th><th scope="col">Event</th><th scope="col">Actor</th><th scope="col">Decision</th><th scope="col">Reason code</th><th scope="col">Timeline</th></tr>
+        </thead>
+        <tbody>
+          {events.map((e) => (
+            <tr key={e.eventId}>
+              <td className="audit-seq">{e.seq}</td>
+              <td className="audit-time"><time dateTime={e.ts}>{formatTime(e.ts)}</time></td>
+              <td className="audit-action"><Breakable text={e.action} /></td>
+              <td className="audit-actor"><span className="actor-type">{e.actorType.charAt(0) + e.actorType.slice(1).toLowerCase()}</span><span className="actor-id">{e.actorId}</span></td>
+              <td><DecisionBadge decision={e.decision} /></td>
+              <td className="audit-reason">{e.reasonCode ? <code><Breakable text={e.reasonCode} /></code> : <span className="muted">None</span>}</td>
+              <td>{e.requestId ? <a href={`#/requests/${e.requestId}`}>Timeline</a> : <span className="muted">None</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+// --- Limitations (R25.4) ---------------------------------------------------------------------------------------------------------
+// Both pages share one layout (Limitations.tsx): an introduction, then the statements in topic cards with their full text and source.
+export function LimitationsView() {
+  const { data, error } = useLoad(() => api.get<LimitationsBody>('/limitations'));
+  return (
+    <section aria-labelledby="lim-h" className="lim-page">
+      <h1 id="lim-h">Limitations</h1>
+      <LimitationsIntro />
       {error && <ErrorNote text={error} />}
-      {!page && !error && <Loading />}
-      {page && (
+      {!data && !error && <Loading />}
+      {data && (
         <>
-          <p>{page.total} matching events you may see. {page.note}</p>
-          {page.events.length === 0 ? <p className="muted">No events match.</p> : (
-            <ol aria-label="Audit events">
-              {page.events.map((e) => (
-                <li key={e.eventId}>
-                  <span className="muted">#{e.seq} {formatTime(e.ts)}</span> <strong>{e.action}</strong> by {e.actorType.toLowerCase()} {e.actorId.length > 12 ? `${e.actorId.slice(0, 8)}…` : e.actorId}
-                  {e.decision && <> · {e.decision}</>}{e.reasonCode && <> · <code>{e.reasonCode}</code></>}
-                  {e.requestId && <> · <a href={`#/requests/${e.requestId}`}>Timeline</a></>}
-                </li>
-              ))}
-            </ol>
-          )}
-          {page.next && <button type="button" className="secondary" disabled={busy} onClick={() => void older()}>Load older events</button>}
+          <LiveExceptionNotices notices={data.dataDerived} />
+          <LimitationGroups items={data.items} />
         </>
       )}
     </section>
   );
 }
-// --- Limitations (R25.4) ---------------------------------------------------------------------------------------------------------
-export function LimitationsView() {
-  const { data, error } = useLoad(() => api.get<LimitationsBody>('/limitations'));
+/**
+ * The public Limitations page for a signed-out visitor: the same static list (LIMITATIONS, imported from @pgg/core/read-model, the one browser-safe source the server also uses), with no API call.
+ * The data-derived exception notice that the server adds from the live environment needs a session, so it is not shown here, and the page says so.
+ */
+export function PublicLimitationsView() {
   return (
-    <section aria-labelledby="lim-h">
+    <section aria-labelledby="lim-h" className="lim-page">
       <h1 id="lim-h">Limitations</h1>
-      <p>What PurposeGovGate does and does not do. It enforces configured policy for the Supported Integration; it does not certify anything.</p>
-      {error && <ErrorNote text={error} />}
-      {!data && !error && <Loading />}
-      {data && (
-        <>
-          {data.dataDerived.map((n) => <p key={n.id} className="notice" role="note"><strong>Known exception.</strong> {n.text}</p>)}
-          <ul aria-label="Limitations">
-            {data.items.map((l) => <li key={l.id}>{l.text} <span className="muted">({l.source})</span></li>)}
-          </ul>
-        </>
-      )}
+      <LimitationsIntro publicView />
+      <LimitationGroups items={LIMITATIONS} />
     </section>
   );
 }
