@@ -115,7 +115,9 @@ Open **http://localhost:4000** (use `localhost`, not `127.0.0.1`: the Origin che
 | `REQUESTER_HANDLE_SECRET` | server only | keys the requester handle sent to the agent. Correlation only, never an authorization token. The agent receives handles, not this key |
 | `SEED_PASSWORD_DEMO_*` | seed | one password per demo account |
 | `PUBLIC_ORIGINS`, `SERVER_PORT`, `AGENT_PORT`, `AGENT_URL` | server, agent | non-secret addresses |
-| `DATABASE_URL` | server (optional) | overrides the application connection only |
+| `AGENT_HOSTPORT`, `GATEWAY_HOSTPORT` | server, agent (deployment only) | the internal hops as `host:port` on a private network. When one is present, the matching `AGENT_URL` or `GATEWAY_URL` must be absent (even an empty one is refused). Leave unset locally |
+| `PGG_DB_SSLMODE` | all database connections (deployment only) | opt-in TLS: `disable`, `no-verify` (encrypted, server **not** authenticated) or `verify-full`. Leave unset locally; see `docs/DEPLOY.md` |
+| `DATABASE_URL` | server (optional) | overrides the application connection only. An empty or whitespace value stops startup |
 | `PGG_MODEL_TIMEOUT_MS` | server | the one provider call's timeout (default 30000 ms) |
 | `PGG_API_URL`, `PGG_MCP_TOKEN` | the **MCP client's** environment for `apps/mcp` only (not the server) | the server's origin, and a read token the operator issued. Never put the token in `.env`, a repository file or a shared place: see the S5 section |
 | `MODEL_BASE_URL`, `MODEL_NAME`, `MODEL_API_KEY` | server only | **leave empty**: the server then uses the deterministic fake provider. A live endpoint is the optional task 20 and is not implemented or authorized. Chosen by server configuration only, never by a request |
@@ -163,7 +165,8 @@ Databases are kept apart: `pgg_dev` is yours, `pgg_test` is recreated by `test:d
 | `config/governance.seed.json` | Synthetic governance configuration and fixtures |
 | `e2e` | Playwright tests |
 | `scripts` | local database, secrets and CI helpers; the performance harness (`perf`), the notices generator and `docs:check` |
-| `Dockerfile`, `.dockerignore` | the container image (built and run once, V-01; `docs/DEPLOY.md`) |
+| `Dockerfile`, `.dockerignore` | the container image (its earlier form built and run once, V-01; the current command-only form not built; `docs/DEPLOY.md`) |
+| `render.yaml` | the Render Blueprint, prepared and not applied (`docs/RENDER-IMPLEMENTATION-PLAN.md`) |
 | `docs` | demo script, reset runbook, deployment, evaluation, originality, demo-data statement, third-party notices |
 
 ## Hosted drafting, unknown outcomes and release (S4)
@@ -248,7 +251,7 @@ npm run -s operator -- reset teardown --config config/governance.seed.json --con
 
 ## Deployment
 
-`Dockerfile` and `.dockerignore` describe one image with a server and an agent entrypoint, run by a non-root user, with no secret baked in. **The image was built and run once on a local machine** (V-01, commit `48d5022`: health check, non-root user 10001, read-only root file system, no secret or test file inside, and the refusal of an `http://` origin in production), and nothing has been provisioned. Its text is also checked statically by a unit test. `NODE_ENV=production` refuses to start without HTTPS origins and secure cookies. See `docs/DEPLOY.md`.
+`Dockerfile` and `.dockerignore` describe one image that runs the server by default and the agent on request, as a non-root user, with no secret baked in. **The image was built and run once on a local machine** (V-01, commit `48d5022`: health check, non-root user 10001, read-only root file system, no secret or test file inside, and the refusal of an `http://` origin in production), and nothing has been provisioned. Its text is also checked statically by a unit test. `NODE_ENV=production` refuses to start without HTTPS origins and secure cookies. See `docs/DEPLOY.md`. Since V-01 the `Dockerfile` has changed to a command-only form (no `ENTRYPOINT`; the agent starts with `tsx apps/agent/src/index.ts`), which **has not been built or run**. A Render Blueprint (`render.yaml`) and its plan (`docs/RENDER-IMPLEMENTATION-PLAN.md`) are prepared and **not applied**: nothing exists on Render, and public exposure stays blocked until the login-lockout issue is resolved or its risk is explicitly accepted. The repository's Blueprint test reads the file with its own subset parser; it is not Render-side validation.
 
 ## Performance
 

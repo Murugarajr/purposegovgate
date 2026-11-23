@@ -1,4 +1,5 @@
-import { dbUrl } from './db-urls';
+import { internalBaseUrl } from '@pgg/core';
+import { dbSslMode, dbUrl } from './db-urls';
 
 export interface AppConfig {
   nodeEnv: 'development' | 'test' | 'production';
@@ -81,10 +82,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
   if (!['development', 'test', 'production'].includes(nodeEnv)) throw new Error(`unsupported NODE_ENV ${nodeEnv}`);
   const publicOrigins = (env.PUBLIC_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   const secureCookies = nodeEnv === 'production' || env.PGG_SECURE_COOKIES === 'true';
+  // DATABASE_URL, when present, must be a non-empty override. An empty or whitespace value would otherwise be selected below and handed to pg as
+  // an empty connection string, which pg treats as no connection string at all. It is refused before any selection; the message carries no value.
+  if (env.DATABASE_URL !== undefined && env.DATABASE_URL.trim() === '') {
+    throw new Error('DATABASE_URL is set but empty; remove it to use the PGG_DB_* variables, or give a complete connection URL');
+  }
+  // PGG_DB_SSLMODE shapes only the URL built from PGG_DB_* variables. DATABASE_URL carries its own parameters, so setting both is refused.
+  if (env.DATABASE_URL !== undefined && dbSslMode(env) !== null) {
+    throw new Error('PGG_DB_SSLMODE applies to the PGG_DB_* connection only; with DATABASE_URL set, put sslmode in DATABASE_URL or unset one of them');
+  }
   const cfg: AppConfig = {
     nodeEnv,
     port: Number(env.SERVER_PORT ?? 4000),
-    agentUrl: env.AGENT_URL ?? 'http://127.0.0.1:4100',
+    // AGENT_URL (a full URL, the local form) or AGENT_HOSTPORT (host:port on a private network, sent as plain HTTP). With AGENT_HOSTPORT present,
+    // any AGENT_URL, even an empty one, is refused; without it, AGENT_URL behaves exactly as before.
+    agentUrl: internalBaseUrl(env, { urlVar: 'AGENT_URL', hostPortVar: 'AGENT_HOSTPORT', fallback: 'http://127.0.0.1:4100' }),
     agentInboundKey: need(env, 'AGENT_INBOUND_KEY', 32),
     publicOrigins,
     digestKey: need(env, 'DIGEST_KEY', 32),

@@ -1,10 +1,13 @@
-# PurposeGovGate: one image, two entrypoints (the server and the agent), plus the operator command line run as a one-off container.
-# NOT BUILT OR RUN in this repository's S6 work (task 29): it is verified statically by test/unit/dockerfile.test.ts. See docs/DEPLOY.md.
+# PurposeGovGate: one image, two programs (the server and the agent), plus the operator command line run as a one-off container.
+# Checked statically by apps/server/test/unit/dockerfile.test.ts. The earlier ENTRYPOINT form was built and run once (V-01, commit 48d5022); this
+# CMD-only form has NOT been built or run. See docs/DEPLOY.md.
 #
+# There is no ENTRYPOINT: the default command below is the whole command, so any command given at start (docker run, a hosting platform's
+# "Docker command", a one-off job's start command) replaces it completely and must name the runtime itself:
 #   docker build -t purposegovgate .
-#   docker run ... purposegovgate                              # the server (the default command)
-#   docker run ... purposegovgate apps/agent/src/index.ts      # the agent
-#   docker run --rm ... purposegovgate apps/server/src/operator.ts reset status      # the operator command line (see docs/RESET.md)
+#   docker run ... purposegovgate                                     # the server (the default command)
+#   docker run ... purposegovgate tsx apps/agent/src/index.ts         # the agent
+#   docker run --rm ... purposegovgate tsx apps/server/src/operator.ts reset status      # the operator command line (see docs/RESET.md)
 #
 # No secret is in the image: nothing is copied from .env (see .dockerignore), and no ENV or ARG below holds a credential. Every credential comes from the host's secret store at start.
 # Every package of this repository is `noEmit` and runs through tsx, so the image keeps that runtime and installs the same tsx version that package-lock.json pins. No build system is changed for Docker.
@@ -51,5 +54,4 @@ USER 10001:10001
 # The server listens on SERVER_PORT (default 4000), the agent on AGENT_PORT (default 4100). Bind addresses are set at start (SERVER_HOST, AGENT_HOST): the defaults are loopback.
 EXPOSE 4000 4100
 # With NODE_ENV=production the server refuses to start unless PUBLIC_ORIGINS are https origins and cookies are secure (R9.9).
-ENTRYPOINT ["tsx"]
-CMD ["apps/server/src/index.ts"]
+CMD ["tsx", "apps/server/src/index.ts"]

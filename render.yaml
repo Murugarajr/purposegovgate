@@ -1,0 +1,119 @@
+# Render Blueprint for the PurposeGovGate demonstration. PREPARED, NOT APPLIED: no Render resource exists because of this file.
+# Creating it, entering any value, and every later step need the owner's explicit approval (docs/RENDER-IMPLEMENTATION-PLAN.md).
+#
+# Shape: one public web service (UI, API and Gateway on one HTTPS origin), one private agent service, and one PostgreSQL database with
+# external access blocked, all in one workspace and one region so they share the private network. Assumed: a Hobby workspace, Frankfurt.
+# NOT in this file, on purpose: the temporary setup service that runs the role probe, the migrations and the seed. It holds the database
+# owner credential, so it is created by hand for the setup only and then deleted, and a Blueprint sync can never recreate it.
+#
+# Secrets: none in this file. `generateValue` secrets are created by Render. `sync: false` values are entered once at creation from values
+# generated fresh for this environment (never copied from a local .env). The runtime services never receive the database owner or operator
+# password, a seed password, the operator identity, a model key or DATABASE_URL (apps/server/test/unit/render-blueprint.test.ts).
+#
+# Startup barrier, not access control: PUBLIC_ORIGINS is a deliberate http:// placeholder. With NODE_ENV=production the server refuses to
+# start with it, so the initial deploy that Blueprint creation performs (autoDeployTrigger "off" does not prevent that first deploy) does not
+# serve the application. It does not stop billing, the creation of the public onrender.com address, or the agent's start. Opening the site is
+# a separate approval: the real https:// origin is then entered in the dashboard and the web service is deployed by hand.
+# Apply once: after creation the dashboard value of PUBLIC_ORIGINS differs from this file on purpose. Blueprint auto-sync stays off, and no
+# manual sync is run without a reviewed change to this file: a sync can put the placeholder back (docs/RENDER-IMPLEMENTATION-PLAN.md).
+#
+# Written in a strict YAML subset (no anchors, no flow mappings, words like off quoted) so a repository test can read it without a YAML
+# library. That test is not Render-side validation.
+
+databases:
+  - name: pgg-demo-db
+    databaseName: pgg_demo
+    user: pgg_owner # the migration runner connects as this role name (apps/server/src/config/db-urls.ts)
+    plan: 0.1c-256mb
+    diskSizeGB: 1
+    region: frankfurt
+    postgresMajorVersion: "16" # the major version CI tests against (.github/workflows/ci.yml)
+    ipAllowList: [] # no external connections at all; the services connect over the private network
+
+services:
+  - type: web
+    name: pgg-demo-web
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    region: frankfurt
+    plan: 0.5c-512mb
+    numInstances: 1 # one live server per database (process heartbeat, design 8.7)
+    healthCheckPath: /healthz
+    autoDeployTrigger: "off"
+    # The disk holds nothing. Attaching it makes Render stop the old instance before it starts a new one, so a deploy never runs two
+    # servers at once (a second server is refused at startup), and it prevents scaling to a second instance. Its size cannot be reduced later.
+    disk:
+      name: pgg-single-instance
+      mountPath: /var/lib/pgg-single-instance
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SERVER_HOST
+        value: 0.0.0.0
+      - key: SERVER_PORT
+        value: "10000"
+      - key: WEB_ROOT
+        value: /app/apps/web/dist
+      - key: PUBLIC_ORIGINS
+        value: http://exposure-not-approved.invalid # placeholder: the server refuses to start until the real https:// origin replaces it
+      - key: PGG_DB_HOST
+        fromDatabase:
+          name: pgg-demo-db
+          property: host
+      - key: PGG_DB_PORT
+        fromDatabase:
+          name: pgg-demo-db
+          property: port
+      - key: PGG_DB_NAME
+        fromDatabase:
+          name: pgg-demo-db
+          property: database
+      - key: PGG_DB_SSLMODE
+        value: no-verify # encrypted, server NOT authenticated: Render's internal connections offer self-signed certificates only
+      - key: PGG_APP_PASSWORD
+        sync: false # also given to the setup service for the migration that sets it
+      - key: DIGEST_KEY
+        generateValue: true
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: REQUESTER_HANDLE_SECRET
+        generateValue: true
+      - key: AGENT_INBOUND_KEY
+        generateValue: true
+      - key: AGENT_HOSTPORT
+        fromService:
+          type: pserv
+          name: pgg-demo-agent
+          property: hostport
+
+  - type: pserv
+    name: pgg-demo-agent
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: tsx apps/agent/src/index.ts
+    region: frankfurt
+    plan: 0.5c-512mb
+    numInstances: 1
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: AGENT_HOST
+        value: 0.0.0.0
+      - key: AGENT_PORT
+        value: "4100"
+      - key: INTEGRATION_KEY
+        sync: false # also given to the setup service for the seed, which stores only its hash
+      - key: AGENT_INBOUND_KEY
+        fromService:
+          type: web
+          name: pgg-demo-web
+          envVarKey: AGENT_INBOUND_KEY
+      - key: GATEWAY_HOSTPORT
+        fromService:
+          type: web
+          name: pgg-demo-web
+          property: hostport

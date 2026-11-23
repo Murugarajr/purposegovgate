@@ -19,3 +19,4 @@ export * from './monitoring';
 export * from './admission';
 export * from './read-model';
 export * from './read-queries';
+export * from './hostport';

@@ -105,15 +105,23 @@ describe('the Dockerfile', () => {
     expect(users).toHaveLength(1);
     const uid = Number(users[0]!.args.split(':')[0]);
     expect(Number.isInteger(uid) && uid > 0).toBe(true);
-    expect(runtime.findIndex((i) => i.op === 'USER')).toBeLessThan(runtime.findIndex((i) => i.op === 'ENTRYPOINT'));
+    expect(runtime.findIndex((i) => i.op === 'USER')).toBeLessThan(runtime.findIndex((i) => i.op === 'CMD'));
     expect(runtime.some((i) => i.op === 'ENV' && /^NODE_ENV=production$/.test(i.args))).toBe(true);
     expect(runtime.some((i) => i.op === 'RUN' && /useradd/.test(i.args) && /--shell \/usr\/sbin\/nologin/.test(i.args))).toBe(true);
   });
-  it('has the server and agent entrypoints that exist, through the tsx runtime', () => {
-    expect(runtime.find((i) => i.op === 'ENTRYPOINT')!.args).toBe('["tsx"]');
-    const cmd = JSON.parse(runtime.find((i) => i.op === 'CMD')!.args) as string[];
-    expect(cmd).toEqual(['apps/server/src/index.ts']);
-    for (const f of [cmd[0]!, 'apps/agent/src/index.ts', 'apps/server/src/operator.ts']) expect(existsSync(path.join(ROOT, f)), f).toBe(true);
+  it('declares no ENTRYPOINT instruction (under Docker\'s rules a start command then replaces the default command rather than being appended to an entrypoint)', () => {
+    expect(ins.some((i) => i.op === 'ENTRYPOINT')).toBe(false);
+  });
+  it('declares one exec-form CMD, tsx running the server, as the last instruction, and the agent, operator and migration files a start command would name exist', () => {
+    const cmds = runtime.filter((i) => i.op === 'CMD');
+    expect(cmds).toHaveLength(1);
+    // Exec form (a JSON array) means Docker starts tsx directly, without a /bin/sh -c wrapper. This test reads the Dockerfile only: whether
+    // SIGTERM then reaches the server process through tsx, and through Render's start command, is not verified here.
+    expect(cmds[0]!.args.startsWith('[')).toBe(true);
+    const cmd = JSON.parse(cmds[0]!.args) as string[];
+    expect(cmd).toEqual(['tsx', 'apps/server/src/index.ts']);
+    expect(runtime.indexOf(cmds[0]!)).toBe(runtime.length - 1); // the last instruction
+    for (const f of [cmd[1]!, 'apps/agent/src/index.ts', 'apps/server/src/operator.ts', 'apps/server/src/db/migrate-cli.ts']) expect(existsSync(path.join(ROOT, f)), f).toBe(true);
   });
   it('bakes in no credential: no ENV or ARG that names one, no .env copy, no download, no remote ADD, no sudo', () => {
     for (const i of ins.filter((x) => x.op === 'ENV' || x.op === 'ARG')) expect(i.args.split('=')[0], i.line).not.toMatch(/PASSWORD|SECRET|TOKEN|KEY|CREDENTIAL/i);

@@ -90,6 +90,26 @@ describe('env.config: required secrets fail clearly', () => {
     expect(() => dbUrl('pgg_operator', 'pgg_dev', { ...base, DATABASE_URL: 'postgres://pgg_app:x@127.0.0.1:55432/other_dev' })).not.toThrow();
     expect(new URL(dbUrl('pgg_operator', 'pgg_dev', { ...base, DATABASE_URL: 'postgres://x' })).username).toBe('pgg_operator');
   });
+
+  it.each([
+    ['empty', ''],
+    ['whitespace', '  \t '],
+  ])('an explicitly %s DATABASE_URL stops startup instead of being selected, and the message prints no credential', (_label, value) => {
+    let message = '';
+    try {
+      loadConfig({ ...base, DATABASE_URL: value });
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toMatch(/DATABASE_URL is set but empty/);
+    for (const pw of [APP, OPER, OWNER]) expect(message).not.toContain(pw);
+  });
+
+  it('an absent DATABASE_URL still selects the application URL built from PGG_DB_* variables', () => {
+    const env = { ...base };
+    delete env.DATABASE_URL;
+    expect(new URL(loadConfig(env).databaseUrl)).toMatchObject({ username: 'pgg_app', port: '55432', pathname: '/pgg_dev' });
+  });
 });
 describe('env.config: approval periods (R12.9, R12.10)', () => {
   it('default to 60 minutes of approval validity and 24 hours of task expiry, stored in milliseconds', () => {

@@ -6,13 +6,42 @@ const PASSWORD_VAR: Record<DbRole, string> = {
   pgg_operator: 'PGG_OPERATOR_DB_PASSWORD',
 };
 
-/** Builds a connection URL for the isolated local cluster from PGG_* variables. The password is never logged. */
+/**
+ * Opt-in TLS for every connection built by `dbUrl` (the server, migrations, the operator command line, reset and teardown), from PGG_DB_SSLMODE.
+ * Unset or empty adds nothing, so the local cluster connection is exactly what it was. The accepted values have one meaning in the pg driver
+ * this repository pins (pg 8.23.1 with pg-connection-string 2.14.1):
+ *   disable      no TLS (the same as unset, stated explicitly)
+ *   no-verify    TLS encryption WITHOUT authenticating the server: the certificate is not checked, so it protects against passive reading
+ *                of the traffic, not against an active impostor. For a private network whose database offers only self-signed certificates.
+ *   verify-full  TLS with the server certificate checked against Node's trusted CA store and the host name.
+ * `require`, `prefer`, `allow` and `verify-ca` are refused: in this driver version `require` currently behaves like verify-full and is
+ * deprecated, so its libpq meaning ("encrypt, don't check") would not be what happens.
+ */
+export const DB_SSLMODES = ['disable', 'no-verify', 'verify-full'] as const;
+export type DbSslMode = (typeof DB_SSLMODES)[number];
+const REFUSED_LIBPQ_MODES = ['require', 'prefer', 'allow', 'verify-ca'];
+
+/** The validated PGG_DB_SSLMODE, or null when it is unset or empty. An invalid value stops startup. */
+export function dbSslMode(env: NodeJS.ProcessEnv = process.env): DbSslMode | null {
+  const raw = env.PGG_DB_SSLMODE;
+  if (raw === undefined || raw.trim() === '') return null;
+  const v = raw.trim();
+  if ((DB_SSLMODES as readonly string[]).includes(v)) return v as DbSslMode;
+  if (REFUSED_LIBPQ_MODES.includes(v)) {
+    throw new Error(`PGG_DB_SSLMODE=${v} is not accepted: this driver version does not give it the libpq meaning. Use no-verify (encrypted, server not authenticated), verify-full (encrypted and authenticated) or disable`);
+  }
+  throw new Error('PGG_DB_SSLMODE must be disable, no-verify or verify-full, or unset');
+}
+
+/** Builds a connection URL from PGG_* variables. The password is never logged. */
 export function dbUrl(role: DbRole, dbName: string, env: NodeJS.ProcessEnv = process.env): string {
+  const sslmode = dbSslMode(env); // validated first, so a bad value is reported even when a password is missing
   const password = env[PASSWORD_VAR[role]];
   if (!password) throw new Error(`${PASSWORD_VAR[role]} is not set (run \`npm run gen:secrets\`)`);
   const host = env.PGG_DB_HOST ?? '127.0.0.1';
   const port = env.PGG_DB_PORT ?? '55432';
-  return `postgres://${role}:${encodeURIComponent(password)}@${host}:${port}/${dbName}`;
+  const base = `postgres://${role}:${encodeURIComponent(password)}@${host}:${port}/${dbName}`;
+  return sslmode === null ? base : `${base}?sslmode=${sslmode}`;
 }
 
 export const SAFE_DB_NAME = /^[a-z][a-z0-9_]{2,40}$/;
