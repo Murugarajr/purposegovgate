@@ -32,4 +32,30 @@ describe('production bootstrap', () => {
   it('never starts either sweeper only when a callback is supplied: the work does not depend on onSweep or onResult', () => {
     expect(src).not.toMatch(/onSweep|onResult/);
   });
+  it('counts the heartbeat age from the start of the claim, and wires the fencing, recovery and slot-loss handlers', () => {
+    const started = src.indexOf('const claimStartedAt = performance.now()');
+    expect(started).toBeGreaterThan(src.indexOf('await assertReadCommitted(db)'));
+    expect(started).toBeLessThan(src.indexOf('await claimServerSlot(db, instanceId)'));
+    expect(src).toMatch(/startHeartbeat\(db, instanceId, \{\s*lastSuccessAt: claimStartedAt,/);
+    expect(src).toMatch(/onStateChange: logHeartbeatState/);
+    expect(src).toMatch(/onSlotLost: \(\) => void shutdown\(EXIT_SLOT_LOST\)/);
+  });
+  it('pauses all three background jobs while fenced, and refuses state-changing requests through the app', () => {
+    expect(src).toMatch(/const jobsMayRun = \(\) => !heartbeat\.isFenced\(\)/);
+    expect(src.match(/shouldRun: jobsMayRun/g)).toHaveLength(3);
+    expect(src).toMatch(/buildServer\(\{ config, db, isFenced: \(\) => fencedNow\(\) \}\)/);
+    expect(src).toMatch(/fencedNow = \(\) => heartbeat\.isFenced\(\)/);
+  });
+  it('one clean shutdown for the signals (exit 0) and a lost slot (exit 3), with the stop order unchanged', () => {
+    expect(src).toMatch(/process\.on\(sig, \(\) => void shutdown\(0\)\)/);
+    const body = src.slice(src.indexOf('shutdown = async (code: number) => {'));
+    const order = ['if (shuttingDown) return', 'await sweeper.stop()', 'await dispatchSweeper.stop()', 'await monitor.stop()', 'await app.close()', 'await heartbeat.stop()', 'await db.destroy()', 'process.exit(code)'].map((x) =>
+      body.indexOf(x),
+    );
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(src).toMatch(/if \(code === EXIT_SLOT_LOST\) app\.log\.error\(\{ exitCode: code \}, 'clean shutdown after the heartbeat slot was lost'\)/);
+    expect(src).toMatch(/if \(pendingExit !== null\) void shutdown\(pendingExit\)/);
+    expect(src).not.toMatch(/process\.exit\(0\)/); // every exit after startup goes through shutdown(code)
+  });
 });

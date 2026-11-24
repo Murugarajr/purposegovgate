@@ -8,6 +8,7 @@ import { runExecute, type ExecuteDeps } from '../execute/execute';
 import { runRelease } from '../execute/release';
 import { runIntake, type IntakeDeps, type IntakeResult } from '../intake/intake';
 import { lookupStatus } from '../intake/status';
+import { refuseFenced } from './fenced';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -31,8 +32,9 @@ function sendResult(reply: FastifyReply, result: IntakeResult | Awaited<ReturnTy
  * Gateway routes (/gw/v1). They accept only the integration credential and a Requester Session Reference. A human session
  * cookie never authenticates here (R1.6, R8.10, R9.5). Every response is `no-store` (R32.18).
  */
-export async function gatewayRoutes(app: FastifyInstance, opts: { db: Db; config: AppConfig; intake: IntakeDeps; execute: ExecuteDeps }) {
+export async function gatewayRoutes(app: FastifyInstance, opts: { db: Db; config: AppConfig; intake: IntakeDeps; execute: ExecuteDeps; isFenced?: () => boolean }) {
   const { db } = opts;
+  const fenced = opts.isFenced ?? (() => false);
 
   app.addHook('onRequest', async (req, reply) => {
     reply.header('Cache-Control', 'no-store').header('Pragma', 'no-cache');
@@ -51,6 +53,8 @@ export async function gatewayRoutes(app: FastifyInstance, opts: { db: Db; config
       return reply.code(401).send({ error: 'unauthorized' });
     }
     req.integration = integration;
+    // After authentication, so an unauthenticated caller still gets the audited 401. Only state-changing requests are refused.
+    if (req.method !== 'GET' && req.method !== 'HEAD' && fenced()) return refuseFenced(reply);
   });
 
   app.post('/actions', async (req, reply) => {

@@ -440,7 +440,10 @@ export async function scanOnce(deps: MonitorDeps): Promise<ScanResult> {
   return out;
 }
 /** The production loop (every 5 s). Several instances may run it: claims are unique, upserts are conditional, and a busy or failed scan is simply repeated. */
-export function startMonitor(deps: MonitorDeps, opts: { intervalMs?: number; onError?: (err: unknown) => void; onScan?: (r: ScanResult) => void } = {}): SweeperHandle {
-  return startPeriodic(() => scanOnce(deps), { intervalMs: opts.intervalMs ?? 5000, onError: opts.onError, onResult: opts.onScan });
+export function startMonitor(
+  deps: MonitorDeps,
+  opts: { intervalMs?: number; onError?: (err: unknown) => void; onScan?: (r: ScanResult) => void; shouldRun?: () => boolean } = {},
+): SweeperHandle {
+  return startPeriodic(() => scanOnce(deps), { intervalMs: opts.intervalMs ?? 5000, onError: opts.onError, onResult: opts.onScan, shouldRun: opts.shouldRun });
 }
 export { latestMonitoringConfig };

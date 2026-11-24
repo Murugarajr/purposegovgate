@@ -11,6 +11,7 @@ import { createModelAdapter } from './model';
 import { gatewayRoutes } from './routes/gateway';
 import { humanRoutes } from './routes/human';
 import { readRoutes } from './routes/read';
+import type { LoginThrottle } from './security/login-throttle';
 import { createTimingSink } from './timing';
 
 declare module 'fastify' {
@@ -26,6 +27,10 @@ export interface AppDeps extends Pick<IntakeDeps, 'evaluate' | 'readFixture' | '
   logStream?: NodeJS.WritableStream;
   logLevel?: string;
   fetchImpl?: typeof fetch;
+  /** Test seam: the login failure store (L1). A fresh one per server otherwise. */
+  loginThrottle?: LoginThrottle;
+  /** True while the heartbeat is fenced: state-changing requests get 503 `server_fenced`. `/healthz` is not affected. Absent means never fenced. */
+  isFenced?: () => boolean;
 }
 
 export async function buildServer(deps: AppDeps): Promise<FastifyInstance> {
@@ -80,8 +85,18 @@ export async function buildServer(deps: AppDeps): Promise<FastifyInstance> {
   if (timing && !deps.timing) app.addHook('onClose', async () => timing.close());
   const intake: IntakeDeps = { db, config, evaluate: deps.evaluate, readFixture: deps.readFixture, recheckMs: deps.recheckMs, clock: deps.clock, model, timing };
   const execute = { db, config, evaluate: deps.evaluate, recheckMs: deps.recheckMs, clock: deps.clock, model };
-  await app.register(gatewayRoutes, { prefix: '/gw/v1', db, config, intake, execute });
-  await app.register(humanRoutes, { prefix: '/api/v1', db, config, fetchImpl: deps.fetchImpl ?? fetch, clock: deps.clock, evaluate: deps.evaluate });
+  const isFenced = deps.isFenced ?? (() => false);
+  await app.register(gatewayRoutes, { prefix: '/gw/v1', db, config, intake, execute, isFenced });
+  await app.register(humanRoutes, {
+    prefix: '/api/v1',
+    db,
+    config,
+    fetchImpl: deps.fetchImpl ?? fetch,
+    clock: deps.clock,
+    evaluate: deps.evaluate,
+    loginThrottle: deps.loginThrottle,
+    isFenced,
+  });
   // The read-only API for the MCP server (GET only, token authenticated, task 23). Its own plugin: it never shares the session hook or the cookie rules of the human routes.
   await app.register(readRoutes, { prefix: '/api/v1/read', db, config, clock: deps.clock });
 

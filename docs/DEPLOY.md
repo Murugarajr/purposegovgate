@@ -8,7 +8,7 @@
 
 ## Shape
 
-One `server` process, one `agent` process, and PostgreSQL, on one host or a private network. A second live server is refused at startup (`process_heartbeats`, design 8.7) unless the environment is in MAINTENANCE. A reverse proxy in front terminates HTTPS. Browsers talk to the server, the server talks to the agent and the database, and the agent talks to the server's Gateway. The operator command line runs as a separate, short-lived container.
+One `server` process, one `agent` process, and PostgreSQL, on one host or a private network. A second live server is refused at startup (`process_heartbeats`, design 8.7) unless the environment is in MAINTENANCE. A running server renews its slot every 5 s, and retries once after 1 s when a renewal fails. After 15 s without a successful renewal it is fenced: new background-job runs pause, and state-changing requests (login and logout included) get `503 {"error":"server_fenced"}` with `Retry-After: 5`. It resumes on the next successful renewal, once it has confirmed that no other server holds a live slot (outside MAINTENANCE). If its own slot row is gone, because another server claimed the slot after it went stale, it shuts down cleanly and exits with code 3; it does not re-create the row. This limits the effect of database connection failures on the single-server rule; it does not explain or remove those failures. A reverse proxy in front terminates HTTPS. Browsers talk to the server, the server talks to the agent and the database, and the agent talks to the server's Gateway. The operator command line runs as a separate, short-lived container.
 
 ```
 browser --HTTPS--> reverse proxy --> server (SERVER_PORT 4000) --> PostgreSQL
@@ -100,7 +100,7 @@ Every operator action is a command run with a named `PGG_OPERATOR_ID`, in a one-
 
 ## Health
 
-`GET /healthz` on the server port returns `{"ok":true}` and checks nothing else. The server opens its port only after it has reached the database and claimed the single server slot, so the first healthy answer also means those two succeeded at start. A later database outage does not change `/healthz`. The image defines no `HEALTHCHECK`, because the server and the agent differ; define one in the host's service definition for the server. The agent has no health route (every route needs its inbound key); a TCP check on its port is the available signal.
+`GET /healthz` on the server port returns `{"ok":true}` and checks nothing else. The server opens its port only after it has reached the database and claimed the single server slot, so the first healthy answer also means those two succeeded at start. A later database outage does not change `/healthz`. This is deliberate, and it holds while the server is fenced as well: `/healthz` keeps answering `200`, so a host health check does not restart the server in a loop while its database is unreachable. Fencing shows in the server log ("heartbeat fenced") and in the `503 server_fenced` answers to state-changing requests. The image defines no `HEALTHCHECK`, because the server and the agent differ; define one in the host's service definition for the server. The agent has no health route (every route needs its inbound key); a TCP check on its port is the available signal.
 
 ## What this does not cover
 

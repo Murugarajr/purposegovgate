@@ -29,6 +29,8 @@ import type { AppConfig } from '../config/env';
 import type { Db } from '../db/pool';
 import { safeEqual } from '../security/hash';
 import { verifyPassword } from '../security/passwords';
+import { createLoginThrottle, type LoginThrottle } from '../security/login-throttle';
+import { refuseFenced } from './fenced';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -39,8 +41,6 @@ declare module 'fastify' {
 const VIEW_FINDINGS_ROLES = new Set(['Administrator', 'Auditor', 'Reviewer']);
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const LOGIN_WINDOW_MS = 5 * 60_000;
-const LOGIN_MAX_FAILURES = 10;
 /** Defense in depth: the requester handle is correlation metadata and must never reach the browser, even if the agent echoed it. */
 function stripHandle(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(stripHandle);
@@ -55,6 +55,10 @@ export interface HumanRouteDeps {
   fetchImpl: typeof fetch;
   clock?: Clock;
   evaluate?: typeof defaultEvaluate;
+  /** Test seam: the login failure store. A fresh one per registration otherwise. */
+  loginThrottle?: LoginThrottle;
+  /** True while the server's heartbeat is fenced: state-changing requests are refused with 503. Absent means never fenced. */
+  isFenced?: () => boolean;
 }
 
 /**
@@ -64,14 +68,18 @@ export interface HumanRouteDeps {
  */
 export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
   const { db, config } = deps;
-  const failures = new Map<string, { count: number; resetAt: number }>(); // in memory only: addresses are never stored (R17.5)
+  const throttle = deps.loginThrottle ?? createLoginThrottle(); // in memory only: addresses are never stored (R17.5)
+  const fenced = deps.isFenced ?? (() => false);
 
   app.addHook('onRequest', async (req, reply) => {
     reply.header('Cache-Control', 'no-store');
     if (!MUTATING.has(req.method)) return;
     // An integration credential (no session cookie) at the decision endpoint is an Agent principal. The handler refuses and
     // records it (R12.5), so the Origin check, which protects cookie sessions, must not hide it behind a generic 403.
-    if (req.headers.authorization && !req.cookies?.[config.cookieName] && /\/approval-tasks\/[^/]+\/decision$/.test(req.url.split('?')[0]!)) return;
+    if (req.headers.authorization && !req.cookies?.[config.cookieName] && /\/approval-tasks\/[^/]+\/decision$/.test(req.url.split('?')[0]!)) {
+      if (fenced()) return refuseFenced(reply);
+      return;
+    }
     const origin = req.headers.origin;
     if (!origin || !config.publicOrigins.includes(origin)) {
       return reply.code(403).send({ error: 'origin_not_allowed' });
@@ -79,6 +87,8 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
     if (!/^application\/json(\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
       return reply.code(415).send({ error: 'json_required' });
     }
+    // Last, after the origin and content-type checks: every state-changing request (login and logout included, they write sessions).
+    if (fenced()) return refuseFenced(reply);
   });
 
   const requireSession = async (req: FastifyRequest, reply: FastifyReply, opts: { csrf: boolean }): Promise<SessionInfo | null> => {
@@ -123,20 +133,23 @@ export async function humanRoutes(app: FastifyInstance, deps: HumanRouteDeps) {
     if (!parsed.success) return reply.code(400).send({ error: 'validation_error', details: fieldErrors(parsed.error) });
     const { username, password } = parsed.data;
     const key = `${username}|${req.ip}`;
-    const now = Date.now();
-    const f = failures.get(key);
-    if (f && f.resetAt > now && f.count >= LOGIN_MAX_FAILURES) {
-      return reply.code(429).header('Retry-After', String(Math.ceil((f.resetAt - now) / 1000))).send({ error: 'too_many_attempts' });
+    // Decided before any account lookup, the same way for every username, so it adds no account-existence signal.
+    const admitted = throttle.admit(key, Date.now());
+    if (admitted.kind === 'throttled') {
+      return reply.code(429).header('Retry-After', String(admitted.retryAfterSeconds)).send({ error: 'too_many_attempts' });
     }
-    const account = await db.selectFrom('accounts').selectAll().where('username', '=', username).where('active', '=', true).executeTakeFirst();
-    const ok = await verifyPassword(account?.password_hash ?? null, password);
+    const { account, ok } = await (async () => {
+      const found = await db.selectFrom('accounts').selectAll().where('username', '=', username).where('active', '=', true).executeTakeFirst();
+      return { account: found, ok: await verifyPassword(found?.password_hash ?? null, password) };
+    })().catch((err: unknown) => {
+      throttle.settle(admitted.ticket, 'aborted', Date.now()); // no outcome: not counted as a failure
+      throw err;
+    });
     if (!account || !ok) {
-      const cur = f && f.resetAt > now ? f : { count: 0, resetAt: now + LOGIN_WINDOW_MS };
-      cur.count += 1;
-      failures.set(key, cur);
+      throttle.settle(admitted.ticket, 'failure', Date.now());
       return reply.code(401).send({ error: 'invalid_credentials' });
     }
-    failures.delete(key);
+    throttle.settle(admitted.ticket, 'success', Date.now());
     await deleteSessionByCookie(db, config.sessionSecret, req.cookies[config.cookieName]); // rotate: never reuse a pre-login id
     const created = await createSession(db, config.sessionSecret, account.id);
     reply.setCookie(config.cookieName, created.id, cookieOptions);

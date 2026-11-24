@@ -75,12 +75,30 @@ describe('through the server logger', () => {
 });
 
 describe('the four job handlers in src/index.ts', () => {
-  it('use jobErrorFields with their existing messages at the error level, and nothing else logs a job error', () => {
+  it('use jobErrorFields (plus the pool counts) with their existing messages at the error level, and nothing else logs a job error', () => {
     const src = readFileSync(path.join(here, '..', '..', 'src', 'index.ts'), 'utf8');
+    expect(src).toContain('const jobError = (err: unknown) => ({ ...jobErrorFields(err), pool: poolCounts(db) });');
     for (const msg of ['heartbeat write failed; it will run again', 'expiry sweep failed; it will run again', 'dispatch sweep failed; it will run again', 'monitor scan failed; it will run again']) {
-      expect(src, msg).toContain(`app.log.error(jobErrorFields(err), '${msg}')`);
+      expect(src, msg).toContain(`app.log.error(jobError(err), '${msg}')`);
     }
-    expect(src.match(/jobErrorFields\(err\)/g)).toHaveLength(4);
+    expect(src.match(/jobErrorFields\(err\)/g)).toHaveLength(1);
+    expect(src.match(/jobError\(err\)/g)).toHaveLength(4);
     expect(src).not.toContain('(err as Error).name');
+  });
+});
+
+describe('pool counts on job-failure lines', () => {
+  it('add only three integer counts, and the line still carries no secret', () => {
+    const { log, lines } = capture();
+    const err = Object.assign(new Error(`connect failed for postgres://user:${SECRET}@host/db`), { code: 'ECONNREFUSED' });
+    log.error({ ...jobErrorFields(err), pool: { total: 3, idle: 0, waiting: 2 } }, 'heartbeat write failed; it will run again');
+    const j = JSON.parse(lines[0]!) as { pool: Record<string, unknown> };
+    expect(Object.keys(j.pool).sort()).toEqual(['idle', 'total', 'waiting']);
+    expect(Object.values(j.pool).every((v) => Number.isInteger(v))).toBe(true);
+    expect(lines[0]).not.toContain(SECRET);
+  });
+  it('poolCounts gives nothing for a Db it did not create, so a missing pool never throws in a log call', async () => {
+    const { poolCounts } = await import('../../src/db/pool');
+    expect(poolCounts({} as never)).toBeUndefined();
   });
 });

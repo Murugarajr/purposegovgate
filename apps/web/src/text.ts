@@ -75,7 +75,8 @@ export function errorText(code: string, status: number): string {
   if (status === 0) return 'The server could not be reached. Check that it is running.';
   if (status === 401 && code === 'invalid_credentials') return 'Wrong username or password.';
   if (status === 401) return 'Your session has ended. Please sign in again.';
-  if (status === 429) return 'Too many attempts. Wait a few minutes and try again.';
+  if (status === 429) return 'Too many attempts. Wait up to 30 seconds and try again.';
+  if (status === 503 && code === 'server_fenced') return 'The service is temporarily unavailable. Please try again shortly.';
   if (status === 404) return 'That item was not found, or you are not allowed to see it.';
   if (status === 403) return 'The request was refused. Reload the page and try again.';
   if (status === 502 || status === 503) return 'The agent is not available right now. Try again in a moment.';

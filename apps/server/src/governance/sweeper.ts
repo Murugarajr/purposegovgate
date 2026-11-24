@@ -71,13 +71,23 @@ export interface SweeperHandle {
  * awaited BEFORE the optional callback is looked at, so the work never depends on a callback being supplied (the S3 bootstrap bug). Several
  * server instances may run it at once: SKIP LOCKED and the conditional writes make that safe.
  */
-export function startPeriodic<R>(step: () => Promise<R>, opts: { intervalMs: number; onError?: (err: unknown) => void; onResult?: (r: R) => void }): SweeperHandle {
+export function startPeriodic<R>(
+  step: () => Promise<R>,
+  opts: {
+    intervalMs: number;
+    onError?: (err: unknown) => void;
+    onResult?: (r: R) => void;
+    /** When it returns false (the heartbeat is fenced), this tick runs nothing and the next one is scheduled as usual. Absent means always run. */
+    shouldRun?: () => boolean;
+  },
+): SweeperHandle {
   let stopped = false;
   let timer: NodeJS.Timeout | null = null;
   let running: Promise<void> = Promise.resolve();
   const tick = () => {
     if (stopped) return;
     running = (async () => {
+      if (opts.shouldRun && !opts.shouldRun()) return;
       try {
         const result = await step();
         opts.onResult?.(result);
@@ -99,6 +109,9 @@ export function startPeriodic<R>(step: () => Promise<R>, opts: { intervalMs: num
   };
 }
 /** The expiry sweeper (every 15 s in production). */
-export function startSweeper(deps: SweepDeps, opts: { intervalMs: number; onError?: (err: unknown) => void; onSweep?: (r: SweepResult) => void }): SweeperHandle {
-  return startPeriodic(() => sweepOnce(deps), { intervalMs: opts.intervalMs, onError: opts.onError, onResult: opts.onSweep });
+export function startSweeper(
+  deps: SweepDeps,
+  opts: { intervalMs: number; onError?: (err: unknown) => void; onSweep?: (r: SweepResult) => void; shouldRun?: () => boolean },
+): SweeperHandle {
+  return startPeriodic(() => sweepOnce(deps), { intervalMs: opts.intervalMs, onError: opts.onError, onResult: opts.onSweep, shouldRun: opts.shouldRun });
 }

@@ -28,6 +28,15 @@ export function guardCheckedOutClients(pool: pg.Pool): void {
     });
   });
 }
+const pools = new WeakMap<Db, pg.Pool>();
+/**
+ * The pool's connection counts, for job-failure and heartbeat log lines: they tell a wait for a pooled client apart from a slow
+ * new connection. Three integers only. Undefined for a Db not made by `createDb`.
+ */
+export function poolCounts(db: Db): { total: number; idle: number; waiting: number } | undefined {
+  const pool = pools.get(db);
+  return pool ? { total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount } : undefined;
+}
 /** Pool checkout waits at most 3 s (design 3.2.5). Idle-client and checked-out-client errors must not crash the process. */
 export function createDb(connectionString: string, opts: CreateDbOptions = {}): Db {
   const pool = new pg.Pool({ connectionString, max: opts.max ?? 10, connectionTimeoutMillis: 3000 });
@@ -43,5 +52,6 @@ export function createDb(connectionString: string, opts: CreateDbOptions = {}): 
     },
   });
   if (opts.logger) registerRejectionLogger(db, opts.logger);
+  pools.set(db, pool);
   return db;
 }

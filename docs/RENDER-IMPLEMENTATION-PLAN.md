@@ -52,7 +52,7 @@ Everything is in one workspace (assumed Hobby) and one region (assumed Frankfurt
 | D6 | Internal addresses | `AGENT_HOSTPORT` and `GATEWAY_HOSTPORT` come from the Blueprint's `fromService ... property: hostport`. When a `*_HOSTPORT` variable is present, the matching URL variable must be absent. Done in this change. |
 | D7 | PostgreSQL major version | 16, matching CI. |
 | D8 | Budget | $12 within the window is a **monitored budget threshold**, not a cap Render enforces. See "Billing, window and deletion". |
-| D9 | Login lockout and the unbounded failures map | Not implemented; a redesign is pending. Public exposure stays blocked until it is resolved or the risk is accepted (A9). |
+| D9 | Login lockout and the unbounded failures map | Throttling replaces the 5-minute lockout and the failure records are bounded (see L1). A targeted account can still be kept waiting by anyone who shares its key. Public exposure stays blocked until the remaining risk is explicitly accepted (A9). |
 
 ## Documented syntax and resolved values
 
@@ -242,7 +242,7 @@ select nspname from pg_namespace where nspname = 'pgg' or nspname like 'pgg\_pro
 | S2 | The hashed JS and CSS files the page loads | `200` with JavaScript and CSS content types |
 | S3 | Without credentials: `GET /api/v1/session`, `GET /api/v1/requests`, `POST /api/v1/login` with a foreign `Origin`, `POST /gw/v1/actions` without a key | `401`, `401`, `403 origin_not_allowed`, `401 unauthorized`. A `Content-Security-Policy` header; no `Access-Control-Allow-Origin` header |
 | S4 | One wrong password for one account | `401 invalid_credentials` |
-| S5 | Ten wrong passwords for an account not used in later checks, then one more from a second network | **As currently implemented:** the eleventh gets `429 too_many_attempts`. The second network's result is recorded, because it shows whether the lockout is shared (L1); that account stays locked for 5 minutes. If an approved L1 fix changes the lockout, this row is updated to the new expected behaviour before A10 runs |
+| S5 | Ten wrong passwords for an account not used in later checks, then one more from a second network, then the correct password after the wait | The eleventh gets `429 too_many_attempts` with `Retry-After` of at most 30. The second network's result is recorded, because it shows whether the failure key is shared behind the proxy (L1). With no other attempts, the correct password after the `Retry-After` wait signs in. Statuses and `Retry-After` values only |
 | S6 | Sign in as `demo-requester` | The Demo console; cookie `__Host-pgg_session` with Secure, HttpOnly, `SameSite=Strict` and no Domain |
 | S7 | "Answer ticket TCK-1042", once | An allowed read with only the permitted fields. This shows the server-to-agent call, the agent-to-Gateway call and the shared inbound key working. No resubmission if the reply is lost |
 | S8 | "Look up the HR record for EMP-001" | Denied (`DATASET_ACCESS_NOT_APPROVED`); no HR data |
@@ -356,10 +356,12 @@ No command in this plan is meant to print a secret. That intention is not eviden
 ## Limitations and open items
 
 - **L1, the login lockout (blocks A9).**
-  - The server does not trust proxy headers, so behind Render's proxy every visitor shares one address, and 10 failed attempts lock that username for everyone for 5 minutes.
-  - The in-memory failures map has no bound: usernames that keep failing are never removed.
-  - Trusting a fixed number of proxy hops is not a safe fix: the agent, and any service in the workspace, reach the web service directly over the private network and could set any `X-Forwarded-For`.
-  - A redesign is pending; nothing is implemented.
+  - Failures are counted per username and peer address. The server does not trust proxy headers, so behind Render's proxy every visitor may share one address (S5 records what the server sees).
+  - After 10 failures, one sign-in attempt for that key is evaluated every 30 s; the others get `429 too_many_attempts` with `Retry-After` of at most 30. A correct password is no longer refused for 5 minutes.
+  - The failure records are bounded: at most 20,000, each forgotten 5 minutes after its last failure. Records at or over the threshold are not removed early; when every record is, new keys share one overflow record.
+  - **Remaining risk:** anyone who shares a key can take each 30 s slot and keep that account waiting for as long as they keep trying. The long-run guessing ceiling per key is unchanged (about 120 an hour).
+  - Trusting a fixed number of proxy hops is not a safe fix: the agent, and any service in the workspace, reach the web service directly over the private network and could set any `X-Forwarded-For`. Client identity from proxy headers is deferred until S5.
+  - A9 stays blocked until the owner explicitly accepts the remaining risk.
 - **No site-wide access gate.**
   - An inbound IP allow-list for web services needs a Scale workspace.
   - Anyone with the address can load the public pages, the sign-in page and `/healthz`.
