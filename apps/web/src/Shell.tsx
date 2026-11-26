@@ -119,7 +119,7 @@ function Frame({ route, groups, wide, actions, children }: { route: string; grou
   return (
     <div className="shell">
       <header className="topbar">
-        <strong className="brand"><LogoMark className="brand-mark" /><span>Purpose<span className="brand-accent">Gov</span>Gate</span></strong>
+        <a href="#/" className="brand" aria-label="PurposeGovGate home"><LogoMark className="brand-mark" /><span>Purpose<span className="brand-accent">Gov</span>Gate</span></a>
         <span className="brand-tag">Agent action → governance gate</span>
         <div className="topbar-actions">{actions}</div>
       </header>
@@ -131,6 +131,40 @@ function Frame({ route, groups, wide, actions, children }: { route: string; grou
   );
 }
 const PUBLIC_GROUPS = publicNavGroups();
+/** The public dock navigation: replaces the persistent left sidebar with a floating dock. Preserves exact links, accessible labels and icon structure. */
+function PublicDock({ route, groups }: { route: string; groups: NavGroup[] }) {
+  return (
+    <aside className="public-dock-wrap">
+      <nav aria-label="Main">
+        <ul className="public-dock-list">
+          {groups.flatMap((g) => g.items).map((item) => (
+            <li key={item.href} className="public-dock-item">
+              {item.demo ? (
+                <DemoLink current={item.active(route)}>
+                  <Icon name={item.icon} className="icon nav-icon" />
+                  <span className="nav-label">{item.label}</span>
+                </DemoLink>
+              ) : (
+                <a href={item.href} aria-current={item.active(route) ? 'page' : undefined}>
+                  <Icon name={item.icon} className="icon nav-icon" />
+                  <span className="nav-label">{item.label}</span>
+                  {item.hint && <span className="nav-hint" aria-hidden="true">{item.hint}</span>}
+                </a>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="public-dock-side">
+          <ThemeToggle />
+        </div>
+      </nav>
+      <p className="env-note public-env-note">
+        <span className="env-note-title">Environment</span>
+        Synthetic demonstration data only. The inventory is a record of what was registered, not automatic discovery.
+      </p>
+    </aside>
+  );
+}
 /** The signed-in page frame. */
 export function AppShell({ route, session, onSignOut, children }: { route: string; session: SessionBody; onSignOut: () => void; children: ReactNode }) {
   return (
@@ -150,21 +184,22 @@ export function AppShell({ route, session, onSignOut, children }: { route: strin
     </Frame>
   );
 }
-/** The signed-out page frame: the same top bar and sidebar, with the public navigation, "Open demo" (the sign-in dialog) and "Sign in" (the standalone sign-in page). */
+/** The signed-out page frame: public navigation rendered as a centered floating dock (no sidebar), with "Open demo" and "Sign in" in the topbar. */
 export function PublicShell({ route, children }: { route: string; children: ReactNode }) {
   return (
-    <Frame
-      route={route}
-      groups={PUBLIC_GROUPS}
-      wide={route === '/' || route === ''}
-      actions={
-        <>
+    <div className="shell shell-public">
+      <header className="topbar">
+        <a href="#/" className="brand" aria-label="PurposeGovGate home"><LogoMark className="brand-mark" /><span>Purpose<span className="brand-accent">Gov</span>Gate</span></a>
+        <span className="brand-tag">Agent action → governance gate</span>
+        <div className="topbar-actions">
           <DemoLink className="btn btn-primary btn-small">Open demo</DemoLink>
           <a className="btn btn-ghost btn-small" href="#/signin">Sign in</a>
-        </>
-      }
-    >
-      {children}
-    </Frame>
+        </div>
+      </header>
+      <PublicDock route={route} groups={PUBLIC_GROUPS} />
+      <main id="main" tabIndex={-1} className={route === '/' || route === '' ? 'wide' : undefined}>
+        {children}
+      </main>
+    </div>
   );
 }

@@ -18,6 +18,7 @@
   --bad: #ff7b72;
   --warn: #e3b341;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-display: Didot, 'Bodoni MT', 'Cinzel', 'Hoefler Text', 'Baskerville', 'Times New Roman', serif;
   /* Shared layout tokens: one corner radius per kind of element, one card padding, one gap between page sections. */
   --radius-tag: 4px;
   --radius-control: 6px;
@@ -151,16 +152,17 @@ details > summary { cursor: pointer; padding: 0.25rem 0; }
 /* Shell: a top bar, a grouped sidebar and the page. Slice 1 of the UI integration. No inline styles, no animation, system fonts only. */
 .shell { display: grid; grid-template-columns: 16.25rem minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: 'top top' 'side main'; min-height: 100vh; }
 .topbar { grid-area: top; display: flex; align-items: center; gap: 1rem; min-width: 0; padding: 0.65rem 1.5rem; background: rgb(10 21 32 / 0.96); border-bottom: 1px solid var(--border); }
-.brand { display: inline-flex; align-items: center; gap: 0.55rem; font-size: 1.08rem; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
+.brand { display: inline-flex; align-items: center; gap: 0.65rem; font-size: 1.18rem; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; text-decoration: none; color: inherit; }
+.brand:hover { text-decoration: none; }
 .brand-accent { color: var(--accent); }
 /* The logo mark (LogoMark.tsx): ticks in the muted token, the newest tick and the keyhole in the accent. Static. */
 .logo-mark { flex: none; display: block; }
 .logo-ticks { fill: none; stroke: var(--muted); stroke-width: 3.2; stroke-linecap: round; }
 .logo-newest { fill: none; stroke: var(--accent); stroke-width: 3.6; stroke-linecap: round; }
 .logo-key { fill: var(--accent); stroke: var(--accent); stroke-width: 1; stroke-linejoin: round; }
-.brand-mark { width: 1.5rem; height: 1.5rem; }
+.brand-mark { width: 1.85rem; height: 1.85rem; }
 .signin-mark { width: 2.75rem; height: 2.75rem; margin: 0 0 0.75rem; }
-.brand-tag { color: var(--muted); font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; }
+.brand-tag { color: var(--muted); font-family: var(--mono); font-size: 0.76rem; letter-spacing: 0.16em; text-transform: uppercase; white-space: nowrap; }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 0.8rem; min-width: 0; }
 .who-am-i { min-width: 0; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar-actions button { margin-top: 0; }
@@ -278,9 +280,12 @@ details > summary { cursor: pointer; padding: 0.25rem 0; }
 .signin-dialog { width: min(26rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); overflow: auto; padding: 1.5rem 1.5rem 1.75rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); background-image: linear-gradient(180deg, rgb(27 52 72 / 0.55), var(--panel) 45%); color: var(--text); box-shadow: 0 30px 80px rgb(0 0 0 / 0.55); }
 .signin-dialog::backdrop { background: rgb(5 10 16 / 0.72); }
 .dialog-head { display: flex; align-items: center; gap: 0.75rem; }
-.dialog-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 1.3rem; font-weight: 800; letter-spacing: -0.02em; }
+.dialog-head h1, .dialog-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 1.3rem; font-weight: 800; letter-spacing: -0.02em; }
 .dialog-mark { flex: none; width: 2rem; height: 2rem; }
-.signin-dialog .dialog-close { flex: none; margin-top: 0; padding: 0.35rem 0.75rem; }
+.dialog-head a:has(.dialog-mark), .dialog-head a:has(.signin-mark) { display: flex; align-items: center; text-decoration: none; color: inherit; }
+.card.narrow .dialog-head { margin-bottom: 0.75rem; }
+.card.narrow .signin-mark { margin: 0; width: 2rem; height: 2rem; }
+.card.narrow .dialog-close, .signin-dialog .dialog-close { flex: none; margin-top: 0; padding: 0.35rem 0.75rem; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 .signin-dialog button[type='submit'] { width: 100%; margin-top: 1.4rem; padding: 0.7rem 1rem; }
 @media (max-width: 30rem) { .signin-dialog { padding: 1.25rem 1.1rem 1.4rem; } .dialog-head h2 { font-size: 1.15rem; } }
 /* Dashboard panels: the same navy surface with a faint lift at the top. */
@@ -425,8 +430,1139 @@ button.theme-toggle { display: flex; align-items: center; gap: 0.5rem; width: 10
   :root[data-spooky='on'] :is(input:not([type='checkbox'], [type='radio'], [type='submit'], [type='button']), textarea, [contenteditable='true']) { cursor: text; }
   :root[data-spooky='on'] :is(button:disabled, input:disabled, select:disabled, textarea:disabled) { cursor: not-allowed; }
 }
-/* Spooky decorations: a faint cobweb background in the sidebar's bottom corner (desktop only, never over content, never clickable) and muted purple group dividers. */
+/* Base structural helpers for the Secure Gateway & Night Ops overview (non-intrusive when spooky theme is off). */
+.signin-stage { min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; }
+.signin-stage .card.narrow { width: 100%; margin: 0 auto; }
+.gateway-eyebrow { margin: 0 0 0.75rem; font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent); }
+.overview-step { display: inline-block; margin-bottom: 0.35rem; font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.14em; color: var(--accent); }
+/* Halloween Night Ops Theme (<html data-spooky="on">): haunted control-room palette — deep midnight indigo, near-black charcoal,
+   pumpkin orange & amber primary accents, muted spectral teal & smoky violet secondary accents. Static, accessible, WCAG AA verified. */
+:root[data-spooky='on'] {
+  --bg: #090a12;
+  --panel: #111320;
+  --panel-raised: #181b2d;
+  --panel-lift: rgb(42 46 78 / 0.42);
+  --sidebar: #07080f;
+  --sidebar-active: #1c1e33;
+  --topbar-bg: rgb(8 9 16 / 0.86);
+  --border: #262942;
+  --line: #383c5e;
+  --control-border: #8a8fb5;
+  --text: #f3f1fa;
+  --text-body: #d0d2e3;
+  --muted: #a8adc9;
+  --accent: #ff963c;
+  --accent-deep: #e6731e;
+  --accent-soft: rgb(255 150 60 / 0.16);
+  --accent-glow: rgb(255 150 60 / 0.34);
+  --teal: #4fd1b5;
+  --teal-soft: rgb(79 209 181 / 0.12);
+  --spook: #a493e6;
+  --spook-glow: rgb(164 147 230 / 0.18);
+  --good: #4cd698;
+  --bad: #ff7e79;
+  --warn: #f5be4f;
+  --badge-good-bg: rgb(76 214 152 / 0.13);
+  --badge-bad-bg: rgb(255 126 121 / 0.13);
+  --badge-warn-bg: rgb(245 190 79 / 0.13);
+  --badge-neutral-bg: rgb(164 147 230 / 0.12);
+  --sky-tint: rgb(164 147 230 / 0.14);
+  --fog-tint: rgb(79 209 181 / 0.08);
+}
+/* Moonlit Night Ops sky backdrop, distant watchtower ridge, constellation grid and valley fog. */
+:root[data-spooky='on'] body {
+  background-color: var(--bg);
+  background-image: url('./assets/halloween-sky.svg'), radial-gradient(80% 52% at 50% 0%, var(--sky-tint), transparent 72%), radial-gradient(90% 44% at 50% 100%, var(--fog-tint), transparent 70%);
+  background-position: center top, center top, center bottom;
+  background-size: cover, 100% 100%, 100% 100%;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+:root[data-spooky='on'] code { background: var(--sidebar); border-color: var(--line); color: var(--text); }
+/* Haunted Control Room Shell: frosted midnight header, cobweb sidebar, smoky-violet dividers and illuminated orange/indigo active link. */
+:root[data-spooky='on'] .topbar { background: var(--topbar-bg); backdrop-filter: blur(12px); border-bottom-color: var(--line); box-shadow: 0 1px 0 var(--spook-glow), 0 12px 32px rgb(0 0 0 / 0.45); }
+:root[data-spooky='on'] .brand { font-size: 1.25rem; gap: 0.75rem; text-decoration: none; color: inherit; }
+:root[data-spooky='on'] .brand-mark { width: 2.1rem; height: 2.1rem; filter: drop-shadow(0 0 8px var(--accent-glow)); }
+:root[data-spooky='on'] .brand-tag { font-size: 0.78rem; letter-spacing: 0.16em; color: var(--teal); opacity: 0.95; }
 :root[data-spooky='on'] .sidebar { background-image: url('./assets/cobweb.svg'); background-repeat: no-repeat; background-position: left bottom; background-size: 7.5rem; }
-:root[data-spooky='on'] .nav-group-title::after { background: linear-gradient(90deg, rgb(157 146 214 / 0.55), transparent); }
+:root[data-spooky='on'] .nav-group-title::after { background: linear-gradient(90deg, var(--spook), transparent); opacity: 0.52; }
+:root[data-spooky='on'] .sidebar nav a[aria-current='page'] { background: linear-gradient(90deg, var(--accent-soft), var(--sidebar-active) 72%); color: var(--text); box-shadow: inset 3px 0 0 var(--accent), 0 0 18px rgb(0 0 0 / 0.28); }
+:root[data-spooky='on'] .sidebar nav a[aria-current='page'] .nav-icon { color: var(--accent); filter: drop-shadow(0 0 6px var(--accent-glow)); }
+:root[data-spooky='on'] .env-note { border-color: var(--line); background: linear-gradient(180deg, var(--panel-lift), var(--panel) 60%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05); }
 @media (max-width: 56rem) { :root[data-spooky='on'] .sidebar { background-image: none; } }
+/* Button system: pumpkin-orange gradient primary, muted smoky-violet/teal secondary, clear hover/active/disabled/focus states. */
+:root[data-spooky='on'] button:not(.secondary),
+:root[data-spooky='on'] .btn-primary { background: linear-gradient(180deg, var(--accent), var(--accent-deep)); color: #07121f; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 4px 16px rgb(0 0 0 / 0.42); }
+:root[data-spooky='on'] button:not(.secondary):hover:not(:disabled),
+:root[data-spooky='on'] .btn-primary:hover { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 0 24px var(--accent-glow); filter: brightness(1.06); }
+:root[data-spooky='on'] button:not(.secondary):active:not(:disabled),
+:root[data-spooky='on'] .btn-primary:active { filter: brightness(0.94); }
+:root[data-spooky='on'] button.secondary,
+:root[data-spooky='on'] .btn-ghost { background: rgb(14 16 29 / 0.68); border-color: var(--control-border); color: var(--text); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04); }
+:root[data-spooky='on'] button.secondary:hover:not(:disabled),
+:root[data-spooky='on'] .btn-ghost:hover { background: var(--sidebar-active); border-color: var(--spook); box-shadow: 0 0 16px var(--spook-glow); }
+/* Forms: dark inputs with recessed depth and readable placeholders. */
+:root[data-spooky='on'] input,
+:root[data-spooky='on'] select,
+:root[data-spooky='on'] textarea { background: var(--sidebar); box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.45); }
+:root[data-spooky='on'] input::placeholder,
+:root[data-spooky='on'] textarea::placeholder { color: var(--muted); opacity: 0.85; }
+/* Secure Gateway Sign-In & Modal Dialog: calm dark-glass portal, tri-tone ward edge, spectral guardian watermark and glowing keyhole. */
+:root[data-spooky='on'] .gateway-eyebrow { color: var(--teal); }
+:root[data-spooky='on'] .card.narrow,
+:root[data-spooky='on'] .signin-dialog {
+  border-color: var(--line);
+  background-color: var(--panel);
+  background-image: url('./assets/ghost-guardian.svg'), linear-gradient(180deg, var(--panel-lift), var(--panel) 50%);
+  background-position: right 1rem top 0.9rem, 0 0;
+  background-size: 5.25rem, 100% 100%;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.09), 0 32px 90px rgb(0 0 0 / 0.68), 0 0 56px var(--spook-glow);
+}
+:root[data-spooky='on'] .card.narrow::before { background: linear-gradient(90deg, var(--accent), var(--spook), var(--teal), transparent); height: 3px; }
+:root[data-spooky='on'] .signin-mark,
+:root[data-spooky='on'] .dialog-mark { filter: drop-shadow(0 0 10px var(--accent-glow)); }
+:root[data-spooky='on'] .card.narrow h1,
+:root[data-spooky='on'] .signin-dialog .dialog-head h2 { text-shadow: 0 0 22px var(--accent-glow); }
+:root[data-spooky='on'] .card.narrow .dialog-close {
+  background: rgb(14 16 29 / 0.68);
+  border: 1px solid var(--control-border);
+  color: var(--text);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  padding: 0.35rem 0.75rem;
+  border-radius: var(--radius-control);
+  text-decoration: none;
+  font-weight: 500;
+  font-size: 0.85rem;
+}
+:root[data-spooky='on'] .card.narrow .dialog-close:hover {
+  background: var(--sidebar-active);
+  border-color: var(--spook);
+  box-shadow: 0 0 16px var(--spook-glow);
+  color: #fff;
+}
+:root[data-spooky='on'] .card.narrow > p.muted {
+  display: none;
+}
+:root[data-spooky='on'] .signin-dialog::backdrop { background: rgb(5 6 12 / 0.82); backdrop-filter: blur(6px); }
+
+/* Public Shell Layout: No persistent left sidebar on public pages; floating centered pill dock at bottom. */
+.shell-public {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  position: relative;
+}
+.shell-public > .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  width: 100%;
+}
+.shell-public > main#main {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.5rem 7rem;
+}
+.shell-public > main#main.wide {
+  max-width: none;
+  padding: 0 0 7rem;
+}
+.shell-public main#main > .dash-page {
+  margin: 0;
+  padding: 1.5rem 2rem 5rem;
+}
+@media (max-width: 56rem) {
+  .shell-public main#main > .dash-page {
+    padding: 1rem 1rem 5rem;
+  }
+}
+
+/* Floating Dock Navigation: Centered bottom pill dock replacing the public left sidebar. */
+.public-dock-wrap {
+  position: fixed;
+  bottom: 1.25rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  max-width: calc(100vw - 2rem);
+}
+.public-dock-wrap > nav[aria-label='Main'] {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.75rem;
+  background: rgb(8 10 18 / 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgb(255 150 60 / 0.38);
+  border-radius: 9999px;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.75), 0 0 24px rgb(255 150 60 / 0.15);
+}
+.public-dock-list {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.public-dock-item {
+  display: inline-flex;
+}
+.public-dock-item a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.48rem 1.05rem;
+  border-radius: 9999px;
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.public-dock-item a:hover {
+  color: var(--text);
+  background: rgb(255 255 255 / 0.08);
+  border-color: rgb(255 150 60 / 0.3);
+}
+.public-dock-item a[aria-current='page'] {
+  color: #ffffff;
+  background: linear-gradient(135deg, rgb(255 150 60 / 0.32), rgb(79 209 181 / 0.22));
+  border-color: var(--accent);
+  box-shadow: 0 0 14px rgb(255 150 60 / 0.3);
+}
+.public-dock-item a .nav-icon {
+  width: 1.05rem;
+  height: 1.05rem;
+  stroke-width: 1.8;
+}
+.public-dock-side,
+.theme-toggle {
+  display: none !important;
+}
+.public-env-note {
+  display: none;
+}
+@media (min-width: 48.01rem) and (max-width: 64rem) {
+  :root[data-spooky='on'] .hero {
+    padding: 3rem 2rem 5.5rem;
+  }
+  :root[data-spooky='on'] .hero-main {
+    max-width: 58%;
+  }
+  :root[data-spooky='on'] .hero-title {
+    font-size: clamp(2rem, 3.6vw, 2.8rem);
+  }
+  .gatehouse-3d-img {
+    object-position: 84% 30%;
+  }
+  .gatehouse-depth-overlay {
+    background:
+      linear-gradient(to right, rgb(9 10 18 / 0.94) 0%, rgb(9 10 18 / 0.82) 42%, rgb(9 10 18 / 0.25) 58%, transparent 72%),
+      linear-gradient(180deg, rgb(9 10 18 / 0.55) 0%, transparent 16%, transparent 75%, rgb(9 10 18 / 0.95) 100%);
+  }
+}
+
+@media (max-width: 48rem) {
+  .gatehouse-3d-img {
+    object-position: 78% 25%;
+  }
+  .gatehouse-depth-overlay {
+    background:
+      linear-gradient(180deg, rgb(9 10 18 / 0.94) 0%, rgb(9 10 18 / 0.78) 45%, rgb(9 10 18 / 0.2) 68%, rgb(9 10 18 / 0.95) 100%);
+  }
+  :root[data-spooky='on'] .hero {
+    padding: 2.25rem 1.25rem 4.5rem;
+    align-items: stretch;
+  }
+  :root[data-spooky='on'] .hero-main {
+    max-width: 100%;
+    align-items: flex-start;
+    text-align: left;
+  }
+  :root[data-spooky='on'] .hero-title {
+    font-size: clamp(1.5rem, 6.2vw, 2.2rem);
+    line-height: 1.15;
+  }
+  :root[data-spooky='on'] .hero-line {
+    display: block;
+  }
+  :root[data-spooky='on'] .hero-line:last-child {
+    display: block;
+    white-space: nowrap;
+  }
+  :root[data-spooky='on'] .hero-accent {
+    display: block;
+    white-space: nowrap;
+  }
+  :root[data-spooky='on'] .hero-copy {
+    font-size: 0.92rem;
+    padding: 0.75rem 0.95rem;
+    background: rgb(9 10 18 / 0.82);
+    box-shadow: 0 6px 18px rgb(0 0 0 / 0.6);
+  }
+  :root[data-spooky='on'] .hero-figure-note {
+    right: 1.25rem;
+    bottom: 0.65rem;
+    font-size: 0.68rem;
+    text-align: right;
+  }
+  .public-dock-wrap {
+    bottom: 0.75rem;
+    max-width: calc(100vw - 1rem);
+  }
+  .public-dock-wrap > nav[aria-label='Main'] {
+    padding: 0.35rem 0.5rem;
+    gap: 0.35rem;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .public-dock-wrap > nav[aria-label='Main']::-webkit-scrollbar {
+    display: none;
+  }
+  .public-dock-item a {
+    padding: 0.35rem 0.55rem;
+    font-size: 0.74rem;
+    gap: 0.3rem;
+    white-space: nowrap;
+  }
+  .public-dock-side .theme-toggle {
+    padding: 0.3rem 0.55rem;
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+}
+
+/* The Haunted Gatehouse Hero: edge-to-edge moonlit architectural scene with left-aligned gothic typography and cursor lantern glow. */
+.gatehouse-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background-color: #090a12;
+}
+.gatehouse-3d-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.gatehouse-3d-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 78% 30%;
+  filter: brightness(0.85) contrast(1.12) saturate(1.15);
+}
+.gatehouse-depth-overlay {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to right, rgb(9 10 18 / 0.94) 0%, rgb(9 10 18 / 0.82) 36%, rgb(9 10 18 / 0.25) 54%, transparent 70%),
+    linear-gradient(180deg, rgb(9 10 18 / 0.55) 0%, transparent 16%, transparent 75%, rgb(9 10 18 / 0.95) 100%);
+  pointer-events: none;
+}
+.gatehouse-svg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.88;
+}
+
+:root[data-spooky='on'] .circuit-bg::before { mix-blend-mode: screen; filter: hue-rotate(85deg) saturate(1.18); opacity: 0.18; }
+:root[data-spooky='on'] .circuit-bg::after { background: linear-gradient(180deg, rgb(9 10 18 / 0.14), var(--bg) 94%); }
+
+:root[data-spooky='on'] .hero {
+  position: relative;
+  min-height: 84vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  background-color: var(--bg);
+  background-image: radial-gradient(circle 420px at var(--lx, 50%) var(--ly, 35%), rgb(255 150 60 / 0.16), transparent 75%);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: clamp(3rem, 6vw, 5rem) clamp(2rem, 5vw, 4.5rem);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 32px 80px rgb(0 0 0 / 0.65);
+}
+
+:root[data-spooky='on'] .hero-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  text-align: left;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  position: static;
+  z-index: 1;
+}
+:root[data-spooky='on'] .hero-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  max-width: min(52%, 40rem);
+  width: 100%;
+  z-index: 2;
+}
+:root[data-spooky='on'] .hero-eyebrow,
+:root[data-spooky='on'] .hero h1#dash-h {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+:root[data-spooky='on'] .hero-mark { filter: drop-shadow(0 0 6px var(--accent-glow)); }
+:root[data-spooky='on'] .hero-kicker { color: var(--teal); font-weight: 600; }
+:root[data-spooky='on'] .mode { border-color: var(--teal); color: var(--teal); background: var(--teal-soft); }
+:root[data-spooky='on'] .mode-maintenance { border-color: var(--warn); color: var(--warn); background: var(--badge-warn-bg); }
+:root[data-spooky='on'] .hero-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.55rem, 3.8vw, 3.8rem);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: #f8fafc;
+  max-width: none;
+  margin: 0 0 1.35rem;
+  text-align: left;
+  text-shadow: 0 4px 20px rgb(0 0 0 / 0.95), 0 0 30px rgb(0 0 0 / 0.8);
+}
+:root[data-spooky='on'] .hero-line {
+  display: block;
+}
+:root[data-spooky='on'] .hero-line:last-child {
+  display: block;
+  white-space: nowrap;
+}
+:root[data-spooky='on'] .hero-accent {
+  display: block;
+  white-space: nowrap;
+  color: var(--accent);
+  text-shadow: 0 0 32px var(--accent-glow), 0 0 60px rgb(255 150 60 / 0.3), 0 2px 10px rgb(0 0 0 / 0.9);
+}
+:root[data-spooky='on'] .hero-copy {
+  max-width: 36rem;
+  margin: 0 0 1.75rem 0;
+  font-size: clamp(1rem, 1.2vw, 1.06rem);
+  line-height: 1.65;
+  color: var(--text-body);
+  border-left: 3px solid var(--accent);
+  padding: 0.85rem 1.15rem;
+  border-radius: 8px;
+  background: rgb(9 10 18 / 0.76);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+  text-align: left;
+  text-shadow: 0 2px 10px rgb(0 0 0 / 0.9);
+}
+:root[data-spooky='on'] .hero-actions {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.25rem;
+}
+:root[data-spooky='on'] .hero-actions .btn-ghost { background: rgb(18 20 36 / 0.72); }
+:root[data-spooky='on'] .meta-tags {
+  display: flex;
+  justify-content: flex-start;
+  gap: 0.6rem;
+  margin-top: 1.25rem;
+}
+:root[data-spooky='on'] .meta-tag { background: rgb(14 16 29 / 0.78); border-color: var(--line); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05); }
+
+:root[data-spooky='on'] .hero-figure {
+  position: static;
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  display: block;
+}
+:root[data-spooky='on'] .hero-art {
+  display: none;
+}
+:root[data-spooky='on'] .hero-figure-note {
+  position: absolute;
+  right: 2.5rem;
+  bottom: 0.85rem;
+  z-index: 3;
+  margin: 0;
+  text-align: right;
+  font-size: 0.72rem;
+  color: var(--muted);
+  opacity: 0.85;
+  text-shadow: 0 2px 6px rgb(0 0 0 / 0.95), 0 0 12px rgb(0 0 0 / 0.8);
+  pointer-events: none;
+}
+/* Public 5-station architecture journey — Uniform, properly aligned cards */
+:root[data-spooky='on'] .demo-overview {
+  max-width: 74rem;
+  margin: 1.75rem auto 7.5rem;
+  padding: 1.5rem 1.75rem;
+  background-color: var(--panel);
+  background-image:
+    radial-gradient(circle at 85% 15%, rgb(164 147 230 / 0.08), transparent 45%),
+    radial-gradient(circle at 15% 85%, rgb(79 209 181 / 0.06), transparent 45%),
+    linear-gradient(180deg, var(--panel-lift), transparent 8rem);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  position: relative;
+  overflow: hidden;
+}
+:root[data-spooky='on'] .demo-overview::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--teal), var(--accent), var(--spook), transparent);
+}
+:root[data-spooky='on'] .demo-overview .page-eyebrow {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--teal);
+  margin-bottom: 0.35rem;
+}
+:root[data-spooky='on'] .demo-overview h2#overview-h {
+  font-family: var(--font-display);
+  font-size: clamp(1.4rem, 2.2vw, 1.85rem);
+  font-weight: 700;
+  color: #f8fafc;
+  letter-spacing: -0.015em;
+  margin: 0 0 0.45rem;
+  text-shadow: 0 2px 10px rgb(0 0 0 / 0.8);
+}
+:root[data-spooky='on'] .demo-overview .panel-note {
+  max-width: 44rem;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--muted);
+  margin-bottom: 1.35rem;
+}
+
+/* Uniform, Equal-Width 5-Station Architecture Grid */
+:root[data-spooky='on'] .overview-list {
+  counter-reset: station;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.85rem;
+  position: relative;
+}
+
+/* Common Station Card Styling: Uniform Dimensions & Alignment */
+:root[data-spooky='on'] .overview-list li {
+  position: relative;
+  border-radius: 10px;
+  padding: 1.15rem 1rem;
+  background-color: var(--panel-raised);
+  border: 1px solid var(--border);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.05);
+  display: flex;
+  flex-direction: column;
+  grid-column: span 1;
+}
+
+/* Wax Seal Station Number Stamp */
+:root[data-spooky='on'] .overview-list li::before {
+  counter-increment: station;
+  content: '0' counter(station);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 9999px;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  margin-bottom: 0.65rem;
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.15);
+}
+
+:root[data-spooky='on'] .overview-list h3 {
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  margin: 0 0 0.35rem;
+}
+:root[data-spooky='on'] .overview-list p {
+  color: var(--text-body);
+  font-size: 0.83rem;
+  line-height: 1.5;
+  margin: 0;
+}
+
+/* Station Ward Lines & Wax Seal Theme Accents */
+:root[data-spooky='on'] .overview-list li:nth-child(1) {
+  border-top: 3px solid var(--teal);
+  background-image: linear-gradient(180deg, rgb(79 209 181 / 0.06), transparent 5rem);
+}
+:root[data-spooky='on'] .overview-list li:nth-child(1)::before {
+  background: radial-gradient(circle at 35% 35%, rgb(79 209 181 / 0.3), rgb(10 20 28 / 0.95));
+  color: var(--teal);
+  border-color: var(--teal);
+  box-shadow: 0 0 12px rgb(79 209 181 / 0.25);
+}
+
+:root[data-spooky='on'] .overview-list li:nth-child(2) {
+  border-top: 3px solid var(--accent);
+  background-image: linear-gradient(180deg, rgb(255 150 60 / 0.07), transparent 5rem);
+}
+:root[data-spooky='on'] .overview-list li:nth-child(2)::before {
+  background: radial-gradient(circle at 35% 35%, rgb(255 150 60 / 0.35), rgb(32 16 10 / 0.95));
+  color: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 12px var(--accent-glow);
+}
+
+:root[data-spooky='on'] .overview-list li:nth-child(3) {
+  border-top: 3px solid var(--spook);
+  background-image: linear-gradient(180deg, rgb(164 147 230 / 0.08), transparent 5rem);
+}
+:root[data-spooky='on'] .overview-list li:nth-child(3)::before {
+  background: radial-gradient(circle at 35% 35%, rgb(164 147 230 / 0.32), rgb(22 14 36 / 0.95));
+  color: var(--spook);
+  border-color: var(--spook);
+  box-shadow: 0 0 12px var(--spook-glow);
+}
+
+:root[data-spooky='on'] .overview-list li:nth-child(4) {
+  border-top: 3px solid var(--teal);
+  background-image: linear-gradient(180deg, rgb(79 209 181 / 0.06), transparent 5rem);
+}
+:root[data-spooky='on'] .overview-list li:nth-child(4)::before {
+  background: radial-gradient(circle at 35% 35%, rgb(79 209 181 / 0.28), rgb(12 22 28 / 0.95));
+  color: var(--teal);
+  border-color: var(--teal);
+  box-shadow: 0 0 12px rgb(79 209 181 / 0.25);
+}
+
+:root[data-spooky='on'] .overview-list li:nth-child(5) {
+  border-top: 3px solid var(--warn);
+  background-image: linear-gradient(180deg, rgb(245 190 79 / 0.07), transparent 5rem);
+}
+:root[data-spooky='on'] .overview-list li:nth-child(5)::before {
+  background: radial-gradient(circle at 35% 35%, rgb(245 190 79 / 0.3), rgb(32 24 10 / 0.95));
+  color: var(--warn);
+  border-color: var(--warn);
+  box-shadow: 0 0 12px rgb(245 190 79 / 0.2);
+}
+
+/* Responsive Breakpoints: Tablet & Mobile */
+@media (max-width: 58rem) {
+  :root[data-spooky='on'] .overview-list {
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    gap: 0.85rem;
+  }
+}
+
+@media (max-width: 36rem) {
+  :root[data-spooky='on'] .demo-overview {
+    padding: 1.25rem 1rem;
+    margin: 1.5rem auto 6.5rem;
+  }
+  :root[data-spooky='on'] .overview-list {
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+  }
+}
+
+/* Mission Control Dashboard, KPI tiles, Demo console transcript, Lists, Tables, Badges & Empty/Alert/Loading states. */
+:root[data-spooky='on'] .panel,
+:root[data-spooky='on'] .dash-main .view-section,
+:root[data-spooky='on'] .task {
+  background-color: var(--panel);
+  background-image: linear-gradient(180deg, var(--panel-lift), transparent 7rem);
+  border-color: var(--border);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 12px 32px rgb(0 0 0 / 0.30);
+}
+:root[data-spooky='on'] .dash-main .view-section > h2 { padding-bottom: 0.55rem; border-bottom: 1px solid var(--border); }
+:root[data-spooky='on'] .notice { border-color: var(--line); border-left: 3px solid var(--teal); background: linear-gradient(90deg, var(--teal-soft), var(--panel) 45%); }
+:root[data-spooky='on'] .grid { grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr)); }
+:root[data-spooky='on'] .tile {
+  background-color: var(--panel);
+  background-image: url('./assets/ghost-guardian.svg'), linear-gradient(180deg, var(--panel-lift), transparent 5.5rem);
+  background-position: right 0.5rem bottom 0.35rem, 0 0;
+  background-size: 3.1rem, 100% 100%;
+  background-repeat: no-repeat;
+  border-color: var(--line);
+  box-shadow: inset 0 2px 0 var(--teal), inset 0 1px 0 rgb(255 255 255 / 0.06), 0 10px 26px rgb(0 0 0 / 0.28);
+}
+:root[data-spooky='on'] .tile h3 { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+:root[data-spooky='on'] .tile .stat { font-size: 1.85rem; font-variant-numeric: tabular-nums; color: var(--teal); }
+:root[data-spooky='on'] .tile-warn { box-shadow: inset 0 2px 0 var(--warn), inset 0 1px 0 rgb(255 255 255 / 0.06), 0 10px 26px rgb(0 0 0 / 0.28); }
+:root[data-spooky='on'] .tile-warn .stat { color: var(--warn); }
+:root[data-spooky='on'] .tile-bad,
+:root[data-spooky='on'] .tile-alert { box-shadow: inset 0 2px 0 var(--bad), inset 0 1px 0 rgb(255 255 255 / 0.06), 0 10px 26px rgb(0 0 0 / 0.28); }
+:root[data-spooky='on'] .tile-bad .stat,
+:root[data-spooky='on'] .tile-alert .stat { color: var(--bad); }
+:root[data-spooky='on'] .page-head { padding-bottom: 0.9rem; border-bottom: 1px solid var(--border); }
+:root[data-spooky='on'] .page-count { border: 1px solid var(--line); border-radius: 999px; padding: 0.22rem 0.7rem; font-family: var(--mono); font-size: 0.76rem; background: var(--panel); color: var(--text); }
+:root[data-spooky='on'] .line-you { border-left: 4px solid var(--accent); background: linear-gradient(90deg, var(--accent-soft), var(--panel) 45%); }
+:root[data-spooky='on'] .line-agent { border-left: 4px solid var(--teal); background: linear-gradient(90deg, var(--teal-soft), var(--panel) 48%); }
+:root[data-spooky='on'] .step-n,
+:root[data-spooky='on'] .card-icon,
+:root[data-spooky='on'] .lim-section-icon,
+:root[data-spooky='on'] .lim-note-icon { color: var(--teal); }
+:root[data-spooky='on'] .lim-group-icon { background: var(--teal-soft); color: var(--teal); }
+:root[data-spooky='on'] .lim-live { border-color: rgb(245 190 79 / 0.55); background: linear-gradient(rgb(245 190 79 / 0.09), rgb(245 190 79 / 0.04)), var(--panel); }
+:root[data-spooky='on'] .lim-live-icon { background: rgb(245 190 79 / 0.16); color: var(--warn); }
+:root[data-spooky='on'] .who-am-i {
+  background: rgb(255 255 255 / 0.06);
+  padding: 0.22rem 0.65rem;
+  border-radius: 9999px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  color: #f1f5f9;
+}
+:root[data-spooky='on'] .sidebar nav a {
+  font-size: 0.88rem;
+  padding: 0.42rem 0.65rem;
+  border-radius: 6px;
+}
+:root[data-spooky='on'] .sidebar nav a[aria-current='page'] {
+  background: linear-gradient(90deg, rgb(72 197 176 / 0.16), var(--sidebar-active) 75%);
+  color: #ffffff;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* Phase 3: Wax-seal and status styling (Text + Icon, never colour alone) */
+:root[data-spooky='on'] .badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 9999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 2px 6px rgb(0 0 0 / 0.3);
+  white-space: nowrap;
+}
+:root[data-spooky='on'] .badge-good {
+  color: var(--good);
+  background: var(--badge-good-bg);
+  border-color: rgb(76 214 152 / 0.4);
+}
+:root[data-spooky='on'] .badge-good::before {
+  content: '✓';
+  font-size: 0.7rem;
+  line-height: 1;
+}
+:root[data-spooky='on'] .badge-warn {
+  color: var(--warn);
+  background: var(--badge-warn-bg);
+  border-color: rgb(245 190 79 / 0.4);
+}
+:root[data-spooky='on'] .badge-warn::before {
+  content: '⏳';
+  font-size: 0.65rem;
+  line-height: 1;
+}
+:root[data-spooky='on'] .badge-bad {
+  color: var(--bad);
+  background: var(--badge-bad-bg);
+  border-color: rgb(255 126 121 / 0.4);
+}
+:root[data-spooky='on'] .badge-bad::before {
+  content: '✕';
+  font-size: 0.68rem;
+  line-height: 1;
+}
+:root[data-spooky='on'] .badge-neutral {
+  color: var(--muted);
+  background: var(--badge-neutral-bg);
+  border-color: rgb(150 170 190 / 0.25);
+}
+:root[data-spooky='on'] .badge-neutral::before {
+  content: '•';
+  font-size: 0.85rem;
+  line-height: 1;
+}
+
+/* Phase 3: Approvals Queue — Unbroken Wax Seal Cards (Dense & Fast to Scan) */
+:root[data-spooky='on'] .tasks {
+  display: grid;
+  gap: 1rem;
+  list-style: none;
+  margin: 0.85rem 0 0;
+  padding: 0;
+}
+:root[data-spooky='on'] .task {
+  position: relative;
+  border-radius: 10px;
+  padding: 1.25rem 1.35rem;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  background-color: var(--panel);
+  background-image:
+    radial-gradient(circle at 95% 15%, rgb(255 150 60 / 0.08), transparent 40%),
+    linear-gradient(180deg, var(--panel-lift), transparent 6rem);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 8px 24px rgb(0 0 0 / 0.35);
+}
+:root[data-spooky='on'] .task h3 {
+  font-family: var(--font-display);
+  font-size: 1.18rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #f8fafc;
+  margin: 0 0 0.75rem;
+}
+:root[data-spooky='on'] .task .facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.35rem 0.85rem;
+  margin: 0 0 0.85rem;
+  padding: 0.75rem 0.85rem;
+  background: rgb(10 20 28 / 0.45);
+  border: 1px solid rgb(255 255 255 / 0.05);
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+:root[data-spooky='on'] .task .facts dt {
+  color: var(--muted);
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-bottom: 0.1rem;
+}
+:root[data-spooky='on'] .task .facts dd {
+  margin: 0;
+  font-weight: 500;
+  color: var(--text);
+  overflow-wrap: break-word;
+}
+:root[data-spooky='on'] .task .facts dd code {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  color: var(--accent);
+}
+:root[data-spooky='on'] .task .table-scroll {
+  margin: 0.65rem 0;
+}
+:root[data-spooky='on'] .task .decision {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border);
+}
+:root[data-spooky='on'] .task .decision label {
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin-bottom: 0.3rem;
+}
+:root[data-spooky='on'] .task .decision input {
+  font-size: 0.88rem;
+  padding: 0.45rem 0.65rem;
+}
+:root[data-spooky='on'] .task .decision .actions {
+  display: flex;
+  gap: 0.65rem;
+  margin-top: 0.75rem;
+}
+:root[data-spooky='on'] .task .decision .actions button {
+  margin-top: 0;
+  padding: 0.48rem 1.15rem;
+  font-size: 0.88rem;
+}
+
+/* Phase 3: Black Ledger / Audit Search & Results Table */
+:root[data-spooky='on'] .search-panel {
+  border-radius: 10px;
+  padding: 1.15rem 1.35rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--teal);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 8px 24px rgb(0 0 0 / 0.3);
+  margin-bottom: 1.25rem;
+}
+:root[data-spooky='on'] .search-panel-title {
+  font-family: var(--font-display);
+  font-size: 1.12rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.85rem;
+}
+:root[data-spooky='on'] .search-panel-title .icon {
+  color: var(--teal);
+}
+:root[data-spooky='on'] .audit-results {
+  border-radius: 10px;
+  padding: 1.25rem 1.35rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 8px 24px rgb(0 0 0 / 0.3);
+}
+:root[data-spooky='on'] .audit-results h2#audit-results-h {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #f8fafc;
+  margin: 0 0 0.45rem;
+}
+:root[data-spooky='on'] .results-count {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin: 0 0 0.2rem;
+}
+:root[data-spooky='on'] .results-note {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin: 0 0 0.85rem;
+}
+:root[data-spooky='on'] .audit-table {
+  font-size: 0.85rem;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+:root[data-spooky='on'] .audit-table th {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.45rem 0.65rem;
+  background: var(--panel-raised);
+  border-bottom: 2px solid var(--line);
+  color: var(--teal);
+}
+:root[data-spooky='on'] .audit-table td {
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid rgb(255 255 255 / 0.06);
+  vertical-align: middle;
+}
+:root[data-spooky='on'] .audit-seq {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.82rem;
+}
+:root[data-spooky='on'] .audit-time {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+:root[data-spooky='on'] .audit-action {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #f1f5f9;
+}
+:root[data-spooky='on'] .audit-actor .actor-type {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--spook);
+}
+:root[data-spooky='on'] .audit-actor .actor-id {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+:root[data-spooky='on'] .audit-reason code {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  color: var(--warn);
+  background: rgb(245 190 79 / 0.1);
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+}
+
+/* Phase 3: Quarantined Outbox (Dense Dispatch Vault) */
+:root[data-spooky='on'] .outbox {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.85rem;
+  margin-top: 1rem;
+}
+:root[data-spooky='on'] .outbox li.card {
+  position: relative;
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+  background: linear-gradient(135deg, rgb(245 190 79 / 0.04), var(--panel) 45%);
+  border: 1px dashed rgb(245 190 79 / 0.4);
+  border-left: 4px solid var(--warn);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 6px 20px rgb(0 0 0 / 0.32);
+}
+:root[data-spooky='on'] .outbox li.card .meta {
+  font-size: 0.82rem;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.85rem;
+  margin-bottom: 0.65rem;
+}
+:root[data-spooky='on'] .outbox li.card .meta strong {
+  color: var(--warn);
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  background: rgb(245 190 79 / 0.12);
+  padding: 0.15rem 0.5rem;
+  border-radius: 4px;
+  border: 1px solid rgb(245 190 79 / 0.25);
+}
+:root[data-spooky='on'] .outbox li.card .meta a {
+  margin-left: auto;
+  color: var(--teal);
+  font-size: 0.82rem;
+  text-decoration: none;
+}
+:root[data-spooky='on'] .outbox li.card .meta a:hover {
+  text-decoration: underline;
+}
+:root[data-spooky='on'] .outbox .draft-text {
+  font-family: var(--mono);
+  font-size: 0.83rem;
+  line-height: 1.5;
+  color: #f1f5f9;
+  background: rgb(5 10 16 / 0.65);
+  padding: 0.75rem 0.95rem;
+  border-radius: 6px;
+  border: 1px solid rgb(255 255 255 / 0.06);
+  margin: 0;
+}
+
+/* Phase 3: Requests Table & Stone-way Timeline */
+:root[data-spooky='on'] .tier-guidance { border-left-color: var(--spook); }
+:root[data-spooky='on'] .alert-card { border-left-color: var(--spook); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 10px 28px rgb(0 0 0 / 0.28); }
+:root[data-spooky='on'] th { background: var(--panel-raised); }
+:root[data-spooky='on'] .request-rows {
+  font-size: 0.85rem;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+:root[data-spooky='on'] .request-rows th {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.45rem 0.65rem;
+  background: var(--panel-raised);
+  border-bottom: 2px solid var(--line);
+  color: var(--teal);
+}
+:root[data-spooky='on'] .request-rows td {
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid rgb(255 255 255 / 0.06);
+  background: var(--panel);
+  vertical-align: middle;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+:root[data-spooky='on'] .request-rows td:first-child { border-left: 2px solid var(--line); }
+:root[data-spooky='on'] .req-outcome { white-space: nowrap; }
+:root[data-spooky='on'] .req-resource { overflow-wrap: break-word; word-break: normal; font-weight: 600; color: #f8fafc; }
+:root[data-spooky='on'] .req-code code {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  color: var(--warn);
+  background: rgb(245 190 79 / 0.1);
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+}
+:root[data-spooky='on'] .req-requester { color: var(--muted); font-size: 0.82rem; }
+:root[data-spooky='on'] .req-when { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+:root[data-spooky='on'] .req-go a { font-weight: 600; color: var(--teal); text-decoration: none; white-space: nowrap; }
+:root[data-spooky='on'] .req-go a:hover { text-decoration: underline; }
+:root[data-spooky='on'] tbody tr:hover td,
+:root[data-spooky='on'] .request-rows tbody tr:hover td { background: var(--sidebar-active); }
+
+:root[data-spooky='on'] .timeline {
+  list-style: none;
+  margin: 1.25rem 0;
+  padding: 0 0 0 1.5rem;
+  border-left: 2px solid var(--spook);
+  position: relative;
+}
+:root[data-spooky='on'] .timeline li {
+  position: relative;
+  margin-bottom: 1.25rem;
+  padding: 0.85rem 1.15rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 4px 14px rgb(0 0 0 / 0.3);
+}
+:root[data-spooky='on'] .timeline li::before {
+  content: '';
+  position: absolute;
+  left: -1.95rem;
+  top: 1.1rem;
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 9999px;
+  background: var(--accent);
+  border: 2px solid var(--panel);
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+:root[data-spooky='on'] .timeline .event-title {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 700;
+  color: #f8fafc;
+  margin: 0 0 0.35rem;
+}
+:root[data-spooky='on'] .timeline .meta {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin: 0.2rem 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.65rem;
+}
+:root[data-spooky='on'] .timeline .meta code {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  color: var(--teal);
+}
+:root[data-spooky='on'] .empty-state { border: 1px dashed var(--spook); border-radius: var(--radius-card); padding: var(--pad-card); padding-right: 6.5rem; background: url('./assets/ghost-empty.svg') right 1rem center / 4.75rem no-repeat, linear-gradient(180deg, var(--panel-lift), var(--panel)); }
+:root[data-spooky='on'] p[role='alert'].error,
+:root[data-spooky='on'] div[role='alert'].error { padding: 0.7rem 1rem; border: 1px solid rgb(255 126 121 / 0.45); border-left: 3px solid var(--bad); border-radius: var(--radius-control); background: var(--badge-bad-bg); }
+:root[data-spooky='on'] p[role='status'].ok { padding: 0.65rem 1rem; border: 1px solid rgb(76 214 152 / 0.4); border-left: 3px solid var(--good); border-radius: var(--radius-control); background: var(--badge-good-bg); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

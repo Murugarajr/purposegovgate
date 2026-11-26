@@ -1,4 +1,8 @@
+import { useEffect, useRef } from 'react';
 import { api } from './api';
+import mansionJpg from './assets/haunted-mansion-3d.jpg';
+import mansionWebp from './assets/haunted-mansion-3d.webp';
+import mansionWebpSm from './assets/haunted-mansion-3d-sm.webp';
 import heroSeal from './assets/hero-seal.svg';
 import { DemoLink } from './DemoEntry';
 import { LogoMark } from './LogoMark';
@@ -11,6 +15,31 @@ import type { AuditSearchBody, DashboardBody } from './views-types';
 const SCOPE_LABEL: Record<DashboardBody['scope'], string> = { ALL: 'every registered object', OWNER: 'your use cases', REQUESTER: 'your own requests' };
 // The last eight characters of the environment generation identify it on screen. The full value is in the audit trail.
 const shortGeneration = (g: string) => g.slice(-8);
+
+/**
+ * 3D Haunted Mansion & Gatehouse architectural backdrop: cinematic depth perspective with gothic Victorian spires,
+ * glowing eerie windows, carved pumpkins along the cobblestone path, moonlit cloudscape, and atmospheric fog overlays.
+ * Serves optimized WebP srcset with JPEG fallback and CSS dark-canvas background.
+ */
+function GatehouseScene() {
+  return (
+    <div className="gatehouse-backdrop" aria-hidden="true">
+      <picture className="gatehouse-3d-picture">
+        <source type="image/webp" srcSet={`${mansionWebpSm} 640w, ${mansionWebp} 1024w`} sizes="(max-width: 48rem) 640px, 1024px" />
+        <img
+          src={mansionJpg}
+          alt=""
+          className="gatehouse-3d-img"
+          width={1024}
+          height={576}
+          decoding="async"
+        />
+      </picture>
+      <div className="gatehouse-depth-overlay" />
+    </div>
+  );
+}
+
 // The hero's framed illustration: the "ledger seal" SVG drawn as code (see docs/ORIGINALITY.md), bundled by Vite as a file (never inlined as a data: URL, see vite.config.ts) and
 // served from this origin, so the CSP (default-src 'self') is unchanged. It is decorative (alt="" inside an aria-hidden frame): it carries no information the text does not. The dashed trace over its lower edge is static. The caption sits
 // outside the hidden frame so that everyone, including screen-reader users, is told the hero illustration and the circuit background are AI-generated.
@@ -30,8 +59,41 @@ function HeroArt() {
 // `publicView` is the signed-out landing page: the same hero with "Try the demo" (a demo entry point: signed out, it opens the sign-in dialog), and the parts that need a session left out (the
 // live mode label, the Approval queue count, Refresh and the session tags).
 export function Hero({ d, generation, maintenance, onRefresh, publicView = false }: { d: DashboardBody | null; generation: string | null; maintenance: boolean; onRefresh: () => void; publicView?: boolean }) {
+  const heroRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = heroRef.current;
+    if (!el || typeof window === 'undefined') return;
+
+    // Disabled for reduced motion or touch devices (Condition 6)
+    const isReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isFine = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    if (isReduced || !isFine) return;
+
+    const onPointerMove = (e: PointerEvent) => {
+      const rect = el.getBoundingClientRect();
+      const x = Math.round(e.clientX - rect.left);
+      const y = Math.round(e.clientY - rect.top);
+      el.style.setProperty('--lx', `${x}px`);
+      el.style.setProperty('--ly', `${y}px`);
+    };
+
+    const onPointerLeave = () => {
+      el.style.setProperty('--lx', '50%');
+      el.style.setProperty('--ly', '35%');
+    };
+
+    el.addEventListener('pointermove', onPointerMove);
+    el.addEventListener('pointerleave', onPointerLeave);
+    return () => {
+      el.removeEventListener('pointermove', onPointerMove);
+      el.removeEventListener('pointerleave', onPointerLeave);
+    };
+  }, []);
+
   return (
-    <div className="hero">
+    <div className="hero" ref={heroRef}>
+      <GatehouseScene />
       <div className="hero-inner">
         <div className="hero-main">
           <div className="hero-eyebrow">
@@ -79,7 +141,7 @@ function ActivityPanel() {
       <p className="muted panel-note">The newest events you may see, newest first. Each opens its request timeline.</p>
       {error && <p role="alert" className="error">The audit events could not be loaded. {error}</p>}
       {!data && !error && <Loading />}
-      {data && data.events.length === 0 && <p className="muted">No audit events are visible to you yet.</p>}
+      {data && data.events.length === 0 && <p className="muted empty-state">No audit events are visible to you yet.</p>}
       {data && data.events.length > 0 && (
         <>
           <ol className="activity">

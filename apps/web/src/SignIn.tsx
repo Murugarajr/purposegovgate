@@ -41,8 +41,11 @@ export function SignInForm({ onSession, idPrefix = '' }: { onSession: (s: Sessio
 export function SignInPage({ onSession }: { onSession: (s: SessionBody) => void }) {
   return (
     <main className="card narrow">
-      <LogoMark className="signin-mark" />
-      <h1>Sign in</h1>
+      <div className="dialog-head">
+        <a href="#/" aria-label="PurposeGovGate home"><LogoMark className="signin-mark" /></a>
+        <h1>Sign in</h1>
+        <a href="#/" className="secondary dialog-close" aria-label="Close sign-in">Close</a>
+      </div>
       <p className="muted">Demo accounts are synthetic. Their passwords are in your local <code>.env</code> file.</p>
       <SignInForm onSession={onSession} />
     </main>
@@ -80,11 +83,10 @@ export function SignInDialog({ open, opener, onDismiss, onSession }: { open: boo
   return (
     <dialog ref={ref} className="signin-dialog" aria-labelledby="signin-dialog-h" onClose={closed}>
       <div className="dialog-head">
-        <LogoMark className="dialog-mark" />
+        <a href="#/" aria-label="PurposeGovGate home" onClick={() => ref.current?.close()}><LogoMark className="dialog-mark" /></a>
         <h2 id="signin-dialog-h">Sign in to try the demo</h2>
         <button type="button" className="secondary dialog-close" aria-label="Close sign-in" onClick={() => ref.current?.close()}>Close</button>
       </div>
-      <p className="muted">Demo accounts are synthetic. Their passwords are in your local <code>.env</code> file.</p>
       {open && (
         <SignInForm
           idPrefix="dialog-"
