@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ApiError, api, setCsrfToken, setMaintenanceListener, setUnauthenticatedListener, type OutboxEntry, type QueueTask, type ReleaseBody, type RequestSummary, type SessionBody, type Timeline, type Turn } from './api';
 import { Governance } from './Governance';
 import { Monitoring } from './Monitoring';
@@ -49,7 +50,9 @@ function PublicApp({ route, onSignedIn }: { route: string; onSignedIn: (s: Sessi
   const opener = useRef<HTMLElement | null>(null);
   const openDialog = useCallback((el: HTMLElement) => {
     opener.current = el;
-    setDialogOpen(true);
+    flushSync(() => {
+      setDialogOpen(true);
+    });
   }, []);
   return (
     <DemoEntryContext.Provider value={openDialog}>
@@ -506,7 +509,7 @@ export function App() {
   // any repeated run of this effect (the shell can run it more than once while the session settles) leave focus alone, so the first Tab on a fresh page reaches the skip link. The standalone
   // sign-in form is not a frame page: it never moves focus on its own.
   const shownRoute = useRef<string | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (session === undefined) return;
     if (session === null && !PUBLIC_ROUTES.has(route)) {
       shownRoute.current = null;
@@ -516,18 +519,12 @@ export function App() {
     const previous = shownRoute.current;
     shownRoute.current = key;
     if (previous === null || previous === key || previous.split('|')[0] !== key.split('|')[0]) return;
-    let tries = 0;
-    let raf = 0;
-    const focusHeading = () => {
-      const h = document.querySelector<HTMLElement>('main h1');
-      if (h) {
-        h.setAttribute('tabindex', '-1');
-        h.focus({ preventScroll: false });
-        document.title = `${h.textContent ?? 'PurposeGovGate'} · PurposeGovGate`;
-      } else if (tries++ < 30) raf = requestAnimationFrame(focusHeading);
-    };
-    raf = requestAnimationFrame(focusHeading);
-    return () => cancelAnimationFrame(raf);
+    const h = document.querySelector<HTMLElement>('main h1');
+    if (h) {
+      h.setAttribute('tabindex', '-1');
+      h.focus({ preventScroll: false });
+      document.title = `${h.textContent ?? 'PurposeGovGate'} · PurposeGovGate`;
+    }
   }, [route, queryText, session]);
   if (session === undefined) return <p role="status" className="muted center">Loading…</p>;
   if (session === null) {
