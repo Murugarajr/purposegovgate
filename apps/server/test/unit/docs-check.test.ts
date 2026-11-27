@@ -216,10 +216,10 @@ describe('the third-party notices generator', () => {
 });
 
 describe('the repository\'s own documents', () => {
-  it('pass docs:check (the LICENSE is still pending, so not --final)', () => {
+  it('pass docs:check (the LICENSE is present and valid)', () => {
     expect(checkDocs({ root: ROOT, final: false })).toEqual([]);
   });
-  it('would fail the final check, only because D-LIC is open', () => {
-    expect(checkDocs({ root: ROOT, final: true }).map((f) => `${f.rule}:${f.file}`)).toEqual(['license:LICENSE']);
+  it('passes the final check with the chosen LICENSE (D-LIC resolved)', () => {
+    expect(checkDocs({ root: ROOT, final: true })).toEqual([]);
   });
 });
