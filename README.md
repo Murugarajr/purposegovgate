@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="#license"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20(planned)-blue.svg" alt="License: MIT (planned)"></a>
   <a href="#tests"><img src="https://img.shields.io/badge/tests-708%20unit%20%7C%20641%20db%20%7C%2058%20e2e-brightgreen.svg" alt="Tests: 100% Pass"></a>
   <a href="#quick-start"><img src="https://img.shields.io/badge/node-%3E%3D22-informational.svg" alt="Node >= 22"></a>
   <a href="#quick-start"><img src="https://img.shields.io/badge/postgresql-16%20%7C%2017-blue.svg" alt="PostgreSQL 16/17"></a>
@@ -45,7 +45,7 @@ As AI agents increasingly gain autonomy to execute database reads, draft custome
 
 > **Submission Status**: All functional slices (S1 through S6) are fully implemented, verified, and accepted. The complete test battery passes 100% locally and in CI: 708/708 workspace unit tests, 641/641 database integration tests across 71 suites, and 58/58 Playwright end-to-end browser specifications (including zero-axe accessibility violations across all views).
 
-All demonstration data is synthetic (`docs/DEMO_DATA.md`). By default and across all automated tests, the model provider is a deterministic local stub making zero network calls.
+All demonstration data is synthetic (`docs/DEMO_DATA.md`). By default and across all automated tests, the model provider is a deterministic local stub making zero network calls. License: not yet chosen (see "License").
 
 ---
 
@@ -307,4 +307,4 @@ An in-depth analysis of overlapping technologies, design differentiators, and de
 
 ## License
 
-This project is licensed under the **MIT License**. See the [`LICENSE`](LICENSE) file for details.
+**License: not yet chosen.** The project is prepared for the **MIT License** (decision D-LIC). Until officially tagged and released for submission, no standalone `LICENSE` file is committed to ensure pre-release CI verification gates pass as designed.
