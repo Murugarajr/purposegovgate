@@ -286,6 +286,8 @@ details > summary { cursor: pointer; padding: 0.25rem 0; }
 .card.narrow .dialog-head { margin-bottom: 0.75rem; }
 .card.narrow .signin-mark { margin: 0; width: 2rem; height: 2rem; }
 .card.narrow .dialog-close, .signin-dialog .dialog-close { flex: none; margin-top: 0; padding: 0.35rem 0.75rem; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.card.narrow .signin-page-close { position: absolute; top: 1.5rem; right: 1.5rem; z-index: 2; }
+@media (max-width: 30rem) { .card.narrow .signin-page-close { top: 1.15rem; right: 1.15rem; } }
 .signin-dialog button[type='submit'] { width: 100%; margin-top: 1.4rem; padding: 0.7rem 1rem; }
 @media (max-width: 30rem) { .signin-dialog { padding: 1.25rem 1.1rem 1.4rem; } .dialog-head h2 { font-size: 1.15rem; } }
 /* Dashboard panels: the same navy surface with a faint lift at the top. */
@@ -669,9 +671,7 @@ button.theme-toggle { display: flex; align-items: center; gap: 0.5rem; width: 10
     object-position: 84% 30%;
   }
   .gatehouse-depth-overlay {
-    background:
-      linear-gradient(to right, rgb(9 10 18 / 0.94) 0%, rgb(9 10 18 / 0.82) 42%, rgb(9 10 18 / 0.25) 58%, transparent 72%),
-      linear-gradient(180deg, rgb(9 10 18 / 0.55) 0%, transparent 16%, transparent 75%, rgb(9 10 18 / 0.95) 100%);
+    background: linear-gradient(to right, rgb(9 10 18 / 0.94) 0%, rgb(9 10 18 / 0.82) 42%, rgb(9 10 18 / 0.25) 58%, transparent 72%);
   }
 }
 
@@ -774,9 +774,7 @@ button.theme-toggle { display: flex; align-items: center; gap: 0.5rem; width: 10
 .gatehouse-depth-overlay {
   position: absolute;
   inset: 0;
-  background:
-    linear-gradient(to right, rgb(9 10 18 / 0.94) 0%, rgb(9 10 18 / 0.82) 36%, rgb(9 10 18 / 0.25) 54%, transparent 70%),
-    linear-gradient(180deg, rgb(9 10 18 / 0.55) 0%, transparent 16%, transparent 75%, rgb(9 10 18 / 0.95) 100%);
+  background: linear-gradient(to right, rgb(9 10 18 / 0.94) 0%, rgb(9 10 18 / 0.82) 36%, rgb(9 10 18 / 0.25) 54%, transparent 70%);
   pointer-events: none;
 }
 .gatehouse-svg {
@@ -806,10 +804,10 @@ button.theme-toggle { display: flex; align-items: center; gap: 0.5rem; width: 10
 
 :root[data-spooky='on'] .hero-inner {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  text-align: left;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2rem;
   width: 100%;
   max-width: 100%;
   margin: 0;
@@ -821,9 +819,19 @@ button.theme-toggle { display: flex; align-items: center; gap: 0.5rem; width: 10
   flex-direction: column;
   align-items: flex-start;
   text-align: left;
-  max-width: min(52%, 40rem);
+  max-width: min(50%, 38rem);
   width: 100%;
   z-index: 2;
+}
+
+@media (max-width: 56rem) {
+  :root[data-spooky='on'] .hero-inner {
+    flex-direction: column;
+    gap: 2rem;
+  }
+  :root[data-spooky='on'] .hero-main {
+    max-width: 100%;
+  }
 }
 :root[data-spooky='on'] .hero-eyebrow,
 :root[data-spooky='on'] .hero h1#dash-h {
@@ -900,13 +908,351 @@ button.theme-toggle { display: flex; align-items: center; gap: 0.5rem; width: 10
 
 :root[data-spooky='on'] .hero-figure {
   position: static;
-  margin: 0;
+  flex: 1;
+  min-height: 36rem;
   width: 100%;
   max-width: none;
-  display: block;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  margin: 0;
+  z-index: 2;
 }
 :root[data-spooky='on'] .hero-art {
   display: none;
+}
+/* 3D Halloween Ghost Characters Showcase in Hero */
+.hero-ghost-crew {
+  display: none;
+}
+
+:root[data-spooky='on'] .hero-ghost-crew {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 36rem;
+  max-width: none;
+  margin: 0;
+  z-index: 2;
+}
+
+:root[data-spooky='on'] .hero-ghost-grid {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 36rem;
+  display: block;
+}
+
+:root[data-spooky='on'] .hero-ghost-card {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.4rem;
+  background: transparent;
+  border: none;
+  border-radius: 12px;
+  backdrop-filter: none;
+  box-shadow: none;
+  overflow: visible;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+:root[data-spooky='on'] .hero-ghost-card::before {
+  display: none;
+}
+
+:root[data-spooky='on'] .hero-ghost-card:hover,
+:root[data-spooky='on'] .hero-ghost-card:focus-visible {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+/* Staggered organic coordinates across the open empty spaces of the scene */
+:root[data-spooky='on'] .hero-ghost-card.hero-ghost-playful {
+  top: 9%;
+  left: 6%;
+  max-width: 13rem;
+}
+
+:root[data-spooky='on'] .hero-ghost-card.hero-ghost-curious {
+  top: 6%;
+  right: 5%;
+  max-width: 13rem;
+}
+
+:root[data-spooky='on'] .hero-ghost-card.hero-ghost-guardian {
+  top: 48%;
+  left: 4%;
+  max-width: 13rem;
+}
+
+:root[data-spooky='on'] .hero-ghost-card.hero-ghost-padlock {
+  top: 52%;
+  right: 6%;
+  max-width: 13rem;
+}
+
+:root[data-spooky='on'] .hero-ghost-aura {
+  position: absolute;
+  top: 28%;
+  left: 50%;
+  width: 90%;
+  height: 70%;
+  transform: translate(-50%, -50%) translate(var(--float-x, 0px), var(--float-y, 0px));
+  background: radial-gradient(circle, rgb(79 209 181 / 0.22) 0%, rgb(245 158 11 / 0.08) 50%, transparent 75%);
+  filter: blur(20px);
+  pointer-events: none;
+  opacity: 0.75;
+}
+
+:root[data-spooky='on'] .hero-ghost-card:hover .hero-ghost-aura,
+:root[data-spooky='on'] .hero-ghost-card:focus-visible .hero-ghost-aura {
+  opacity: 1;
+  background: radial-gradient(circle, rgb(79 209 181 / 0.38) 0%, rgb(245 158 11 / 0.16) 50%, transparent 75%);
+}
+
+:root[data-spooky='on'] .hero-ghost-picture {
+  display: block;
+  width: 100%;
+  max-width: 105px;
+  aspect-ratio: 1 / 1;
+  position: relative;
+  z-index: 1;
+  transform: translate(var(--float-x, 0px), var(--float-y, 0px));
+}
+
+:root[data-spooky='on'] .hero-ghost-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 10px 20px rgb(0 0 0 / 0.85)) drop-shadow(0 0 16px rgb(79 209 181 / 0.35));
+}
+
+:root[data-spooky='on'] .hero-ghost-card:hover .hero-ghost-img,
+:root[data-spooky='on'] .hero-ghost-card:focus-visible .hero-ghost-img {
+  filter: drop-shadow(0 14px 28px rgb(0 0 0 / 0.95)) drop-shadow(0 0 24px rgb(79 209 181 / 0.7));
+}
+
+:root[data-spooky='on'] .hero-ghost-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-top: 0.25rem;
+  z-index: 1;
+}
+
+:root[data-spooky='on'] .hero-ghost-name {
+  font-family: var(--font-display, var(--font));
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #fff;
+  letter-spacing: -0.01em;
+  text-shadow: 0 2px 8px rgb(0 0 0 / 0.95), 0 0 12px rgb(0 0 0 / 0.85);
+}
+
+:root[data-spooky='on'] .hero-ghost-role {
+  font-size: 0.65rem;
+  line-height: 1.35;
+  color: rgb(215 225 240 / 0.88);
+  margin-top: 0.15rem;
+  max-width: 11.5rem;
+  text-shadow: 0 2px 6px rgb(0 0 0 / 0.95), 0 0 10px rgb(0 0 0 / 0.85);
+}
+
+:root[data-spooky='on'] .hero-ghost-teleport {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.45rem;
+  padding: 0.2rem 0.6rem;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--teal);
+  background: rgb(15 20 30 / 0.8);
+  border: 1px solid rgb(79 209 181 / 0.4);
+  border-radius: 999px;
+  line-height: 1.2;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.6);
+}
+
+:root[data-spooky='on'] .hero-ghost-card:hover .hero-ghost-teleport,
+:root[data-spooky='on'] .hero-ghost-card:focus-visible .hero-ghost-teleport {
+  background: rgb(79 209 181 / 0.28);
+  border-color: var(--teal);
+  color: #fff;
+  box-shadow: 0 0 16px rgb(79 209 181 / 0.5);
+}
+
+:root[data-spooky='on'] .hero-ghost-card-active {
+  box-shadow: none;
+}
+
+/* Option B: Mischievous Speech Bubble Dialogues */
+:root[data-spooky='on'] .hero-ghost-bubble {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 15rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 0.75rem 0.85rem;
+  background: rgb(13 17 26 / 0.96);
+  border: 1px solid var(--teal);
+  border-radius: 12px;
+  backdrop-filter: blur(16px);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.9), 0 0 24px rgb(79 209 181 / 0.35);
+  z-index: 20;
+  text-align: left;
+}
+
+:root[data-spooky='on'] .hero-ghost-bubble-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  border-bottom: 1px solid rgb(79 209 181 / 0.2);
+  padding-bottom: 0.25rem;
+}
+
+:root[data-spooky='on'] .hero-ghost-bubble-name {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--teal);
+  text-transform: uppercase;
+}
+
+:root[data-spooky='on'] .hero-ghost-bubble-close {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent);
+  color: #07121f;
+  border: none;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  cursor: pointer;
+  border-radius: 4px;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.5);
+}
+
+:root[data-spooky='on'] .hero-ghost-bubble-close:hover,
+:root[data-spooky='on'] .hero-ghost-bubble-close:focus-visible {
+  filter: brightness(1.15);
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+
+:root[data-spooky='on'] .hero-ghost-bubble-quote {
+  font-size: 0.68rem;
+  line-height: 1.35;
+  color: var(--ink);
+  margin: 0.35rem 0;
+  font-style: italic;
+  flex: 1;
+}
+
+:root[data-spooky='on'] .hero-ghost-bubble-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-top: 0.25rem;
+}
+
+:root[data-spooky='on'] .hero-ghost-bubble-btn {
+  font-size: 0.65rem;
+  padding: 0.22rem 0.55rem;
+  cursor: pointer;
+}
+
+@media (max-width: 56rem) {
+  :root[data-spooky='on'] .hero-figure {
+    min-height: auto;
+    width: 100%;
+  }
+  :root[data-spooky='on'] .hero-ghost-crew {
+    min-height: auto;
+    width: 100%;
+    margin-bottom: 4.5rem;
+  }
+  :root[data-spooky='on'] .hero-ghost-grid {
+    min-height: auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem 0.5rem;
+    width: 100%;
+  }
+  :root[data-spooky='on'] .hero-ghost-card {
+    position: relative !important;
+    top: auto !important;
+    left: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    max-width: none !important;
+    padding: 0.35rem;
+  }
+  :root[data-spooky='on'] .hero-ghost-delay-1 { transform: translateY(0); }
+  :root[data-spooky='on'] .hero-ghost-delay-2 { transform: translateY(14px); }
+  :root[data-spooky='on'] .hero-ghost-delay-3 { transform: translateY(-8px); }
+  :root[data-spooky='on'] .hero-ghost-delay-4 { transform: translateY(8px); }
+  :root[data-spooky='on'] .hero-ghost-picture {
+    max-width: 80px;
+  }
+  :root[data-spooky='on'] .hero-ghost-role {
+    font-size: 0.58rem;
+  }
+  :root[data-spooky='on'] .hero-ghost-teleport {
+    font-size: 0.58rem;
+    padding: 0.15rem 0.45rem;
+  }
+  :root[data-spooky='on'] .hero-ghost-bubble {
+    width: 95%;
+    inset: 0 auto auto 50%;
+    transform: translateX(-50%);
+    padding: 0.5rem 0.55rem;
+  }
+  :root[data-spooky='on'] .hero-ghost-bubble-head {
+    padding-bottom: 0.15rem;
+  }
+  :root[data-spooky='on'] .hero-ghost-bubble-name {
+    font-size: 0.6rem;
+  }
+  :root[data-spooky='on'] .hero-ghost-bubble-close {
+    width: 1.2rem;
+    height: 1.2rem;
+    font-size: 0.85rem;
+  }
+  :root[data-spooky='on'] .hero-ghost-bubble-quote {
+    font-size: 0.56rem;
+    line-height: 1.2;
+    margin: 0.2rem 0;
+  }
+  :root[data-spooky='on'] .hero-ghost-bubble-actions {
+    padding-top: 0.1rem;
+  }
+  :root[data-spooky='on'] .hero-ghost-bubble-btn {
+    font-size: 0.55rem;
+    padding: 0.15rem 0.35rem;
+    white-space: nowrap;
+  }
 }
 :root[data-spooky='on'] .hero-figure-note {
   position: absolute;

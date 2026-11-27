@@ -24,6 +24,16 @@ export function DemoLink({ className, current, children }: { className?: string;
             }
           : undefined
       }
+      onKeyDown={
+        open
+          ? (e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                open(e.currentTarget);
+              }
+            }
+          : undefined
+      }
     >
       {children}
     </a>

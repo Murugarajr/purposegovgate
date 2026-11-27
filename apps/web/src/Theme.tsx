@@ -4,9 +4,15 @@ import { Icon } from './Icons';
 // default and can be turned off; the choice is remembered in this browser only (localStorage, which may be unavailable: then the default applies and nothing breaks).
 // Off restores the native cursor and removes the decorations. Nothing here animates, plays a sound or follows the mouse.
 const KEY = 'pgg-spooky-theme';
-const read = (): boolean => true;
+const read = (): boolean => {
+  try {
+    return window.localStorage.getItem(KEY) !== 'off';
+  } catch {
+    return true;
+  }
+};
 const apply = (on: boolean) => {
-  document.documentElement.dataset.spooky = 'on';
+  document.documentElement.dataset.spooky = on ? 'on' : 'off';
 };
 /** Applies the remembered choice before the first render, so the page never paints with the wrong cursor or decorations. */
 export function applyStoredTheme(): void {

@@ -1,10 +1,18 @@
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { api } from './api';
+import ghostShieldPng from './assets/ghost-guardian-shield.png';
+import ghostShieldWebp from './assets/ghost-guardian-shield.webp';
+import ghostPanelPng from './assets/ghost-curious-panel.png';
+import ghostPanelWebp from './assets/ghost-curious-panel.webp';
+import ghostPadlockPng from './assets/ghost-padlock-card.png';
+import ghostPadlockWebp from './assets/ghost-padlock-card.webp';
+import ghostKeyPng from './assets/ghost-playful-key.png';
+import ghostKeyWebp from './assets/ghost-playful-key.webp';
 import mansionJpg from './assets/haunted-mansion-3d.jpg';
 import mansionWebp from './assets/haunted-mansion-3d.webp';
 import mansionWebpSm from './assets/haunted-mansion-3d-sm.webp';
 import heroSeal from './assets/hero-seal.svg';
-import { DemoLink } from './DemoEntry';
+import { DemoEntryContext, DemoLink } from './DemoEntry';
 import { LogoMark } from './LogoMark';
 import { eventText, formatTime } from './text';
 import { DashboardBodyView, ErrorNote, Loading, useLoad } from './Views';
@@ -40,10 +48,239 @@ function GatehouseScene() {
   );
 }
 
+const GHOST_CREW = [
+  {
+    id: 'guardian',
+    name: 'Ward Guardian',
+    role: 'Holds the protective teal shield before high-impact tool execution',
+    teleport: 'Approvals',
+    href: '#/approvals',
+    quote: "Halt! You didn't think that high-impact tool was running without human sign-off, did you? Policy guards the gate until you sign in!",
+    bubbleBtn: 'Sign in to approve →',
+    webp: ghostShieldWebp,
+    png: ghostShieldPng,
+  },
+  {
+    id: 'curious',
+    name: 'Status Scout',
+    role: 'Inspects telemetry, status lights, and audit event logs',
+    teleport: 'Watchtower',
+    href: '#/monitoring',
+    quote: "Checking the wires! Telemetry and status lights look green, but you'll need a session to inspect the live watchtower dials.",
+    bubbleBtn: 'Sign in to inspect →',
+    webp: ghostPanelWebp,
+    png: ghostPanelPng,
+  },
+  {
+    id: 'padlock',
+    name: 'Vault Keeper',
+    role: 'Safeguards cryptographic locks and token authorization',
+    teleport: 'Black Ledger',
+    href: '#/audit',
+    quote: "Locked tight! The Black Ledger is cryptographically sealed until authorized eyes appear. Sign in to search the trail.",
+    bubbleBtn: 'Sign in to search →',
+    webp: ghostPadlockWebp,
+    png: ghostPadlockPng,
+  },
+  {
+    id: 'playful',
+    name: 'Key Carrier',
+    role: 'Playfully holds the credential key ready for accountable actions',
+    teleport: 'Outbox Vault',
+    href: '#/outbox',
+    quote: "Here's the credential key... almost! Sign in first, and I'll escort you straight into the quarantined outbox.",
+    bubbleBtn: 'Sign in to unlock →',
+    webp: ghostKeyWebp,
+    png: ghostKeyPng,
+  },
+];
+
+/**
+ * 3D Halloween ghost companions in the hero section:
+ * Whimsical, slightly mischievous, high-quality stylized 3D render characters that guide visitors through the gatehouse.
+ * - Signed in: One-click teleport links jumping directly to each core governance pillar.
+ * - Signed out (public): Interactive mischievous speech bubbles with guide quotes and one-tap sign-in triggers (Option B).
+ */
+function HeroGhostCrew({ publicView = false }: { publicView?: boolean }) {
+  const crewRef = useRef<HTMLDivElement>(null);
+  const [activeGhost, setActiveGhost] = useState<string | null>(null);
+  const openDialog = useContext(DemoEntryContext);
+
+  useEffect(() => {
+    if (!activeGhost) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveGhost(null);
+    };
+    const onDocClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('.hero-ghost-crew')) {
+        setActiveGhost(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('click', onDocClick);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('click', onDocClick);
+    };
+  }, [activeGhost]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const isReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (isReduced) return;
+
+    const el = crewRef.current;
+    if (!el) return;
+
+    const cards = el.querySelectorAll<HTMLElement>('.hero-ghost-card');
+    if (cards.length === 0) return;
+
+    let animId: number;
+    const start = performance.now();
+    const configs = [
+      { speedX: 0.9, speedY: 1.3, ampX: 4, ampY: 7, phase: 0 },
+      { speedX: 1.1, speedY: 0.9, ampX: 5, ampY: 8, phase: 1.6 },
+      { speedX: 1.2, speedY: 1.2, ampX: 4, ampY: 6, phase: 3.1 },
+      { speedX: 0.8, speedY: 1.4, ampX: 5, ampY: 7, phase: 4.7 },
+    ];
+
+    const loop = (now: number) => {
+      const t = (now - start) / 1000;
+      cards.forEach((card, i) => {
+        const c = configs[i % configs.length]!;
+        if (card.matches(':hover') || card.classList.contains('hero-ghost-card-active')) return;
+        const dx = Math.sin(t * c.speedX + c.phase) * c.ampX;
+        const dy = Math.cos(t * c.speedY + c.phase) * c.ampY;
+        card.style.setProperty('--float-x', `${dx.toFixed(2)}px`);
+        card.style.setProperty('--float-y', `${dy.toFixed(2)}px`);
+      });
+      animId = requestAnimationFrame(loop);
+    };
+
+    animId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(animId);
+  }, []);
+
+  return (
+    <div className="hero-ghost-crew" ref={crewRef}>
+      <div className="hero-ghost-grid">
+        {GHOST_CREW.map((ghost, idx) => {
+          const isBubbleOpen = publicView && activeGhost === ghost.id;
+          const cardClassName = `hero-ghost-card hero-ghost-${ghost.id} hero-ghost-delay-${idx + 1}${isBubbleOpen ? ' hero-ghost-card-active' : ''}`;
+          const cardContent = (
+            <>
+              <div className="hero-ghost-aura" />
+              <picture className="hero-ghost-picture">
+                <source type="image/webp" srcSet={ghost.webp} />
+                <img
+                  src={ghost.png}
+                  alt=""
+                  className="hero-ghost-img"
+                  width={280}
+                  height={280}
+                  loading="eager"
+                  decoding="async"
+                />
+              </picture>
+              <div className="hero-ghost-meta">
+                <span className="hero-ghost-name">{ghost.name}</span>
+                <span className="hero-ghost-role">{ghost.role}</span>
+                <span className="hero-ghost-teleport">
+                  {ghost.teleport} <span aria-hidden="true">→</span>
+                </span>
+              </div>
+              {isBubbleOpen && (
+                <div
+                  className="hero-ghost-bubble"
+                  role="region"
+                  aria-label={`${ghost.name}'s message`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                >
+                  <div className="hero-ghost-bubble-head">
+                    <span className="hero-ghost-bubble-name">{ghost.name}</span>
+                    <button
+                      type="button"
+                      className="hero-ghost-bubble-close"
+                      aria-label="Close message"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setActiveGhost(null);
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <p className="hero-ghost-bubble-quote">“{ghost.quote}”</p>
+                  <div className="hero-ghost-bubble-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-small hero-ghost-bubble-btn"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (openDialog) {
+                          openDialog(e.currentTarget);
+                        } else {
+                          window.location.hash = '#/demo';
+                        }
+                      }}
+                    >
+                      {ghost.bubbleBtn}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          );
+
+          if (publicView) {
+            return (
+              <div
+                key={ghost.id}
+                role="button"
+                tabIndex={0}
+                className={cardClassName}
+                aria-expanded={isBubbleOpen}
+                onClick={(e) => {
+                  e.preventDefault();
+                  setActiveGhost((curr) => (curr === ghost.id ? null : ghost.id));
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setActiveGhost((curr) => (curr === ghost.id ? null : ghost.id));
+                  }
+                }}
+              >
+                {cardContent}
+              </div>
+            );
+          }
+
+          return (
+            <a
+              key={ghost.id}
+              href={ghost.href}
+              className={cardClassName}
+            >
+              {cardContent}
+            </a>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // The hero's framed illustration: the "ledger seal" SVG drawn as code (see docs/ORIGINALITY.md), bundled by Vite as a file (never inlined as a data: URL, see vite.config.ts) and
 // served from this origin, so the CSP (default-src 'self') is unchanged. It is decorative (alt="" inside an aria-hidden frame): it carries no information the text does not. The dashed trace over its lower edge is static. The caption sits
 // outside the hidden frame so that everyone, including screen-reader users, is told the hero illustration and the circuit background are AI-generated.
-function HeroArt() {
+function HeroArt({ publicView = false }: { publicView?: boolean }) {
   return (
     <figure className="hero-figure">
       <div className="hero-art" aria-hidden="true">
@@ -52,6 +289,7 @@ function HeroArt() {
           <path d="M0 30 L120 30 L150 10 L260 10 L290 30 L420 30 L450 8 L600 8" />
         </svg>
       </div>
+      <HeroGhostCrew publicView={publicView} />
       <figcaption className="hero-figure-note">Hero illustration and circuit background are AI-generated.</figcaption>
     </figure>
   );
@@ -128,7 +366,7 @@ export function Hero({ d, generation, maintenance, onRefresh, publicView = false
             </ul>
           )}
         </div>
-        <HeroArt />
+        <HeroArt publicView={publicView} />
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { ApiError, api, type SessionBody } from './api';
 import { LogoMark } from './LogoMark';
 import { errorText } from './text';
@@ -39,15 +40,32 @@ export function SignInForm({ onSession, idPrefix = '' }: { onSession: (s: Sessio
 
 /** The standalone sign-in page: the fallback route, and what a protected address shows without a session (the address is kept, so signing in returns to it). */
 export function SignInPage({ onSession }: { onSession: (s: SessionBody) => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        window.location.hash = '#/';
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   return (
     <main className="card narrow">
-      <div className="dialog-head">
-        <a href="#/" aria-label="PurposeGovGate home"><LogoMark className="signin-mark" /></a>
-        <h1>Sign in</h1>
-        <a href="#/" className="secondary dialog-close" aria-label="Close sign-in">Close</a>
-      </div>
-      <p className="muted">Demo accounts are synthetic. Their passwords are in your local <code>.env</code> file.</p>
+      <LogoMark className="signin-mark" />
+      <h1>Sign in</h1>
       <SignInForm onSession={onSession} />
+      <a
+        href="#/"
+        className="secondary dialog-close signin-page-close"
+        aria-label="Close sign-in"
+        onClick={(e) => {
+          e.preventDefault();
+          window.location.hash = '#/';
+        }}
+      >
+        Close
+      </a>
     </main>
   );
 }
@@ -59,6 +77,20 @@ export function SignInPage({ onSession }: { onSession: (s: SessionBody) => void 
 export function SignInDialog({ open, opener, onDismiss, onSession }: { open: boolean; opener: RefObject<HTMLElement | null>; onDismiss: () => void; onSession: (s: SessionBody) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const signedIn = useRef(false);
+
+  useLayoutEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    const cancel = (e: Event) => {
+      e.preventDefault();
+      flushSync(() => {
+        onDismiss();
+      });
+    };
+    d.addEventListener('cancel', cancel);
+    return () => d.removeEventListener('cancel', cancel);
+  }, [onDismiss]);
+
   useLayoutEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -71,21 +103,30 @@ export function SignInDialog({ open, opener, onDismiss, onSession }: { open: boo
       user?.select();
     } else if (!open && d.open) {
       d.close();
+      if (!signedIn.current) {
+        const o = opener.current;
+        if (o?.isConnected) o.focus();
+      }
     }
-  }, [open]);
-  // Fired by Escape, by the Close button and by close(). After a successful sign-in the signed-in view replaces the page, so focus is not sent back to a control that is going away.
-  const closed = () => {
-    onDismiss();
-    if (signedIn.current) return;
-    const o = opener.current;
-    if (o?.isConnected) o.focus();
-  };
+  }, [open, opener]);
+
   return (
-    <dialog ref={ref} className="signin-dialog" aria-labelledby="signin-dialog-h" onClose={closed}>
+    <dialog ref={ref} className="signin-dialog" aria-labelledby="signin-dialog-h">
       <div className="dialog-head">
-        <a href="#/" aria-label="PurposeGovGate home" onClick={() => ref.current?.close()}><LogoMark className="dialog-mark" /></a>
+        <LogoMark className="dialog-mark" />
         <h2 id="signin-dialog-h">Sign in to try the demo</h2>
-        <button type="button" className="secondary dialog-close" aria-label="Close sign-in" onClick={() => ref.current?.close()}>Close</button>
+        <button
+          type="button"
+          className="secondary dialog-close"
+          aria-label="Close sign-in"
+          onClick={() => {
+            flushSync(() => {
+              onDismiss();
+            });
+          }}
+        >
+          Close
+        </button>
       </div>
       {open && (
         <SignInForm
