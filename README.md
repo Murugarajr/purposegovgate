@@ -21,6 +21,10 @@
   <img src="docs/brand/dashboard-preview.jpg" alt="PurposeGovGate Dashboard with Halloween Gatehouse and 3D Ghost Sentinels" width="100%">
 </p>
 
+## Live demo
+
+- URL: https://pgg-demo-web.onrender.com
+- YouTube: https://youtu.be/gm1ZBxpsVDk
 ---
 
 ## Overview
