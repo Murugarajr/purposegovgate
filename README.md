@@ -240,6 +240,7 @@ npm run ci:local
 
 ```
 purposegovgate/
+├── .kiro/                    # Spec-driven development docs
 ├── packages/
 │   └── core/                 # Pure governance engine: policies, schemas, digests, redactions
 ├── apps/
